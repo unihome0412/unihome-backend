@@ -5,3 +5,5 @@
 # Both findings correspond to an ACR image tag with the commit SHA, not a secret (commit ea1516a).
 ea1516ad817d9705875534d4deb35c1822bcfdde:docs/sprint-06-cierre.md:generic-api-key:373
 ea1516ad817d9705875534d4deb35c1822bcfdde:docs/sprint-06-cierre.md:generic-api-key:437
+# Default param value is an ACR image tag with the commit SHA realmente desplegado, no un secreto (Bloque 3, commit bb47dd9).
+bb47dd9bb4ce2c1858136bc77e485786efc94864:infra/main.bicep:generic-api-key:43
