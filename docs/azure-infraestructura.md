@@ -126,24 +126,40 @@ recurso de Application Insights se crea todavía (ver sección siguiente y
 
 ## Hallazgos de seguridad notados al escribir el Bicep
 
-- **ACR con `adminUserEnabled: true` (corregido en el Bicep, pendiente de aplicar).**
+- **ACR con `adminUserEnabled: true` (corregido, aplicado contra el recurso real el 2026-11-28).**
   Verificado en modo lectura antes de tocar nada: el Container App real ya
-  no usa esa credencial para el *pull* (`registries[0]` tiene
+  no usaba esa credencial para el *pull* (`registries[0]` tiene
   `identity: 'system'` con `username`/`password` vacíos — confirmado con
   `az containerapp show`), el secreto `acrunihomedevazurecrio-acrunihomedev`
   del Container App no tiene ninguna variable de entorno que lo referencie
   (`envName: ''`), y los workflows de CI/CD (`ci.yml`,
   `azure-oidc-preflight.yml`) autentican contra el ACR por OIDC + ARM
   (`az acr login` sin `--username`/`--password`, sin ningún secreto
-  `ACR_USERNAME`/`ACR_PASSWORD`). Con eso confirmado, `infra/main.bicep` ya
-  declara `adminUserEnabled: false`. **Aplicarlo contra el recurso real
-  (`az acr update --name acrunihomedev --admin-enabled false`) requiere
-  aprobación explícita aparte de este Bicep** — no se ejecuta como parte de
-  este cambio de código. Después de aplicarlo hay que verificar que la
-  Container App sigue healthy y que `az acr login` + `docker push` sigan
-  funcionando (los mismos dos puntos ya verificados arriba deberían
-  garantizarlo, pero se confirma contra el recurso real, no solo por
-  lectura).
+  `ACR_USERNAME`/`ACR_PASSWORD`). Con eso confirmado y con aprobación
+  explícita del usuario, se ejecutó `az acr update --name acrunihomedev
+  --resource-group rg-unihome-dev --admin-enabled false` contra el recurso
+  real; `infra/main.bicep` ya declaraba `adminUserEnabled: false`, así que
+  el Bicep y la realidad vuelven a coincidir. Verificado después: la
+  Container App sigue `Running`/`Succeeded`, `GET /health/live` responde
+  `200`, `az acr login` sigue autenticando por AAD/ARM (sin el usuario
+  admin) y un `docker pull`/`docker push` reales contra ese ACR funcionan.
+  **Incidente durante la verificación, corregido en el momento:** al
+  limpiar una etiqueta temporal de prueba (`verificacion-admin-deshabilitado-temporal`)
+  con `az acr repository delete`, ese comando borra el *manifest* completo
+  — y por lo tanto **todas** las etiquetas que apuntan a él, no solo la
+  indicada. Como la etiqueta de prueba compartía manifest con la imagen de
+  producción (`unihome-api:6af478e9f2b5d7857db35f41d994221637c1823d`, el
+  mismo contenido retiquetado para la prueba), el comando borró también la
+  etiqueta de producción del registro. Se detectó de inmediato con `az acr
+  repository show-tags` y se restauró con `docker push` de la misma imagen
+  (todavía en caché local tras el `docker pull` anterior) bajo el tag
+  original; el digest restaurado (`sha256:ef756ee0...`) es idéntico al
+  original, confirmado antes y después. La Container App no se vio
+  afectada (la réplica activa ya tenía la imagen cargada), pero una
+  revisión nueva o un reinicio durante esa ventana sí habría fallado al
+  hacer *pull*. Lección para la próxima limpieza de tags de prueba: usar
+  una imagen dummy sin relación con el contenido de producción, nunca un
+  retag de la imagen real.
 - **Secreto `acrunihomedevazurecrio-acrunihomedev`** en el Container App: no
   tiene ninguna variable de entorno que lo referencie (`secretRef`) hoy.
   Probablemente es un remanente de antes de migrar a identidad administrada

@@ -213,6 +213,52 @@ hecho y que no se hace sin aprobación explícita.
 (lo elimina del árbol de trabajo); verificación de ancestría con
 `git merge-base --is-ancestor`.
 
+### 6. El `az acr repository delete` que borró también la etiqueta de producción
+
+**Qué pasó:** durante el Bloque 3 de la auditoría (infraestructura como
+código), al corregir de verdad el hallazgo de `adminUserEnabled: true` en el
+ACR (`infra/main.bicep` → `false`, aplicado con `az acr update` tras
+verificar que nada usaba esa credencial), se verificó que `docker push`
+seguía funcionando por identidad administrada retiqueando la imagen
+productiva ya desplegada (`unihome-api:6af478e9f2b5d7857db35f41d994221637c1823d`)
+bajo un tag temporal (`verificacion-admin-deshabilitado-temporal`) y
+empujándola. Al limpiar ese tag con `az acr repository delete --image
+unihome-api:verificacion-admin-deshabilitado-temporal --yes`, el comando
+imprimió una advertencia (ignorada en el momento) de que borraría el
+*manifest* completo — y con él, **toda** etiqueta que apunte a ese mismo
+manifest. Como el tag temporal era un retag de la imagen real, el comando
+borró también `unihome-api:6af478e9f2b5d7857db35f41d994221637c1823d`, la
+etiqueta que la Container App de producción tiene declarada como imagen del
+contenedor.
+
+**Detección y resolución:** se detectó de inmediato (segundos después) con
+`az acr repository show-tags`, sin esperar a un síntoma en producción. La
+imagen seguía en caché local de Docker (se había hecho `docker pull` de ella
+minutos antes para la misma verificación), así que se restauró con `docker
+push` de la misma imagen bajo el tag original; el digest restaurado
+(`sha256:ef756ee0...`) es idéntico al original. La Container App no se vio
+afectada (la réplica activa ya tenía la imagen cargada en el nodo), pero una
+revisión nueva o un reinicio durante esa ventana de minutos habría fallado
+al hacer *pull* de un tag que ya no existía en el registro.
+
+**Aprendizaje:** `az acr repository delete --image <repo>:<tag>` no borra
+solo esa etiqueta — borra el *manifest* y por tanto cualquier otra etiqueta
+que comparta el mismo contenido (frecuente cuando una etiqueta de prueba es
+un retag de una imagen real, exactamente para no tener que reconstruir
+nada). Verificar siempre `az acr repository show-manifests` o
+`show-tags --query` antes de un `delete` contra un registro con tráfico
+real; para una limpieza de verificación, usar una imagen *dummy* sin
+relación con el contenido de producción, nunca un retag de la imagen real,
+precisamente para que un `delete` apresurado no pueda alcanzar nada
+productivo.
+
+**Evidencia:** sesión de este bloque — `docker pull`/`docker tag`/`docker
+push` del tag temporal, `az acr repository delete`, detección con `az acr
+repository show-tags`, restauración con `docker push` y verificación de
+digest idéntico antes/después; detalle también en
+`docs/azure-infraestructura.md` ("Hallazgos de seguridad notados al
+escribir el Bicep").
+
 ## Dónde mirar para más contexto
 
 - Decisiones de producto/seguridad abiertas: `DEC-09`, `DEC-10`, `ADR-005`
