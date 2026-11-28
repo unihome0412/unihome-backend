@@ -7,3 +7,7 @@ ea1516ad817d9705875534d4deb35c1822bcfdde:docs/sprint-06-cierre.md:generic-api-ke
 ea1516ad817d9705875534d4deb35c1822bcfdde:docs/sprint-06-cierre.md:generic-api-key:437
 # Default param value is an ACR image tag with the commit SHA realmente desplegado, no un secreto (Bloque 3, commit bb47dd9).
 bb47dd9bb4ce2c1858136bc77e485786efc94864:infra/main.bicep:generic-api-key:43
+# Mismo patron (ACR image tag con el SHA del commit, no un secreto), version corta sin el host del ACR; corregido a la forma completa en el commit 73ecad7, pero el historico (commit 9363dab) queda igual.
+9363daba33a35a69002f7e425f6eacfa803f507b:docs/azure-infraestructura.md:generic-api-key:151
+9363daba33a35a69002f7e425f6eacfa803f507b:Memoria.md:generic-api-key:223
+9363daba33a35a69002f7e425f6eacfa803f507b:Memoria.md:generic-api-key:230
