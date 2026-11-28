@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
+using Azure.Monitor.OpenTelemetry.AspNetCore;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -169,6 +170,26 @@ builder.Services.AddResponseCompression(options =>
     options.Providers.Add<Microsoft.AspNetCore.ResponseCompression.GzipCompressionProvider>();
     options.MimeTypes = ["application/json", "application/problem+json"];
 });
+
+// Bloque 3 (auditoría): OpenTelemetry con exportador a Azure Monitor, activo
+// SOLO si hay una cadena de conexión de Application Insights configurada.
+// Sin ella, no se registra ningún servicio de OpenTelemetry — no es que el
+// exportador falle en silencio, es que no existe en el contenedor de DI.
+// El recurso de Application Insights en Azure no se crea por este cambio;
+// queda pendiente de una ventana separada con aprobación explícita.
+var observabilityOptions = builder.Configuration
+    .GetSection(ObservabilityOptions.SectionName)
+    .Get<ObservabilityOptions>() ?? new ObservabilityOptions();
+
+if (observabilityOptions.IsEnabled)
+{
+    builder.Services
+        .AddOpenTelemetry()
+        .UseAzureMonitor(options =>
+        {
+            options.ConnectionString = observabilityOptions.ApplicationInsightsConnectionString;
+        });
+}
 
 // La clave JWT se valida después de que todas las fuentes de configuración
 // (incluidas las de pruebas) hayan sido aplicadas. En Development se genera una

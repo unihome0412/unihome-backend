@@ -1,0 +1,28 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "revisionSuffix": {
+      "value": "ejemplo-no-usar"
+    },
+    "containerAppSecretValues": {
+      "value": {
+        "mongoDbConnectionString": "CHANGEME-nunca-un-valor-real-en-este-archivo",
+        "smtpUsername": "CHANGEME",
+        "smtpPassword": "CHANGEME",
+        "jwtSigningKey": "CHANGEME",
+        "verificationCodeHmacSecret": "CHANGEME",
+        "upstashRestUrl": "CHANGEME",
+        "upstashRestToken": "CHANGEME",
+        "authRateLimitIpHashSalt": "CHANGEME",
+        "cloudinaryCloudName": "CHANGEME",
+        "cloudinaryApiKey": "CHANGEME",
+        "cloudinaryApiSecret": "CHANGEME",
+        "documentEncryptionKey": "CHANGEME",
+        "documentUrlSigningKey": "CHANGEME",
+        "legacyAcrCredential": "CHANGEME",
+        "backupRecoveryKey": "CHANGEME"
+      }
+    }
+  }
+}
