@@ -137,7 +137,22 @@ resource containerRegistry 'Microsoft.ContainerRegistry/registries@2023-11-01-pr
     name: containerRegistrySku
   }
   properties: {
-    adminUserEnabled: true
+    // adminUserEnabled: false es un cambio real (no solo documentación).
+    // Verificado en modo lectura antes de este cambio que nada lo usa: el
+    // pull de la Container App va por identidad administrada (registries[0]
+    // con identity:'system', username/password vacíos), el secreto
+    // acrunihomedevazurecrio-acrunihomedev no tiene envName (no lo referencia
+    // ninguna variable de entorno) y los workflows de CI/CD autentican por
+    // OIDC + az acr login sin credenciales de admin. Aplicar contra el
+    // recurso real (az acr update --admin-enabled false) requiere
+    // aprobación explícita aparte de este Bicep — ver docs/azure-infraestructura.md.
+    //
+    // publicNetworkAccess sí describe el ACR real tal como está hoy (SKU
+    // Basic, sin soporte de endpoints privados/reglas de red); cambiarlo
+    // requeriría subir de SKU, decisión de costo para el Bloque 4/5.
+    // SonarCloud (azureresourcemanager:S6329) está excluido solo para esta
+    // propiedad en .github/workflows/ci.yml con la misma referencia.
+    adminUserEnabled: false
     anonymousPullEnabled: false
     dataEndpointEnabled: false
     publicNetworkAccess: 'Enabled'

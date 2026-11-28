@@ -124,16 +124,45 @@ de Application Insights**; sin ella, queda desactivado por diseño — ningún
 recurso de Application Insights se crea todavía (ver sección siguiente y
 `Memoria.md`/el PR de este bloque para la aprobación pendiente).
 
-## Hallazgos de seguridad notados al escribir el Bicep (no corregidos aquí, documentados para el Bloque 4/5)
+## Hallazgos de seguridad notados al escribir el Bicep
 
-- **ACR con `adminUserEnabled: true`.** El Container App real ya no usa esa
-  credencial para el pull (usa su identidad administrada con el rol
-  `AcrPull`, verificado con `az role assignment list`), así que el usuario
-  admin del registro parece un acceso de más sin uso activo — candidato a
-  desactivar, pero es una decisión de producto/operación, no algo que este
-  Bicep deba cambiar unilateralmente al describir el estado actual.
+- **ACR con `adminUserEnabled: true` (corregido en el Bicep, pendiente de aplicar).**
+  Verificado en modo lectura antes de tocar nada: el Container App real ya
+  no usa esa credencial para el *pull* (`registries[0]` tiene
+  `identity: 'system'` con `username`/`password` vacíos — confirmado con
+  `az containerapp show`), el secreto `acrunihomedevazurecrio-acrunihomedev`
+  del Container App no tiene ninguna variable de entorno que lo referencie
+  (`envName: ''`), y los workflows de CI/CD (`ci.yml`,
+  `azure-oidc-preflight.yml`) autentican contra el ACR por OIDC + ARM
+  (`az acr login` sin `--username`/`--password`, sin ningún secreto
+  `ACR_USERNAME`/`ACR_PASSWORD`). Con eso confirmado, `infra/main.bicep` ya
+  declara `adminUserEnabled: false`. **Aplicarlo contra el recurso real
+  (`az acr update --name acrunihomedev --admin-enabled false`) requiere
+  aprobación explícita aparte de este Bicep** — no se ejecuta como parte de
+  este cambio de código. Después de aplicarlo hay que verificar que la
+  Container App sigue healthy y que `az acr login` + `docker push` sigan
+  funcionando (los mismos dos puntos ya verificados arriba deberían
+  garantizarlo, pero se confirma contra el recurso real, no solo por
+  lectura).
 - **Secreto `acrunihomedevazurecrio-acrunihomedev`** en el Container App: no
   tiene ninguna variable de entorno que lo referencie (`secretRef`) hoy.
   Probablemente es un remanente de antes de migrar a identidad administrada
   para el pull. Candidato a limpieza (`az containerapp secret remove`), no a
   recrear.
+- **ACR con `publicNetworkAccess: 'Enabled'` (no corregido aquí, documentado para el Bloque 4/5).**
+  El registro es SKU `Basic`, que no soporta reglas de red ni *private
+  endpoints* — restringir acceso público requeriría primero subir a
+  `Premium` (costo recurrente mayor). Mitigación parcial ya real: el *pull*
+  productivo va por identidad administrada (`AcrPull`), no por el usuario
+  admin ni por un cliente externo con la IP del registro expuesta (y, tras
+  el punto anterior, el usuario admin del registro queda además
+  desactivado). Decisión de costo/producto para el Bloque 4/5, no algo que
+  este Bicep deba cambiar unilateralmente.
+
+SonarCloud marca ambos puntos como vulnerabilidad en `infra/main.bicep`
+(`azureresourcemanager:S6379` para `adminUserEnabled`,
+`azureresourcemanager:S6329` para `publicNetworkAccess`). El primero ya no
+necesita excepción: se corrigió de verdad. El segundo sigue excluido para
+ese archivo en `.github/workflows/ci.yml`
+(`sonar.issue.ignore.multicriteria`) con un comentario que apunta a esta
+sección — es una excepción documentada, no una supresión silenciosa.
