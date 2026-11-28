@@ -220,14 +220,14 @@ código), al corregir de verdad el hallazgo de `adminUserEnabled: true` en el
 ACR (`infra/main.bicep` → `false`, aplicado con `az acr update` tras
 verificar que nada usaba esa credencial), se verificó que `docker push`
 seguía funcionando por identidad administrada retiqueando la imagen
-productiva ya desplegada (`unihome-api:6af478e9f2b5d7857db35f41d994221637c1823d`)
+productiva ya desplegada (`acrunihomedev.azurecr.io/unihome-api:6af478e9f2b5d7857db35f41d994221637c1823d`)
 bajo un tag temporal (`verificacion-admin-deshabilitado-temporal`) y
 empujándola. Al limpiar ese tag con `az acr repository delete --image
 unihome-api:verificacion-admin-deshabilitado-temporal --yes`, el comando
 imprimió una advertencia (ignorada en el momento) de que borraría el
 *manifest* completo — y con él, **toda** etiqueta que apunte a ese mismo
 manifest. Como el tag temporal era un retag de la imagen real, el comando
-borró también `unihome-api:6af478e9f2b5d7857db35f41d994221637c1823d`, la
+borró también `acrunihomedev.azurecr.io/unihome-api:6af478e9f2b5d7857db35f41d994221637c1823d`, la
 etiqueta que la Container App de producción tiene declarada como imagen del
 contenedor.
 

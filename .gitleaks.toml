@@ -7,13 +7,14 @@ useDefault = true
 
 # Falso positivo verificado: la regla "generic-api-key" marca las etiquetas
 # de imagen de ACR (acrunihomedev.azurecr.io/unihome-api:<SHA de 40 hex>) y
-# los digests sha256:<64 hex> que documentamos en docs/*.md como ejemplos de
-# comandos ya ejecutados (docker build/push, az containerapp update). No son
-# secretos: son identificadores públicos de una imagen ya publicada en el
-# registro. El allowlist exige AND (regex de línea + ruta) y solo aplica a
-# generic-api-key; ninguna otra regla ni ruta se ve afectada.
+# los digests sha256:<64 hex> que documentamos en docs/*.md y Memoria.md
+# como ejemplos de comandos ya ejecutados (docker build/push, az
+# containerapp update). No son secretos: son identificadores públicos de
+# una imagen ya publicada en el registro. El allowlist exige AND (regex de
+# línea + ruta) y solo aplica a generic-api-key; ninguna otra regla ni ruta
+# se ve afectada.
 [[allowlists]]
-description = "Etiquetas de imagen ACR y digests sha256 documentados en docs/*.md"
+description = "Etiquetas de imagen ACR y digests sha256 documentados en docs/*.md y Memoria.md"
 targetRules = ["generic-api-key"]
 condition = "AND"
 regexTarget = "line"
@@ -23,4 +24,5 @@ regexes = [
 ]
 paths = [
   '''docs/.*\.md''',
+  '''^Memoria\.md$''',
 ]

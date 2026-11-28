@@ -148,7 +148,7 @@ recurso de Application Insights se crea todavía (ver sección siguiente y
   con `az acr repository delete`, ese comando borra el *manifest* completo
   — y por lo tanto **todas** las etiquetas que apuntan a él, no solo la
   indicada. Como la etiqueta de prueba compartía manifest con la imagen de
-  producción (`unihome-api:6af478e9f2b5d7857db35f41d994221637c1823d`, el
+  producción (`acrunihomedev.azurecr.io/unihome-api:6af478e9f2b5d7857db35f41d994221637c1823d`, el
   mismo contenido retiquetado para la prueba), el comando borró también la
   etiqueta de producción del registro. Se detectó de inmediato con `az acr
   repository show-tags` y se restauró con `docker push` de la misma imagen
