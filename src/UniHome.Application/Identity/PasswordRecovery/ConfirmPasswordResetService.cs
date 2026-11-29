@@ -128,17 +128,7 @@ public sealed class ConfirmPasswordResetService
 
         // Revocar primero las sesiones evita dejar sesiones vivas si la escritura
         // final de la cuenta falla. El usuario puede volver a solicitar el enlace.
-        var revokedSessionIds = await _sessions
-            .RevokeAllForAccountAsync(
-                account.Id,
-                now,
-                RevocationReason,
-                cancellationToken)
-            .ConfigureAwait(false);
-
-        await Task.WhenAll(revokedSessionIds.Select(sessionId =>
-                _denylist.DenyAsync(sessionId, _tokenSettings.AccessTokenLifetime, cancellationToken)))
-            .ConfigureAwait(false);
+        await RevokeSessionsAsync(account.Id, now, cancellationToken).ConfigureAwait(false);
 
         // CAS de un solo documento: si dos tokens de la misma cuenta llegaran a
         // confirmarse a la vez, solo uno puede cambiar el hash esperado.
@@ -150,9 +140,35 @@ public sealed class ConfirmPasswordResetService
                 cancellationToken)
             .ConfigureAwait(false);
 
-        return passwordChanged
-            ? ConfirmPasswordResetResult.Success()
-            : ConfirmPasswordResetResult.InvalidToken();
+        if (!passwordChanged)
+        {
+            return ConfirmPasswordResetResult.InvalidToken();
+        }
+
+        // Entre la primera revocación y el cambio de contraseña aún era posible
+        // iniciar sesión con la contraseña anterior. Una segunda revocación
+        // cierra esa ventana antes de responder éxito.
+        await RevokeSessionsAsync(
+                account.Id,
+                _clock.UtcNow,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        return ConfirmPasswordResetResult.Success();
+    }
+
+    private async Task RevokeSessionsAsync(
+        Guid accountId,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var revokedSessionIds = await _sessions
+            .RevokeAllForAccountAsync(accountId, now, RevocationReason, cancellationToken)
+            .ConfigureAwait(false);
+
+        await Task.WhenAll(revokedSessionIds.Select(sessionId =>
+                _denylist.DenyAsync(sessionId, _tokenSettings.AccessTokenLifetime, cancellationToken)))
+            .ConfigureAwait(false);
     }
 
     private async Task<ConfirmPasswordResetResult> RegisterFailedAttemptAsync(

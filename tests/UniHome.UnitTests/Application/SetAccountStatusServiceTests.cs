@@ -1,6 +1,7 @@
 using UniHome.Application.Common;
 using UniHome.Application.Identity.Abstractions;
 using UniHome.Application.Identity.Admin;
+using UniHome.Application.Identity.Exceptions;
 using UniHome.Domain.Accounts;
 using UniHome.Infrastructure.Redis;
 using UniHome.UnitTests.TestSupport;
@@ -35,7 +36,7 @@ public sealed class SetAccountStatusServiceTests
     }
 
     [Fact]
-    public async Task SetStatusAsync_Reactivar_CambiaEstadoSinRevocarSesiones()
+    public async Task SetStatusAsync_ReactivarSinSesionesResiduales_CambiaEstado()
     {
         var accounts = new InMemoryAccountRepository();
         var account = AccountTestData.Create("suspendida@uni.edu", status: AccountStatus.Suspended);
@@ -48,6 +49,70 @@ public sealed class SetAccountStatusServiceTests
 
         Assert.Equal(OperationStatus.Success, result.Status);
         Assert.Equal(AccountStatus.Active, result.Value!.Status);
+    }
+
+    [Fact]
+    public async Task SetStatusAsync_ReactivarConSesionResidual_RevocaAntesDeActivar()
+    {
+        var accounts = new InMemoryAccountRepository();
+        var account = AccountTestData.Create(
+            "suspendida@uni.edu",
+            status: AccountStatus.Suspended);
+        await accounts.AddAsync(account);
+
+        var sessions = new FakeRefreshSessionRepository();
+        var residualSession = CreateSession(account.Id);
+        await sessions.CreateAsync(residualSession);
+
+        var denylist = new InMemorySessionDenylist();
+        var service = new SetAccountStatusService(
+            accounts,
+            sessions,
+            denylist,
+            new FixedAuthTokenSettings(),
+            new FixedClock(Now));
+
+        var result = await service.SetStatusAsync(account.Id, suspender: false);
+
+        Assert.Equal(OperationStatus.Success, result.Status);
+        Assert.Equal(AccountStatus.Active, result.Value!.Status);
+
+        var storedSession = await sessions.FindByIdAsync(residualSession.Id);
+        Assert.NotNull(storedSession);
+        Assert.NotNull(storedSession.RevokedAt);
+        Assert.Equal(
+            SessionDenialStatus.Blocked,
+            await denylist.CheckAsync(residualSession.Id));
+    }
+
+    [Fact]
+    public async Task SetStatusAsync_ReactivarSiFallaLaRevocacion_MantieneCuentaSuspendida()
+    {
+        var accounts = new InMemoryAccountRepository();
+        var account = AccountTestData.Create(
+            "suspendida@uni.edu",
+            status: AccountStatus.Suspended);
+        await accounts.AddAsync(account);
+
+        var sessions = new FakeRefreshSessionRepository
+        {
+            FailRevokeAll = true
+        };
+        await sessions.CreateAsync(CreateSession(account.Id));
+
+        var service = new SetAccountStatusService(
+            accounts,
+            sessions,
+            new InMemorySessionDenylist(),
+            new FixedAuthTokenSettings(),
+            new FixedClock(Now));
+
+        await Assert.ThrowsAsync<StorageUnavailableException>(
+            () => service.SetStatusAsync(account.Id, suspender: false));
+
+        // La revocación corre antes de persistir el nuevo estado. Si falla, no se
+        // escribe Active y la cuenta permanece suspendida en MongoDB.
+        Assert.Equal(0, accounts.UpdateCalls);
     }
 
     [Fact]

@@ -14,6 +14,8 @@ internal sealed class InMemoryAccountRepository : IAccountRepository
 
     public int FindAccessStateCalls { get; private set; }
 
+    public int UpdateCalls { get; private set; }
+
     public int Count
     {
         get
@@ -90,6 +92,8 @@ internal sealed class InMemoryAccountRepository : IAccountRepository
 
         lock (_gate)
         {
+            UpdateCalls++;
+
             if (!_accounts.ContainsKey(account.Id))
             {
                 throw new AccountNotFoundException();

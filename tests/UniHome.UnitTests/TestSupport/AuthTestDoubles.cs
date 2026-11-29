@@ -1,4 +1,5 @@
 using UniHome.Application.Identity.Abstractions;
+using UniHome.Application.Identity.Exceptions;
 using UniHome.Application.Identity.Sessions;
 using UniHome.Domain.Accounts;
 
@@ -143,6 +144,10 @@ internal sealed class FakeRefreshSessionRepository : IRefreshSessionRepository
 
     public int FindAccessStateCalls { get; private set; }
 
+    public bool FailRevokeAll { get; set; }
+
+    public Action? AfterRevokeAll { get; set; }
+
     public Task CreateAsync(
         RefreshSession session,
         CancellationToken cancellationToken = default)
@@ -276,6 +281,13 @@ internal sealed class FakeRefreshSessionRepository : IRefreshSessionRepository
         string reason,
         CancellationToken cancellationToken = default)
     {
+        if (FailRevokeAll)
+        {
+            throw new StorageUnavailableException();
+        }
+
+        IReadOnlyList<Guid> affectedIds;
+
         lock (_gate)
         {
             var affected = _sessions.Values
@@ -291,9 +303,12 @@ internal sealed class FakeRefreshSessionRepository : IRefreshSessionRepository
                 };
             }
 
-            return Task.FromResult<IReadOnlyList<Guid>>(
-                affected.Select(session => session.Id).ToArray());
+            affectedIds = affected.Select(session => session.Id).ToArray();
         }
+
+        AfterRevokeAll?.Invoke();
+
+        return Task.FromResult(affectedIds);
     }
 
     public void SetExpiresAt(Guid sessionId, DateTimeOffset expiresAt)

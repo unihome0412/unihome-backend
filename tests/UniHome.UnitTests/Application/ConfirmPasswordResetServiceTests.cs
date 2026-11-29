@@ -47,6 +47,52 @@ public sealed class ConfirmPasswordResetServiceTests
     }
 
     [Fact]
+    public async Task Confirm_SesionCreadaDuranteElReseteo_TambienQuedaRevocada()
+    {
+        var accounts = new InMemoryAccountRepository();
+        var account = AccountTestData.Create("ana@uni.edu");
+        await accounts.AddAsync(account);
+
+        var sessions = new FakeRefreshSessionRepository();
+        var initialSession = CreateSession(account.Id);
+        await sessions.CreateAsync(initialSession);
+
+        var injectedSession = CreateSession(account.Id);
+        var injected = false;
+        sessions.AfterRevokeAll = () =>
+        {
+            if (injected)
+            {
+                return;
+            }
+
+            injected = true;
+            sessions.CreateAsync(injectedSession).GetAwaiter().GetResult();
+        };
+
+        var resets = new InMemoryPasswordResetRepository();
+        var generator = new FixedPasswordResetTokenGenerator();
+        var raw = CreatePersistedToken(resets, generator, account.Id, generator.Generate());
+        var denylist = new InMemorySessionDenylist();
+        var service = CreateService(
+            accounts,
+            resets,
+            generator,
+            new RecordingPasswordHasher(),
+            sessions,
+            denylist);
+
+        var result = await service.ConfirmAsync(
+            new ConfirmPasswordResetCommand(raw, "NuevaClave1"));
+
+        Assert.Equal(ConfirmPasswordResetStatus.Success, result.Status);
+        Assert.NotNull((await sessions.FindByIdAsync(injectedSession.Id))!.RevokedAt);
+        Assert.Equal(
+            SessionDenialStatus.Blocked,
+            await denylist.CheckAsync(injectedSession.Id));
+    }
+
+    [Fact]
     public async Task Confirm_ConTokenIncorrecto_DevuelveInvalidoYRegistraIntento()
     {
         var accounts = new InMemoryAccountRepository();

@@ -13,6 +13,7 @@ namespace UniHome.Application.Identity.Admin;
 public sealed class SetAccountStatusService
 {
     private const string SuspensionReason = "account_suspended_by_admin";
+    private const string ReactivationCleanupReason = "account_reactivation_cleanup";
 
     private readonly IAccountRepository _accounts;
     private readonly IRefreshSessionRepository _sessions;
@@ -62,19 +63,44 @@ public sealed class SetAccountStatusService
             return OperationResult<Account>.ValidationFailed("estado", exception.Message);
         }
 
+        if (!suspender)
+        {
+            // Una suspensión anterior pudo quedar sin revocación por un fallo de
+            // almacenamiento. Se limpian esas sesiones residuales antes de volver
+            // a Active para que no recuperen acceso al reactivar la cuenta.
+            var residualSessionIds = await _sessions
+                .RevokeAllForAccountAsync(
+                    account.Id,
+                    _clock.UtcNow,
+                    ReactivationCleanupReason,
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            await DenySessionsAsync(residualSessionIds, cancellationToken).ConfigureAwait(false);
+
+            // La cuenta sigue Suspended hasta que la revocación termine; si falla,
+            // el estado no se modifica y la operación puede reintentarse.
+            await _accounts.UpdateAsync(account, cancellationToken).ConfigureAwait(false);
+            return OperationResult<Account>.Success(account);
+        }
+
+        // En suspensión se actualiza primero el estado: cualquier login concurrente
+        // ya encontrará la cuenta bloqueada. Las sesiones existentes se revocan
+        // después; si esa escritura falla, la reactivación limpia lo residual.
         await _accounts.UpdateAsync(account, cancellationToken).ConfigureAwait(false);
 
-        if (suspender)
-        {
-            var revokedSessionIds = await _sessions
-                .RevokeAllForAccountAsync(account.Id, _clock.UtcNow, SuspensionReason, cancellationToken)
-                .ConfigureAwait(false);
+        var revokedSessionIds = await _sessions
+            .RevokeAllForAccountAsync(account.Id, _clock.UtcNow, SuspensionReason, cancellationToken)
+            .ConfigureAwait(false);
 
-            await Task.WhenAll(revokedSessionIds.Select(sessionId =>
-                    _denylist.DenyAsync(sessionId, _tokenSettings.AccessTokenLifetime, cancellationToken)))
-                .ConfigureAwait(false);
-        }
+        await DenySessionsAsync(revokedSessionIds, cancellationToken).ConfigureAwait(false);
 
         return OperationResult<Account>.Success(account);
     }
+
+    private Task DenySessionsAsync(
+        IReadOnlyList<Guid> sessionIds,
+        CancellationToken cancellationToken) =>
+        Task.WhenAll(sessionIds.Select(sessionId =>
+            _denylist.DenyAsync(sessionId, _tokenSettings.AccessTokenLifetime, cancellationToken)));
 }
