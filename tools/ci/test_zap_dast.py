@@ -702,6 +702,25 @@ class ZapDastTests(unittest.TestCase):
         self.assertIn("POST /api/v1/auth/logout", coverage["missing"])
         self.assertEqual(0, len(coverage["support_routes"]))
 
+    def test_cobertura_redacta_token_firmado_en_rutas_observadas(self):
+        operations = parse_openapi_operations(SPEC)
+        token = "firma-de-prueba-que-no-debe-publicarse"
+        coverage = build_coverage(
+            operations,
+            [ResponseRecord("GET", f"/api/v1/expedientes/documentos/{token}", 200, {})],
+        )
+
+        route = next(
+            item for item in coverage["routes"]
+            if item["path"] == "/api/v1/expedientes/documentos/{token}"
+        )
+        self.assertTrue(route["visited"])
+        self.assertEqual(
+            ["/api/v1/expedientes/documentos/[REDACTED]"],
+            route["observed_paths"],
+        )
+        self.assertNotIn(token, json.dumps(coverage))
+
     def test_cobertura_incluye_rutas_de_soporte(self):
         operations = parse_openapi_operations(SPEC)
         records = [ResponseRecord("GET", "/health/live", 200, {})]

@@ -100,9 +100,11 @@ def make_report(
         f"- Quality Gate: **{'FAIL' if issues else 'PASS'}**",
         "- `skipped` NO equivale a una prueba aprobada.",
         f"- DAST ZAP manual: **{'obligatorio' if 'dast-zap' in required else 'no exigido'}** "
-        "(solo `workflow_dispatch` con `UNIHOME_ENABLE_ZAP=true` desde `main` o `feature/*`).",
+        "(solo `workflow_dispatch` con `UNIHOME_ENABLE_ZAP=true` desde `main`, "
+        "`feature/*` o `fix/*` del repositorio autorizado).",
         f"- RESTler manual: **{'obligatorio' if 'restler-fuzzing' in required else 'no exigido'}** "
-        "(solo `workflow_dispatch` con `UNIHOME_ENABLE_RESTLER=true` desde `main` o `feature/*`).",
+        "(solo `workflow_dispatch` con `UNIHOME_ENABLE_RESTLER=true` desde `main`, "
+        "`feature/*` o `fix/*` del repositorio autorizado).",
         f"- Cloudinary real: **{'obligatorio' if 'cloudinary-integration' in required else 'no exigido'}** "
         "(solo `workflow_dispatch`, environment protegido y credenciales dedicadas).",
         "",

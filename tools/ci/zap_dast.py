@@ -432,6 +432,28 @@ def parse_openapi_operations(spec: dict[str, Any]) -> list[dict[str, Any]]:
     return sorted(operations, key=lambda value: (value["path"], value["method"]))
 
 
+SENSITIVE_PATH_PARAMETERS = {"token", "accesstoken", "refreshtoken"}
+
+
+def _redact_sensitive_path(template: str, actual: str) -> str:
+    """Evita publicar credenciales firmadas embebidas en rutas observadas."""
+    template_parts = template.strip("/").split("/")
+    actual_parts = actual.strip("/").split("/")
+    if len(template_parts) != len(actual_parts):
+        return actual
+
+    redacted: list[str] = []
+    for expected, observed in zip(template_parts, actual_parts):
+        name = (
+            expected[1:-1].lower()
+            if expected.startswith("{") and expected.endswith("}")
+            else ""
+        )
+        redacted.append("[REDACTED]" if name in SENSITIVE_PATH_PARAMETERS else observed)
+
+    return "/" + "/".join(redacted)
+
+
 def _path_matches(template: str, actual: str) -> bool:
     """Compara una ruta OpenAPI con placeholders contra la ruta real enviada."""
     template_parts = template.strip("/").split("/")
@@ -487,7 +509,10 @@ def build_coverage(
             "openapi": True,
             "visited": visited,
             "statuses": statuses,
-            "observed_paths": sorted({record.path for record in matches}),
+            "observed_paths": sorted({
+                _redact_sensitive_path(str(operation["path"]), record.path)
+                for record in matches
+            }),
             "notes": sorted({record.note for record in matches if record.note}),
         })
 

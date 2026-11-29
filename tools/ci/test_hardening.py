@@ -8,7 +8,7 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
-from hardening import evaluate, main
+from hardening import evaluate, main, make_report
 
 class GateTests(unittest.TestCase):
     def test_obligatorios_aprobados(self):
@@ -545,6 +545,18 @@ class GateTests(unittest.TestCase):
         report = stdout.getvalue()
         self.assertIn("workflow_dispatch / refs/heads/feature/ci-dast-zap", report)
         self.assertIn("DAST ZAP manual: **obligatorio**", report)
+
+    def test_reporte_manuales_documenta_fix_y_repositorio_autorizado(self):
+        report = make_report(
+            {},
+            [],
+            [],
+            True,
+            "workflow_dispatch",
+            "refs/heads/fix/sprint-01-hardening",
+        )
+        expected = "`main`, `feature/*` o `fix/*` del repositorio autorizado"
+        self.assertEqual(2, report.count(expected))
 
 if __name__ == '__main__':
     unittest.main()
