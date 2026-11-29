@@ -5,15 +5,20 @@ using UniHome.Application.Identity.Abstractions;
 namespace UniHome.Infrastructure.Redis;
 
 /// <summary>
-/// Denylist de <c>sid</c> respaldada por Upstash Redis (API REST). A
-/// diferencia del rate limiting (FailClosed por defecto, protege contra
-/// fuerza bruta), esta comprobación corre en el camino crítico de **toda**
-/// petición autenticada: si Redis no responde, se falla abierto (se permite
-/// la petición) y se registra una advertencia. BE-SEC-008 (el estado de la
-/// cuenta se revisa contra MongoDB en cada petición) sigue siendo la puerta
-/// de seguridad primaria; esta denylist es una revocación inmediata
-/// complementaria, no la única defensa — una caída de Redis nunca debe
-/// convertirse en una caída total de la API autenticada.
+/// Denylist de <c>sid</c> respaldada por Upstash Redis (API REST).
+/// <para>
+/// Es un mecanismo complementario: un <see cref="SessionDenialStatus.Blocked"/>
+/// permite denegar sin consultar MongoDB, pero
+/// <see cref="SessionDenialStatus.NotDenied"/> y
+/// <see cref="SessionDenialStatus.Unavailable"/> obligan al middleware JWT a
+/// validar la sesión durable en MongoDB. La ausencia de una clave nunca se
+/// interpreta como sesión válida.
+/// </para>
+/// <para>
+/// La escritura es best-effort: el estado durable ya quedó en MongoDB antes de
+/// llamar a este adaptador. Un fallo de SET solo se registra; Mongo sigue
+/// bloqueando el token en cada petición.
+/// </para>
 /// </summary>
 public sealed class RedisSessionDenylist : ISessionDenylist, IDisposable
 {
@@ -31,39 +36,88 @@ public sealed class RedisSessionDenylist : ISessionDenylist, IDisposable
         _client = new UpstashRedisClient(options, logger, httpClient);
     }
 
-    public async Task DenyAsync(Guid sessionId, TimeSpan ttl, CancellationToken cancellationToken = default)
+    public async Task DenyAsync(
+        Guid sessionId,
+        TimeSpan ttl,
+        CancellationToken cancellationToken = default)
     {
         if (sessionId == Guid.Empty)
         {
             return;
         }
 
-        var succeeded = await _client
-            .SetAsync(BuildKey(sessionId), "1", ttl, cancellationToken)
-            .ConfigureAwait(false);
+        try
+        {
+            var succeeded = await _client
+                .SetAsync(
+                    BuildKey(sessionId),
+                    "1",
+                    ttl,
+                    cancellationToken,
+                    maxAttemptsOverride: 1)
+                .ConfigureAwait(false);
 
-        if (!succeeded)
+            if (!succeeded)
+            {
+                _logger.LogWarning(
+                    "No se pudo escribir la denylist del sid {SessionId} en Redis; " +
+                    "MongoDB sigue siendo la fuente autoritativa de revocación.",
+                    sessionId);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
         {
             _logger.LogWarning(
-                "No se pudo denylistear el sid {SessionId} en Redis; BE-SEC-008 sigue cubriendo cuentas " +
-                "suspendidas/eliminadas, pero la revocación inmediata de este token de acceso no quedó aplicada.",
-                sessionId);
+                "Excepción al escribir la denylist del sid {SessionId} en Redis. " +
+                "Tipo={ExceptionType}; MongoDB sigue siendo la fuente autoritativa.",
+                sessionId,
+                exception.GetType().FullName);
         }
     }
 
-    public async Task<bool> IsDeniedAsync(Guid sessionId, CancellationToken cancellationToken = default)
+    public async Task<SessionDenialStatus> CheckAsync(
+        Guid sessionId,
+        CancellationToken cancellationToken = default)
     {
         if (sessionId == Guid.Empty)
         {
-            return false;
+            return SessionDenialStatus.NotDenied;
         }
 
-        var exists = await _client
-            .ExistsAsync(BuildKey(sessionId), cancellationToken)
-            .ConfigureAwait(false);
+        try
+        {
+            var exists = await _client
+                .ExistsAsync(
+                    BuildKey(sessionId),
+                    cancellationToken,
+                    maxAttemptsOverride: 1)
+                .ConfigureAwait(false);
 
-        // null = Redis no respondió: falla abierto (ver resumen de la clase).
-        return exists ?? false;
+            return exists switch
+            {
+                true => SessionDenialStatus.Blocked,
+                false => SessionDenialStatus.NotDenied,
+                null => SessionDenialStatus.Unavailable
+            };
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(
+                "Excepción al consultar la denylist del sid {SessionId} en Redis. " +
+                "Tipo={ExceptionType}; se validará la sesión en MongoDB.",
+                sessionId,
+                exception.GetType().FullName);
+
+            return SessionDenialStatus.Unavailable;
+        }
     }
 
     private static string BuildKey(Guid sessionId) => KeyPrefix + sessionId.ToString("N");

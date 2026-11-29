@@ -28,37 +28,45 @@ public sealed class SessionDenylistTests
     }
 
     [Fact]
-    public async Task InMemory_DenyAsync_LuegoIsDeniedAsync_DevuelveTrue()
+    public async Task InMemory_DenyAsync_LuegoCheckAsync_DevuelveBlocked()
     {
         var denylist = new InMemorySessionDenylist();
         var sessionId = Guid.NewGuid();
 
-        Assert.False(await denylist.IsDeniedAsync(sessionId));
+        Assert.Equal(
+            SessionDenialStatus.NotDenied,
+            await denylist.CheckAsync(sessionId));
 
         await denylist.DenyAsync(sessionId, TimeSpan.FromMinutes(5));
 
-        Assert.True(await denylist.IsDeniedAsync(sessionId));
+        Assert.Equal(
+            SessionDenialStatus.Blocked,
+            await denylist.CheckAsync(sessionId));
     }
 
     [Fact]
-    public async Task InMemory_TtlVencido_DejaDeEstarDenegado()
+    public async Task InMemory_TtlVencido_DejaDeEstarBlocked()
     {
         var denylist = new InMemorySessionDenylist();
         var sessionId = Guid.NewGuid();
 
         await denylist.DenyAsync(sessionId, TimeSpan.FromMilliseconds(-1));
 
-        Assert.False(await denylist.IsDeniedAsync(sessionId));
+        Assert.Equal(
+            SessionDenialStatus.NotDenied,
+            await denylist.CheckAsync(sessionId));
     }
 
     [Fact]
-    public async Task InMemory_GuidVacio_NoHaceNadaYNuncaEstaDenegado()
+    public async Task InMemory_GuidVacio_NoHaceNadaYDevuelveNotDenied()
     {
         var denylist = new InMemorySessionDenylist();
 
         await denylist.DenyAsync(Guid.Empty, TimeSpan.FromMinutes(5));
 
-        Assert.False(await denylist.IsDeniedAsync(Guid.Empty));
+        Assert.Equal(
+            SessionDenialStatus.NotDenied,
+            await denylist.CheckAsync(Guid.Empty));
     }
 
     [Fact]
@@ -105,7 +113,7 @@ public sealed class SessionDenylistTests
     }
 
     [Fact]
-    public async Task Redis_IsDeniedAsync_ExistsUno_DevuelveTrue()
+    public async Task Redis_CheckAsync_ExistsUno_DevuelveBlocked()
     {
         var sessionId = Guid.NewGuid();
         var options = Options.Create(new RedisOptions
@@ -127,11 +135,13 @@ public sealed class SessionDenylistTests
             NullLogger<RedisSessionDenylist>.Instance,
             httpClient);
 
-        Assert.True(await denylist.IsDeniedAsync(sessionId));
+        Assert.Equal(
+            SessionDenialStatus.Blocked,
+            await denylist.CheckAsync(sessionId));
     }
 
     [Fact]
-    public async Task Redis_IsDeniedAsync_ExistsCero_DevuelveFalse()
+    public async Task Redis_CheckAsync_ExistsCero_DevuelveNotDenied()
     {
         var sessionId = Guid.NewGuid();
         var options = Options.Create(new RedisOptions
@@ -153,18 +163,18 @@ public sealed class SessionDenylistTests
             NullLogger<RedisSessionDenylist>.Instance,
             httpClient);
 
-        Assert.False(await denylist.IsDeniedAsync(sessionId));
+        Assert.Equal(
+            SessionDenialStatus.NotDenied,
+            await denylist.CheckAsync(sessionId));
     }
 
     [Theory]
     [InlineData(HttpStatusCode.InternalServerError)]
     [InlineData(HttpStatusCode.ServiceUnavailable)]
-    public async Task Redis_IsDeniedAsync_FallaDeRedis_FallaAbiertoDevuelveFalse(HttpStatusCode statusCode)
+    public async Task Redis_CheckAsync_FallaDeRedis_DevuelveUnavailable(HttpStatusCode statusCode)
     {
-        // A diferencia del rate limiting (FailClosed), esta comprobación corre en
-        // el camino crítico de toda petición autenticada: una caída de Redis
-        // nunca debe traducirse en bloquear a todos los usuarios con sesión
-        // válida (ver RedisSessionDenylist, resumen de la clase).
+        // Redis no disponible no es "sid no bloqueado": el middleware JWT debe
+        // validar la sesión durable en MongoDB y, si esta también falla, 503.
         var sessionId = Guid.NewGuid();
         var options = Options.Create(new RedisOptions
         {
@@ -182,11 +192,45 @@ public sealed class SessionDenylistTests
             NullLogger<RedisSessionDenylist>.Instance,
             httpClient);
 
-        Assert.False(await denylist.IsDeniedAsync(sessionId));
+        Assert.Equal(
+            SessionDenialStatus.Unavailable,
+            await denylist.CheckAsync(sessionId));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    public async Task Redis_DenyAsync_FallaDeRedis_NoLanzaYCheckQuedaUnavailable(HttpStatusCode statusCode)
+    {
+        // La revocación durable ya está en MongoDB. La escritura Redis es una
+        // caché best-effort; si falla, la siguiente consulta no debe fingir un
+        // "no bloqueado", sino devolver Unavailable para validar la sesión durable.
+        var sessionId = Guid.NewGuid();
+        var options = Options.Create(new RedisOptions
+        {
+            Enabled = true,
+            RestUrl = "https://mock-upstash.io",
+            RestToken = "mock-token",
+            MaxAttempts = 1
+        });
+
+        var handler = new MockHttpMessageHandler(_ => new HttpResponseMessage(statusCode));
+
+        using var httpClient = new HttpClient(handler);
+        using var denylist = new RedisSessionDenylist(
+            options,
+            NullLogger<RedisSessionDenylist>.Instance,
+            httpClient);
+
+        await denylist.DenyAsync(sessionId, TimeSpan.FromMinutes(60));
+
+        Assert.Equal(
+            SessionDenialStatus.Unavailable,
+            await denylist.CheckAsync(sessionId));
     }
 
     [Fact]
-    public async Task Redis_SinCredenciales_NoLanzaYFallaAbierto()
+    public async Task Redis_SinCredenciales_NoLanzaYDevuelveUnavailable()
     {
         var sessionId = Guid.NewGuid();
         var options = Options.Create(new RedisOptions
@@ -202,11 +246,14 @@ public sealed class SessionDenylistTests
             new HttpClient());
 
         await denylist.DenyAsync(sessionId, TimeSpan.FromMinutes(60));
-        Assert.False(await denylist.IsDeniedAsync(sessionId));
+
+        Assert.Equal(
+            SessionDenialStatus.Unavailable,
+            await denylist.CheckAsync(sessionId));
     }
 
     [Fact]
-    public async Task Redis_GuidVacio_NoEnviaComandoYNuncaEstaDenegado()
+    public async Task Redis_GuidVacio_NoEnviaComandoYDevuelveNotDenied()
     {
         var calls = 0;
         var options = Options.Create(new RedisOptions
@@ -232,9 +279,9 @@ public sealed class SessionDenylistTests
             httpClient);
 
         await denylist.DenyAsync(Guid.Empty, TimeSpan.FromMinutes(60));
-        var denied = await denylist.IsDeniedAsync(Guid.Empty);
+        var status = await denylist.CheckAsync(Guid.Empty);
 
-        Assert.False(denied);
+        Assert.Equal(SessionDenialStatus.NotDenied, status);
         Assert.Equal(0, calls);
     }
 

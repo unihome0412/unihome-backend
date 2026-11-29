@@ -21,6 +21,7 @@ public sealed class MongoBackedApiFactory : WebApplicationFactory<Program>
     public CapturingVerificationEmailSender EmailSender { get; } = new();
     public RefreshRotationBarrier RotationBarrier { get; } = new();
     public InMemoryUnitPhotoStorage PhotoStorage { get; } = new();
+    public ControllableSessionDenylist SessionDenylist { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -64,6 +65,12 @@ public sealed class MongoBackedApiFactory : WebApplicationFactory<Program>
 
             services.RemoveAll<IUnitPhotoStorage>();
             services.AddSingleton<IUnitPhotoStorage>(PhotoStorage);
+
+            // Denylist controlable para simular la pérdida total de claves de
+            // Redis sin depender de Upstash durante la prueba real de Mongo.
+            services.RemoveAll<ISessionDenylist>();
+            services.AddSingleton<ISessionDenylist>(SessionDenylist);
+
             var original = services.Single(service => service.ServiceType == typeof(IRefreshSessionRepository));
             services.Replace(ServiceDescriptor.Singleton<IRefreshSessionRepository>(provider =>
                 new CoordinatedRefreshSessionRepository(

@@ -1,5 +1,6 @@
 using UniHome.Application.Identity.Abstractions;
 using UniHome.Application.Identity.Exceptions;
+using UniHome.Application.Identity.Sessions;
 using UniHome.Domain.Accounts;
 
 namespace UniHome.UnitTests.TestSupport;
@@ -8,6 +9,10 @@ internal sealed class InMemoryAccountRepository : IAccountRepository
 {
     private readonly object _gate = new();
     private readonly Dictionary<Guid, Account> _accounts = [];
+
+    public int FindByIdCalls { get; private set; }
+
+    public int FindAccessStateCalls { get; private set; }
 
     public int Count
     {
@@ -41,8 +46,28 @@ internal sealed class InMemoryAccountRepository : IAccountRepository
     {
         lock (_gate)
         {
+            FindByIdCalls++;
             _accounts.TryGetValue(id, out var account);
             return Task.FromResult(account);
+        }
+    }
+
+    public Task<AccountAccessState?> FindAccessStateAsync(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+        {
+            FindAccessStateCalls++;
+            _accounts.TryGetValue(id, out var account);
+
+            return Task.FromResult(
+                account is null
+                    ? null
+                    : new AccountAccessState(
+                        account.Id,
+                        account.Status,
+                        account.IsEmailConfirmed));
         }
     }
 

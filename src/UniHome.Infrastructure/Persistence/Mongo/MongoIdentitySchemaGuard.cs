@@ -19,6 +19,10 @@ namespace UniHome.Infrastructure.Persistence.Mongo;
 /// Fail-closed sin DDL ni caché: verifica índices antes de utilizar cada colección
 /// operativa (identidad, recuperación y universidades). La identidad de ejecución
 /// necesita listIndexes, no createIndex/createCollection.
+/// Las lecturas de autorización por <c>_id</c> son la excepción deliberada: no
+/// dependen de índices secundarios y validan los campos de seguridad en
+/// <see cref="MongoAccessStateMapper"/>; las escrituras, rotaciones y readiness
+/// siguen ejecutando este guard.
 /// </summary>
 internal static class MongoIdentitySchemaGuard
 {

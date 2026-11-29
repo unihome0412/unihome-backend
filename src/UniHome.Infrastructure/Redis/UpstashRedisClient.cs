@@ -72,19 +72,27 @@ internal sealed class UpstashRedisClient : IDisposable
         string key,
         string value,
         TimeSpan ttl,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        int? maxAttemptsOverride = null)
     {
         var seconds = Math.Max(1, (int)Math.Ceiling(ttl.TotalSeconds));
         var result = await ExecuteAsync(
             ["SET", key, value, "EX", seconds.ToString()],
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken,
+            maxAttemptsOverride: maxAttemptsOverride).ConfigureAwait(false);
         return result.Succeeded;
     }
 
     /// <summary>EXISTS key.</summary>
-    public async Task<bool?> ExistsAsync(string key, CancellationToken cancellationToken)
+    public async Task<bool?> ExistsAsync(
+        string key,
+        CancellationToken cancellationToken,
+        int? maxAttemptsOverride = null)
     {
-        var result = await ExecuteAsync(["EXISTS", key], cancellationToken).ConfigureAwait(false);
+        var result = await ExecuteAsync(
+            ["EXISTS", key],
+            cancellationToken,
+            maxAttemptsOverride: maxAttemptsOverride).ConfigureAwait(false);
 
         if (!result.Succeeded || result.Result is null)
         {

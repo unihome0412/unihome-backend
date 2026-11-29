@@ -257,8 +257,8 @@ public sealed class SwaggerAccessTests : IClassFixture<SwaggerEnabledApiFactory>
         return account;
     }
 
-    private static AuthenticationHeaderValue Bearer(Guid accountId) =>
-        new("Bearer", JwtTestTokenFactory.Create(accountId, Guid.NewGuid()));
+    private AuthenticationHeaderValue Bearer(Guid accountId) =>
+        new("Bearer", AuthTestHelpers.CreateSessionToken(_factory, accountId));
 
     private HttpClient CreateHttpsClient() =>
         _factory.CreateClient(CreateHttpsClientOptions());

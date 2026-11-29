@@ -43,6 +43,7 @@ using UniHome.Application.Identity.Logout;
 using UniHome.Application.Identity.PasswordRecovery;
 using UniHome.Application.Identity.RefreshSessions;
 using UniHome.Application.Identity.RegisterAccount;
+using UniHome.Application.Identity.Sessions;
 using UniHome.Application.Notifications;
 using UniHome.Application.OccupancyLinks;
 using UniHome.Application.OccupancyLinks.GetInvitation;
@@ -79,7 +80,6 @@ using UniHome.Application.Verification.Abstractions;
 using UniHome.Application.Verification.Admin;
 using UniHome.Application.Verification.Documents;
 using UniHome.Api.Verification;
-using UniHome.Domain.Accounts;
 using UniHome.Infrastructure;
 using UniHome.Infrastructure.Configuration;
 
@@ -205,6 +205,10 @@ builder.Services
     .Validate(
         options => options.HasSecureSigningKey,
         $"La clave {JwtOptions.SectionName}:SigningKey no es segura.")
+    .Validate(
+        options => options.HasValidLifetimes,
+        $"{JwtOptions.SectionName}:AccessTokenMinutes debe ser mayor que cero y menor que " +
+        $"{JwtOptions.SectionName}:RefreshTokenDays convertido a minutos.")
     .ValidateOnStart();
 
 builder.Services
@@ -237,6 +241,7 @@ builder.Services.AddScoped<ResendConfirmationService>();
 builder.Services.AddScoped<DeleteAccountService>();
 builder.Services.AddScoped<RequestPasswordResetService>();
 builder.Services.AddScoped<ConfirmPasswordResetService>();
+builder.Services.AddScoped<SessionAccessValidator>();
 builder.Services.AddScoped<GetProfileService>();
 builder.Services.AddScoped<PublishingEligibilityService>();
 builder.Services.AddScoped<CreatePropertyService>();
@@ -365,37 +370,21 @@ builder.Services
                     return;
                 }
 
-                // Revocación inmediata de JWT (Bloque 2): logout, reset de
-                // contraseña, eliminación o suspensión de cuenta denylistean el
-                // sid en Redis. Se consulta primero porque es más barato que el
-                // viaje a Mongo de abajo; si Redis no responde, falla abierto
-                // (ver RedisSessionDenylist) y BE-SEC-008 sigue cubriendo el caso
-                // de cuentas suspendidas/eliminadas.
-                var denylist = context.HttpContext.RequestServices
-                    .GetRequiredService<ISessionDenylist>();
+                // Revocación inmediata de JWT: Redis es el camino rápido. Si no
+                // responde, SessionAccessValidator consulta la sesión durable en
+                // MongoDB. Si tampoco puede verificarse, la excepción de
+                // almacenamiento llega al manejador global y responde 503, no 401:
+                // un JWT potencialmente legítimo no se presenta como revocado.
+                var validator = context.HttpContext.RequestServices
+                    .GetRequiredService<SessionAccessValidator>();
 
-                if (await denylist
-                        .IsDeniedAsync(sessionId, context.HttpContext.RequestAborted)
-                        .ConfigureAwait(false))
-                {
-                    context.Fail("La sesión fue revocada.");
-                    return;
-                }
-
-                // BE-SEC-008: una cuenta suspendida o eliminada no puede seguir
-                // usando un access token emitido antes del cambio de estado.
-                var accounts = context.HttpContext.RequestServices
-                    .GetRequiredService<IAccountRepository>();
-
-                var account = await accounts
-                    .FindByIdAsync(accountId, context.HttpContext.RequestAborted)
+                var access = await validator
+                    .ValidateAsync(accountId, sessionId, context.HttpContext.RequestAborted)
                     .ConfigureAwait(false);
 
-                if (account is null ||
-                    account.Status != AccountStatus.Active ||
-                    !account.IsEmailConfirmed)
+                if (access != SessionAccessStatus.Allowed)
                 {
-                    context.Fail("La cuenta no está habilitada.");
+                    context.Fail("La sesión o la cuenta no están habilitadas.");
                 }
             }
         };
@@ -734,7 +723,7 @@ builder.Services
         tags: [HealthCheckTags.Ready])
     .AddCheck<RedisHealthCheck>(
         "redis",
-        tags: [HealthCheckTags.Ready]);
+        tags: [HealthCheckTags.Degraded]);
 
 builder.Services.AddOpenApi("v1", options =>
 {
@@ -1024,6 +1013,16 @@ app.MapHealthChecks("/health/live", new HealthCheckOptions
 app.MapHealthChecks("/health/ready", new HealthCheckOptions
 {
     Predicate = registration => registration.Tags.Contains(HealthCheckTags.Ready),
+    ResponseWriter = HealthResponseWriter.WriteAsync
+}).AllowAnonymous();
+
+// Redis es una dependencia degradada: su caída deshabilita las rutas
+// fail-closed de rate limiting, pero no debe retirar la réplica del balanceo
+// porque MongoDB sigue siendo la fuente autoritativa de sesiones y hay
+// operaciones autenticadas que pueden continuar. No se usa para routing.
+app.MapHealthChecks("/health/degraded", new HealthCheckOptions
+{
+    Predicate = registration => registration.Tags.Contains(HealthCheckTags.Degraded),
     ResponseWriter = HealthResponseWriter.WriteAsync
 }).AllowAnonymous();
 

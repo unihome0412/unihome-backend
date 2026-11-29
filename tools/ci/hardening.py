@@ -23,11 +23,11 @@ OPTIONAL = {
     "restler-fuzzing": ("UNIHOME_ENABLE_RESTLER", {"workflow_dispatch"}),
 }
 
-# El DAST con ZAP es una validación manual de main y de las ramas feature.
+# El DAST con ZAP es una validación manual de main, feature y fix del repositorio autorizado.
 # En PR/push nunca se exige; en una rama de documentación no se bloquea el gate.
 OPTIONAL_REF_PATTERNS = {
-    "dast-zap": ("refs/heads/main", "refs/heads/feature/"),
-    "restler-fuzzing": ("refs/heads/main", "refs/heads/feature/"),
+    "dast-zap": ("refs/heads/main", "refs/heads/feature/", "refs/heads/fix/"),
+    "restler-fuzzing": ("refs/heads/main", "refs/heads/feature/", "refs/heads/fix/"),
 }
 
 # En el dispatch dedicado solo se exige MongoDB entre los jobs manuales; el

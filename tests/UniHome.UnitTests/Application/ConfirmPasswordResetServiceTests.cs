@@ -41,9 +41,9 @@ public sealed class ConfirmPasswordResetServiceTests
         Assert.NotNull((await sessions.FindByIdAsync(session.Id))!.RevokedAt);
         Assert.Equal("password_reset", (await sessions.FindByIdAsync(session.Id))!.RevokedReason);
         Assert.Equal(1, hasher.HashCalls);
-        Assert.True(
-            await denylist.IsDeniedAsync(session.Id),
-            "Confirmar el reset debe denylistear el sid de cada sesión revocada, no solo marcarla en Mongo.");
+        Assert.Equal(
+            SessionDenialStatus.Blocked,
+            await denylist.CheckAsync(session.Id));
     }
 
     [Fact]

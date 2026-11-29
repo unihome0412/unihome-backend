@@ -30,14 +30,14 @@ Body JSON (`RecuperacionConfirmacionRequest`): `token`, `nuevaContrasena`. Lími
 | 503 | Dependencia no disponible. |
 
 ## Reglas de negocio
-- Al confirmar se **revocan todas las sesiones de refresh de la cuenta**.
+- Al confirmar se **revocan todas las sesiones de refresh de la cuenta** en MongoDB y se denylistea cada `sid` en Redis. MongoDB es autoritativa: el middleware valida la sesión durable en cada petición y, si no puede hacerlo, responde `503`; la pérdida de claves de Redis no reactiva los tokens revocados.
 - El cambio de hash usa un CAS sobre el hash anterior: dos confirmaciones concurrentes de la misma cuenta no pueden ganar ambas (una sola solicitud consume el token).
 - No usa transacciones multi-documento: un fallo posterior al consumo del token deja el token consumido y las sesiones revocadas; exige solicitar un enlace nuevo.
 
 ## Controles de seguridad aplicados
 - `EnableRateLimiting(AuthRateLimitPolicies.PasswordResetConfirm)`.
 - Token de un solo uso con límite de intentos; CAS de concurrencia sobre el hash de contraseña.
-- Revocación total de sesiones de refresh tras el cambio (invalida tokens robados previos al reseteo).
+- Revocación total de sesiones de refresh en MongoDB y denylist de sus `sid` como acelerador; la sesión durable se valida en cada petición (invalida tokens robados previos al reseteo).
 
 ## Pruebas que la cubren
 - Unitarias: `tests/UniHome.UnitTests/Application/ConfirmPasswordResetServiceTests.cs`.

@@ -847,7 +847,8 @@ en modo solo lectura; si falta una garantía crítica, la API no opera esa colec
 | Ruta | Semántica |
 |---|---|
 | `GET /health/live` | Proceso vivo. No consulta dependencias externas. |
-| `GET /health/ready` | MongoDB (conectividad e índices M01) y Redis/rate limiting distribuido disponibles. Sin configuración, esquema válido o Redis accesible responde `503`. |
+| `GET /health/ready` | MongoDB (conectividad e índices M01). Sin configuración o esquema válido responde `503`; es la dependencia obligatoria de autenticación. |
+| `GET /health/degraded` | Redis/rate limiting distribuido. Si Redis no responde, responde `503` para monitoreo, pero no retira la réplica del balanceo: las rutas rate-limited siguen fail-closed. |
 
 La colección externa `restablecimientos_contrasena` no forma parte de `M01-001`; su
 verificación de índices se ejecuta al invocar los endpoints de recuperación. Si falta
@@ -1058,8 +1059,8 @@ administrativa de cuentas y el cambio de universidad propia. La ejecución
 local contra el fixture (`tools/ci/test_zap_dast.py`) confirma cobertura
 **69/69**; la ejecución real en GitHub Actions queda **PENDIENTE_CI**.
 
-El gate exige el job en `workflow_dispatch` desde `main` o `feature/*` con
-cambios de código. High/Critical fallan; Medium produce `WARN`. Las alertas que
+El gate exige el job en `workflow_dispatch` desde `main`, `feature/*` o
+`fix/*` del repositorio autorizado, con cambios de código. High/Critical fallan; Medium produce `WARN`. Las alertas que
 aparezcan en futuras ejecuciones deben revisarse; el escaneo pasivo no demuestra
 lógica de negocio ni autorización a nivel de objeto.
 
@@ -1151,14 +1152,44 @@ declara listo para el primer despliegue hasta completar esos pasos.
   borrado lógico y revocación de todas las sesiones. Pendiente: rechazo `409` por
   vínculos activos de propiedades/ocupación (M05/M09, HU-096) y la política de
   retención/anonimización de datos tras eliminar (ver ADR-005 más abajo). La ruta
-  administrativa usa una allowlist interna de cuentas, pero todavía no se impide que
-  una cuenta administradora se autoelimine por esta ruta.
+  administrativa usa una allowlist interna de cuentas y ya rechaza que una cuenta
+  administradora se autoelimine; la autosuspensión administrativa (M13) sigue
+  pendiente de cierre.
 - Definir proxy/`ForwardedHeaders` confiables para que el rate limit por IP no agrupe
   clientes detrás de un balanceador; la implementación actual no confía en cabeceras.
-- Logout y recuperación de contraseña invalidan los refresh tokens de la cuenta, pero
-  el access token ya emitido conserva como máximo sus 60 minutos de vigencia. Si se
-  requiere revocación inmediata en todos los endpoints protegidos, debe aprobarse y
-  añadirse la consulta de sesión al middleware de autenticación.
+- Logout, recuperación de contraseña, suspensión/eliminación de cuenta y reuso de
+  refresh token revocan la sesión durable en MongoDB y denylistean el `sid` en Redis
+  como mecanismo complementario. En suspensión/eliminación, el estado de cuenta se
+  actualiza antes de revocar las sesiones y el validador lo comprueba también, por
+  lo que ambos caminos fallan cerrados. MongoDB es la fuente autoritativa: en toda
+  petición autenticada se valida la sesión durable (`_id`/sid, titular, `revokedAt`
+  y expiración) antes de continuar. Redis solo permite denegar antes si ya contiene
+  el bloqueo. La pérdida total de claves de Redis o un reinicio de la API no
+  reactivan una sesión revocada; si MongoDB no puede verificar la sesión, la API
+  responde `503`, no `401`. Cada petición autenticada hace dos lecturas puntuales
+  por clave primaria con proyección mínima: `sesiones_refresh` (titular, expiración
+  y revocación; sin el historial `tokensUsados`) y `cuentas` (estado y correo
+  confirmado; sin hash de contraseña). Si Redis ya reporta el `sid` bloqueado o la
+  sesión está revocada/vencida/ausente, no se consulta la cuenta. Las dos lecturas
+  de autorización usan `_id` y no ejecutan `listIndexes` por petición; validan la
+  presencia y el tipo de los campos de seguridad y fallan con `503` si el esquema
+  no es el esperado. Las escrituras, rotaciones y `/health/ready` siguen
+  ejecutando el guard de índices fail-closed. No se hacen consultas de colección
+  completa ni `$lookup`. La latencia y el consumo reales de
+  Atlas deben medirse en un entorno autorizado antes de desplegar; una caída de
+  Redis añade como máximo `Redis:CommandTimeoutMs` (2000 ms por defecto, un solo
+  intento) antes del fallback a MongoDB. `/health/ready` evalúa solo MongoDB y
+  `storage`; `/health/degraded` evalúa Redis. Si Redis no responde, la réplica
+  permanece en el balanceo porque MongoDB sigue siendo la fuente autoritativa de
+  sesiones y las rutas de rate limiting siguen fail-closed con `503`; el estado
+  degradado se expone en `/health/degraded` para monitoreo. La denylist de sesión
+  no se añade como dependencia de readiness porque es complementaria.
+- Las escrituras de revocación no fijan un `WriteConcern` por operación: heredan
+  `w`/`journal` del connection string y, si no se especifican, la política por
+  defecto del clúster. `MongoWriteConcernGuard` exige fuera de Development que el
+  connection string declare `w=majority` y no use `journal=false`; si no cumple,
+  la API no arranca. El journal no especificado se delega a la política del
+  clúster y debe verificarse en cada entorno antes de producción.
 - La colección externa `restablecimientos_contrasena` no está incluida en `M01-001`;
   su existencia e índices deben verificarse en cada entorno antes de habilitar HU-006.
 - Adopción de `M01-001` o `M03-001` en `unihome_desarrollo` requiere autorización

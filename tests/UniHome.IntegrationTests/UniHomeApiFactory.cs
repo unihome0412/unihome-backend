@@ -110,6 +110,15 @@ public class UniHomeApiFactory : WebApplicationFactory<Program>
 
     protected virtual bool UseInMemoryVerification => true;
 
+    /// <summary>Permite a una fábrica de pruebas sustituir la denylist de sesiones.</summary>
+    protected virtual ISessionDenylist? SessionDenylistOverride => null;
+
+    /// <summary>Permite a una fábrica de pruebas sustituir el repositorio de sesiones.</summary>
+    protected virtual IRefreshSessionRepository? RefreshSessionRepositoryOverride => null;
+
+    /// <summary>Permite compartir cuentas entre instancias que simulan un reinicio.</summary>
+    protected virtual IAccountRepository? AccountRepositoryOverride => null;
+
     public InMemoryFavoriteRepository Favorites { get; } = new();
 
     public CapturingVerificationEmailSender EmailSender { get; } = new();
@@ -184,10 +193,17 @@ public class UniHomeApiFactory : WebApplicationFactory<Program>
             });
 
             services.RemoveAll<IAccountRepository>();
-            services.AddSingleton<IAccountRepository>(Accounts);
+            services.AddSingleton<IAccountRepository>(AccountRepositoryOverride ?? Accounts);
 
             services.RemoveAll<IRefreshSessionRepository>();
-            services.AddSingleton<IRefreshSessionRepository>(Sessions);
+            services.AddSingleton<IRefreshSessionRepository>(
+                RefreshSessionRepositoryOverride ?? Sessions);
+
+            if (SessionDenylistOverride is not null)
+            {
+                services.RemoveAll<ISessionDenylist>();
+                services.AddSingleton(SessionDenylistOverride);
+            }
 
             services.RemoveAll<IPasswordResetRepository>();
             services.AddSingleton<IPasswordResetRepository>(PasswordResets);

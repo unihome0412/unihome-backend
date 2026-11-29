@@ -126,6 +126,24 @@ class GateTests(unittest.TestCase):
             "pull_request", "refs/pull/15/merge")
         self.assertEqual([], issues)
 
+    def test_dast_manual_fix_success_cumple(self):
+        needs = self._base_needs()
+        needs["dast-zap"] = {"result": "success"}
+        required, issues = evaluate(
+            needs, True, {"UNIHOME_ENABLE_ZAP": "true"},
+            "workflow_dispatch", "refs/heads/fix/sprint-01-hardening")
+        self.assertEqual([], issues)
+        self.assertIn("dast-zap", required)
+
+    def test_dast_manual_fix_skipped_bloquea(self):
+        needs = self._base_needs()
+        needs["dast-zap"] = {"result": "skipped"}
+        required, issues = evaluate(
+            needs, True, {"UNIHOME_ENABLE_ZAP": "true"},
+            "workflow_dispatch", "refs/heads/fix/sprint-01-hardening")
+        self.assertIn("dast-zap", required)
+        self.assertTrue(any("dast-zap" in issue for issue in issues))
+
     def test_dast_manual_feature_success_cumple(self):
         needs = self._base_needs()
         needs["dast-zap"] = {"result": "success"}
@@ -186,6 +204,24 @@ class GateTests(unittest.TestCase):
             "workflow_dispatch", "refs/heads/feature/ci-dast-zap")
         self.assertNotIn("dast-zap", required)
         self.assertEqual([], issues)
+
+    def test_restler_manual_fix_success_cumple(self):
+        needs = self._base_needs()
+        needs["restler-fuzzing"] = {"result": "success"}
+        required, issues = evaluate(
+            needs, True, {"UNIHOME_ENABLE_RESTLER": "true"},
+            "workflow_dispatch", "refs/heads/fix/sprint-01-hardening")
+        self.assertEqual([], issues)
+        self.assertIn("restler-fuzzing", required)
+
+    def test_restler_manual_fix_skipped_bloquea(self):
+        needs = self._base_needs()
+        needs["restler-fuzzing"] = {"result": "skipped"}
+        required, issues = evaluate(
+            needs, True, {"UNIHOME_ENABLE_RESTLER": "true"},
+            "workflow_dispatch", "refs/heads/fix/sprint-01-hardening")
+        self.assertIn("restler-fuzzing", required)
+        self.assertTrue(any("restler-fuzzing" in issue for issue in issues))
 
     def test_restler_manual_feature_skipped_bloquea(self):
         needs = self._base_needs()
@@ -323,6 +359,26 @@ class GateTests(unittest.TestCase):
         self.assertIn("Proxy__TrustForwardedHeaders=true", deploy)
         self.assertIn(proxy_0, deploy)
         self.assertIn(proxy_1, deploy)
+
+    def test_dast_y_restler_permiten_fix_solo_en_repositorio_autorizado(self):
+        workflow = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ci.yml"
+        text = workflow.read_text(encoding="utf-8")
+
+        dast_start = text.index("  dast-zap:")
+        dast_end = text.index("\n  restler-fuzzing:", dast_start)
+        restler_start = text.index("  restler-fuzzing:")
+        restler_end = text.index("\n  pr-quality-gate:", restler_start)
+
+        for block in (text[dast_start:dast_end], text[restler_start:restler_end]):
+            self.assertIn("github.event_name == 'workflow_dispatch'", block)
+            self.assertIn(
+                "github.repository == 'unihome0412/unihome-backend'", block)
+            self.assertIn("startsWith(github.ref, 'refs/heads/fix/')", block)
+            self.assertIn(
+                "startsWith(github.ref, 'refs/heads/feature/')", block)
+            self.assertIn("github.ref == 'refs/heads/main'", block)
+            self.assertIn(
+                "github.event.inputs.run_mongo_only != 'true'", block)
 
     def test_sonar_pr_interno_aprobado(self):
         needs = self._base_needs()

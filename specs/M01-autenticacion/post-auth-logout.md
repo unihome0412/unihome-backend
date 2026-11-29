@@ -22,13 +22,14 @@ Sin body. Requiere cabecera `Authorization: Bearer <jwt>`.
 ## Códigos de error
 | Código | Causa |
 |---|---|
-| 401 | Token inválido/ausente, o la sesión (`sid`) ya no existe/fue revocada. |
+| 401 | Token inválido/ausente, sesión inexistente, o sesión revocada que ya no puede alcanzar el controlador. |
 | 413 | Cuerpo > 8 KB (no aplica cuerpo, defensivo). |
 | 503 | Dependencia no disponible. |
 
 ## Reglas de negocio
 - **Revoca únicamente la sesión del dispositivo actual** (a diferencia de la eliminación de cuenta, que revoca todas las sesiones).
-- Es la base de la revocación inmediata de JWT vía denylist de `sid` en Redis, prevista para el Bloque 2 de esta auditoría (actualmente el estado de sesión se valida contra `sesiones_refresh` en MongoDB, BE-SEC-008).
+- Revoca la sesión en MongoDB y denylistea el `sid` en Redis. MongoDB es autoritativa: el middleware valida en cada petición la sesión durable (`revokedAt`, titular y expiración); Redis solo permite denegar antes si ya contiene el bloqueo. La ausencia o pérdida de la clave Redis no concede acceso. Si MongoDB no puede verificar la sesión, responde `503`, no `401`.
+- Si una solicitud concurrente o reintentada alcanza el servicio con la sesión ya revocada y perteneciente a la misma cuenta, el servicio la considera idempotente y reescribe la denylist. Una sesión de otra cuenta o inexistente sigue devolviendo `401`. Si el middleware ya observó la sesión revocada, el reintento responde `401`: el cliente debe interpretarlo como sesión ya cerrada, no como un fallo que exija conservar tokens.
 
 ## Controles de seguridad aplicados
 - Requiere Bearer válido; usa claims del propio token, nunca un id de sesión del cliente (evita que un usuario cierre la sesión de otro).

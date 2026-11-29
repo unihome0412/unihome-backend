@@ -1,4 +1,5 @@
 using UniHome.Application.Common;
+using UniHome.Application.Identity.Abstractions;
 using UniHome.Application.Identity.Admin;
 using UniHome.Domain.Accounts;
 using UniHome.Infrastructure.Redis;
@@ -28,9 +29,9 @@ public sealed class SetAccountStatusServiceTests
         Assert.Equal(OperationStatus.Success, result.Status);
         Assert.Equal(AccountStatus.Suspended, result.Value!.Status);
         Assert.NotNull((await sessions.FindByIdAsync(session.Id))!.RevokedAt);
-        Assert.True(
-            await denylist.IsDeniedAsync(session.Id),
-            "Suspender debe denylistear el sid de cada sesión revocada, no solo marcarla revocada en Mongo.");
+        Assert.Equal(
+            SessionDenialStatus.Blocked,
+            await denylist.CheckAsync(session.Id));
     }
 
     [Fact]

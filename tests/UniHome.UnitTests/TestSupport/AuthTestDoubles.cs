@@ -139,6 +139,10 @@ internal sealed class FakeRefreshSessionRepository : IRefreshSessionRepository
         }
     }
 
+    public int FindByIdCalls { get; private set; }
+
+    public int FindAccessStateCalls { get; private set; }
+
     public Task CreateAsync(
         RefreshSession session,
         CancellationToken cancellationToken = default)
@@ -157,8 +161,29 @@ internal sealed class FakeRefreshSessionRepository : IRefreshSessionRepository
     {
         lock (_gate)
         {
+            FindByIdCalls++;
             _sessions.TryGetValue(sessionId, out var session);
             return Task.FromResult(session);
+        }
+    }
+
+    public Task<SessionAccessState?> FindAccessStateAsync(
+        Guid sessionId,
+        CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+        {
+            FindAccessStateCalls++;
+            _sessions.TryGetValue(sessionId, out var session);
+
+            return Task.FromResult(
+                session is null
+                    ? null
+                    : new SessionAccessState(
+                        session.Id,
+                        session.AccountId,
+                        session.ExpiresAt,
+                        session.RevokedAt));
         }
     }
 

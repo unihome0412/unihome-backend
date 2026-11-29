@@ -55,6 +55,7 @@ public sealed class MongoOccupancyPersistenceTests
         using var http = factory.CreateClient();
         var accounts = factory.Services.GetRequiredService<IAccountRepository>();
         var universities = factory.Services.GetRequiredService<IUniversityRepository>();
+        var sessions = factory.Services.GetRequiredService<IRefreshSessionRepository>();
         await DeleteAsync(database, MongoIdentitySchema.AccountsCollection, accountIds);
         await DeleteAsync(database, MongoUniversitySchema.Collection, universityIds);
         await accounts.AddAsync(owner);
@@ -66,7 +67,7 @@ public sealed class MongoOccupancyPersistenceTests
         {
             http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
                 "Bearer",
-                JwtTestTokenFactory.Create(owner.Id, Guid.NewGuid()));
+                await AuthTestHelpers.CreateSessionTokenAsync(sessions, owner.Id));
 
             using var propertyResponse = await http.PostAsJsonAsync(
                 "/api/v1/propiedades",
@@ -113,11 +114,11 @@ public sealed class MongoOccupancyPersistenceTests
             using var httpTenantA = factory.CreateClient();
             httpTenantA.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
                 "Bearer",
-                JwtTestTokenFactory.Create(tenantA.Id, Guid.NewGuid()));
+                await AuthTestHelpers.CreateSessionTokenAsync(sessions, tenantA.Id));
             using var httpTenantB = factory.CreateClient();
             httpTenantB.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
                 "Bearer",
-                JwtTestTokenFactory.Create(tenantB.Id, Guid.NewGuid()));
+                await AuthTestHelpers.CreateSessionTokenAsync(sessions, tenantB.Id));
 
             // Concurrencia real contra MongoDB: ambas solicitudes llegan a la
             // vez a la misma unidad con un solo lugar. El CAS de un solo
@@ -206,6 +207,7 @@ public sealed class MongoOccupancyPersistenceTests
         var accounts = factory.Services.GetRequiredService<IAccountRepository>();
         var universities = factory.Services.GetRequiredService<IUniversityRepository>();
         var units = factory.Services.GetRequiredService<IUnitRepository>();
+        var sessions = factory.Services.GetRequiredService<IRefreshSessionRepository>();
         await DeleteAsync(database, MongoIdentitySchema.AccountsCollection, accountIds);
         await DeleteAsync(database, MongoUniversitySchema.Collection, universityIds);
         await accounts.AddAsync(owner);
@@ -215,7 +217,7 @@ public sealed class MongoOccupancyPersistenceTests
         {
             http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
                 "Bearer",
-                JwtTestTokenFactory.Create(owner.Id, Guid.NewGuid()));
+                await AuthTestHelpers.CreateSessionTokenAsync(sessions, owner.Id));
 
             using var propertyResponse = await http.PostAsJsonAsync(
                 "/api/v1/propiedades",

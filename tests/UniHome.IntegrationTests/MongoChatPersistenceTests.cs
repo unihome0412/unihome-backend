@@ -54,6 +54,7 @@ public sealed class MongoChatPersistenceTests
         using var http = factory.CreateClient();
         var accounts = factory.Services.GetRequiredService<IAccountRepository>();
         var universities = factory.Services.GetRequiredService<IUniversityRepository>();
+        var sessions = factory.Services.GetRequiredService<IRefreshSessionRepository>();
         await DeleteAsync(database, MongoIdentitySchema.AccountsCollection, accountIds);
         await DeleteAsync(database, MongoUniversitySchema.Collection, universityIds);
         await accounts.AddAsync(owner);
@@ -64,7 +65,7 @@ public sealed class MongoChatPersistenceTests
         {
             http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
                 "Bearer",
-                JwtTestTokenFactory.Create(owner.Id, Guid.NewGuid()));
+                await AuthTestHelpers.CreateSessionTokenAsync(sessions, owner.Id));
 
             using var propertyResponse = await http.PostAsJsonAsync(
                 "/api/v1/propiedades",
@@ -112,7 +113,7 @@ public sealed class MongoChatPersistenceTests
             using var httpRequester = factory.CreateClient();
             httpRequester.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
                 "Bearer",
-                JwtTestTokenFactory.Create(requester.Id, Guid.NewGuid()));
+                await AuthTestHelpers.CreateSessionTokenAsync(sessions, requester.Id));
 
             using var start = await httpRequester.PostAsJsonAsync(
                 $"/api/v1/unidades/{unitId}/conversaciones", new { });
