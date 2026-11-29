@@ -1,0 +1,485 @@
+name: UniHome — Publish Backend Image to ACR (Manual Only)
+
+run-name: ACR publish 5255413 - run ${{ github.run_id }} - attempt ${{ github.run_attempt }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_publish:
+        description: "Escribe PUBLISH_ACR_ONLY_5255413 para autorizar la publicación ACR-only."
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: acr-publish-5255413-${{ github.repository }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  SOURCE_SHA: 52554130588705c1b2d7d2f9ccb129724dfbed15
+  SOURCE_TREE: 989a0712a646b10d4841ec61ed45c1b0cf996964
+  ACR_NAME: acrunihomedev
+  ACR_LOGIN_SERVER: acrunihomedev.azurecr.io
+  IMAGE_REPOSITORY: unihome-api
+
+jobs:
+  guard:
+    name: Guard de autorización (sin secretos)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - name: Validar contexto de la ejecución
+        env:
+          CONFIRM_PUBLISH: ${{ github.event.inputs.confirm_publish }}
+          EVENT_NAME: ${{ github.event_name }}
+          REPOSITORY: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          IS_FORK: ${{ github.event.repository.fork }}
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+
+          fail() {
+            echo "::error::$1"
+            exit 1
+          }
+
+          [ "$EVENT_NAME" = "workflow_dispatch" ] || fail "Evento no autorizado."
+          [ "$REPOSITORY" = "unihome0412/unihome-backend" ] || fail "Repositorio no autorizado."
+          [ "$REF" = "refs/heads/main" ] || fail "Ref no autorizada."
+          [ "$IS_FORK" = "false" ] || fail "Publicación desde fork prohibida."
+          [ "$RUNNER_ENVIRONMENT" = "github-hosted" ] || fail "Se exige runner github-hosted."
+          [ "$CONFIRM_PUBLISH" = "PUBLISH_ACR_ONLY_5255413" ] || fail "Confirmación de publicación inválida."
+
+          echo "Guards de autorización superados."
+
+      - name: Derivar tag único por ejecución e intento
+        id: tag
+        env:
+          WORKFLOW_RUN_ID: ${{ github.run_id }}
+          WORKFLOW_RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+
+          [[ "$WORKFLOW_RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::run_id inválido"; exit 1; }
+          [[ "$WORKFLOW_RUN_ATTEMPT" =~ ^[0-9]+$ ]] || { echo "::error::run_attempt inválido"; exit 1; }
+
+          tag="5255413-gha${WORKFLOW_RUN_ID}-a${WORKFLOW_RUN_ATTEMPT}"
+          [[ "$tag" =~ ^5255413-gha[0-9]+-a[0-9]+$ ]] || { echo "::error::tag inválido"; exit 1; }
+
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Tag de publicación: $tag"
+
+  publish:
+    name: Publicar imagen en ACR (sin desplegar)
+    needs: guard
+    if: ${{ needs.guard.result == 'success' && needs.guard.outputs.tag != '' && github.ref == 'refs/heads/main' && github.repository == 'unihome0412/unihome-backend' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: azure-dev
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TAG: ${{ needs.guard.outputs.tag }}
+    steps:
+      - name: Checkout del commit certificado
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: 52554130588705c1b2d7d2f9ccb129724dfbed15
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verificar SHA, árbol y archivos de build
+        run: |
+          set -euo pipefail
+
+          fail() {
+            echo "::error::$1"
+            exit 1
+          }
+
+          actual_sha="$(git rev-parse HEAD)"
+          actual_tree="$(git rev-parse 'HEAD^{tree}')"
+
+          [ "$actual_sha" = "$SOURCE_SHA" ] || fail "El checkout no corresponde al SHA certificado."
+          [ "$actual_tree" = "$SOURCE_TREE" ] || fail "El árbol del checkout no coincide con el árbol certificado."
+          [ -z "$(git status --porcelain)" ] || fail "El checkout contiene cambios locales."
+          [ "$(git rev-parse HEAD:Dockerfile)" = "$(git hash-object Dockerfile)" ] \
+            || fail "El Dockerfile del worktree no coincide con el commit."
+          [ "$(git rev-parse HEAD:.dockerignore)" = "$(git hash-object .dockerignore)" ] \
+            || fail "El .dockerignore del worktree no coincide con el commit."
+
+          echo "Checkout certificado: ${actual_sha} (tree ${actual_tree})"
+
+      - name: Autenticar con OIDC existente
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Verificar identidad OIDC y suscripción
+        env:
+          EXPECTED_CLIENT_ID: 02871f80-42f2-496c-9847-978d642920fe
+          EXPECTED_TENANT_ID: 616a3696-1477-4356-98f0-2f04fa773676
+          EXPECTED_SUBSCRIPTION_ID: 6d553636-41d1-4c29-bbb3-418894b0b659
+          CONFIGURED_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+        run: |
+          set -euo pipefail
+
+          fail() {
+            echo "::error::$1"
+            exit 1
+          }
+
+          actual_subscription="$(az account show --query id -o tsv)"
+          actual_tenant="$(az account show --query tenantId -o tsv)"
+          actual_user_type="$(az account show --query user.type -o tsv)"
+
+          [ "$CONFIGURED_CLIENT_ID" = "$EXPECTED_CLIENT_ID" ] || fail "El client ID configurado no es la identidad de CD autorizada."
+          [ "$actual_subscription" = "$EXPECTED_SUBSCRIPTION_ID" ] || fail "La suscripción activa no es la autorizada."
+          [ "$actual_tenant" = "$EXPECTED_TENANT_ID" ] || fail "El tenant activo no es el autorizado."
+          [ "$actual_user_type" = "servicePrincipal" ] || fail "La sesión no es de service principal."
+
+          echo "Identidad OIDC validada para la suscripción autorizada."
+
+      - name: Preparar helpers de ACR sin ARM
+        run: |
+          cat > "${RUNNER_TEMP}/acr-read.sh" <<'ACR_HELPERS'
+          ACR_ACCEPT="application/vnd.oci.image.index.v1+json,application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.docker.distribution.manifest.v2+json"
+
+          acr_refresh_token() {
+            az acr login --name "$ACR_NAME" --expose-token --query accessToken --output tsv --only-show-errors
+          }
+
+          acr_access_token() {
+            local refresh_token="$1"
+            printf 'grant_type=refresh_token&service=%s&scope=repository:%s:pull&refresh_token=%s' \
+              "$ACR_LOGIN_SERVER" "$IMAGE_REPOSITORY" "$refresh_token" \
+              | curl --fail --silent --show-error --request POST \
+                  "https://${ACR_LOGIN_SERVER}/oauth2/token" \
+                  --header "Content-Type: application/x-www-form-urlencoded" \
+                  --data-binary @- \
+              | jq -r '.access_token // empty'
+          }
+
+          acr_tags() {
+            local access_token="$1"
+            curl --fail --silent --show-error --location \
+              --header "Authorization: Bearer ${access_token}" \
+              "https://${ACR_LOGIN_SERVER}/v2/${IMAGE_REPOSITORY}/tags/list?n=1000" \
+              | jq -r '.tags // [] | .[]'
+          }
+
+          acr_head_digest() {
+            local access_token="$1"
+            local reference="$2"
+            curl --fail --silent --show-error --head \
+              --header "Authorization: Bearer ${access_token}" \
+              --header "Accept: ${ACR_ACCEPT}" \
+              "https://${ACR_LOGIN_SERVER}/v2/${IMAGE_REPOSITORY}/manifests/${reference}" \
+              | awk 'tolower($1) == "docker-content-digest:" { gsub("\r", "", $2); print $2; exit }'
+          }
+
+          acr_manifest() {
+            local access_token="$1"
+            local reference="$2"
+            curl --fail --silent --show-error --location \
+              --header "Authorization: Bearer ${access_token}" \
+              --header "Accept: ${ACR_ACCEPT}" \
+              "https://${ACR_LOGIN_SERVER}/v2/${IMAGE_REPOSITORY}/manifests/${reference}"
+          }
+
+          acr_blob() {
+            local access_token="$1"
+            local digest="$2"
+            curl --fail --silent --show-error --location \
+              --header "Authorization: Bearer ${access_token}" \
+              "https://${ACR_LOGIN_SERVER}/v2/${IMAGE_REPOSITORY}/blobs/${digest}"
+          }
+          ACR_HELPERS
+
+      - name: Autenticar en ACR con token OIDC de corta duración
+        run: |
+          set -euo pipefail
+          source "${RUNNER_TEMP}/acr-read.sh"
+
+          refresh_token="$(acr_refresh_token)"
+          [ -n "$refresh_token" ] || { echo "::error::No se obtuvo token ACR."; exit 1; }
+
+          printf '%s' "$refresh_token" \
+            | docker login "$ACR_LOGIN_SERVER" \
+                --username 00000000-0000-0000-0000-000000000000 \
+                --password-stdin
+
+      - name: Verificar que el tag no exista (fail-closed)
+        run: |
+          set -euo pipefail
+          source "${RUNNER_TEMP}/acr-read.sh"
+
+          refresh_token="$(acr_refresh_token)"
+          access_token="$(acr_access_token "$refresh_token")"
+          [ -n "$access_token" ] || { echo "::error::No se pudo obtener token de lectura ACR."; exit 1; }
+
+          existing_tags="$(acr_tags "$access_token")"
+          if printf '%s\n' "$existing_tags" | grep -Fxq -- "$TAG"; then
+            echo "::error::El tag ${TAG} ya existe; no se sobrescribe."
+            exit 1
+          fi
+
+          echo "Tag disponible: ${TAG}"
+
+      - name: Capturar snapshot de tags existentes
+        run: |
+          set -euo pipefail
+          source "${RUNNER_TEMP}/acr-read.sh"
+
+          refresh_token="$(acr_refresh_token)"
+          access_token="$(acr_access_token "$refresh_token")"
+          [ -n "$access_token" ] || { echo "::error::No se pudo obtener token de lectura ACR."; exit 1; }
+
+          before_file="${RUNNER_TEMP}/acr-tags-before.tsv"
+          : > "$before_file"
+
+          while IFS= read -r tag; do
+            [ -n "$tag" ] || continue
+            digest="$(acr_head_digest "$access_token" "$tag")"
+            [ -n "$digest" ] || { echo "::error::No se pudo leer el digest de un tag existente."; exit 1; }
+            printf '%s\t%s\n' "$tag" "$digest" >> "$before_file"
+          done <<< "$(acr_tags "$access_token")"
+
+          sort -o "$before_file" "$before_file"
+          echo "Snapshot de tags existentes capturado."
+
+      - name: Construir la imagen (sin publicar)
+        id: build
+        env:
+          DOCKER_BUILDKIT: "1"
+        run: |
+          set -euo pipefail
+
+          created="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+          image="${ACR_LOGIN_SERVER}/${IMAGE_REPOSITORY}:${TAG}"
+
+          docker build \
+            --file Dockerfile \
+            --platform linux/amd64 \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${SOURCE_SHA}" \
+            --label "org.opencontainers.image.created=${created}" \
+            --label "org.opencontainers.image.version=${TAG}" \
+            --tag "$image" \
+            .
+
+          echo "created=$created" >> "$GITHUB_OUTPUT"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
+      - name: Publicar la imagen en ACR (única escritura)
+        id: push
+        run: |
+          set -euo pipefail
+
+          image="${ACR_LOGIN_SERVER}/${IMAGE_REPOSITORY}:${TAG}"
+          push_output="$(docker push "$image" 2>&1)"
+          printf '%s\n' "$push_output"
+
+          image_digest="$(printf '%s\n' "$push_output" \
+            | sed -n 's/.*digest: \(sha256:[0-9a-f]*\).*/\1/p' \
+            | tail -n 1)"
+
+          if [ -z "$image_digest" ]; then
+            image_digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$image" 2>/dev/null \
+              | sed 's/^.*@//' || true)"
+          fi
+
+          [ -n "$image_digest" ] \
+            || { echo "::error::No se pudo registrar el digest de la imagen publicada."; exit 1; }
+
+          echo "digest=$image_digest" >> "$GITHUB_OUTPUT"
+          echo "Imagen publicada: ${image}@${image_digest}"
+
+      - name: Certificar digest, manifest, plataforma y procedencia
+        id: certify
+        env:
+          PUSH_DIGEST: ${{ steps.push.outputs.digest }}
+          BUILD_CREATED: ${{ steps.build.outputs.created }}
+        run: |
+          set -euo pipefail
+          source "${RUNNER_TEMP}/acr-read.sh"
+
+          fail() {
+            echo "::error::$1"
+            exit 1
+          }
+
+          [[ "$PUSH_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "Digest de push inválido."
+
+          refresh_token="$(acr_refresh_token)"
+          access_token="$(acr_access_token "$refresh_token")"
+          [ -n "$access_token" ] || fail "No se pudo obtener token de lectura ACR."
+
+          remote_digest="$(acr_head_digest "$access_token" "$TAG")"
+          [ -n "$remote_digest" ] || fail "No se pudo leer el digest remoto del tag."
+          [[ "$remote_digest" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "Digest remoto inválido."
+          [ "$PUSH_DIGEST" = "$remote_digest" ] || fail "El digest de push no coincide con el remoto."
+
+          manifest_json="$(acr_manifest "$access_token" "$remote_digest")"
+          media_type="$(jq -r '.mediaType // empty' <<<"$manifest_json")"
+          image_manifest="$manifest_json"
+
+          case "$media_type" in
+            application/vnd.oci.image.manifest.v1+json|application/vnd.docker.distribution.manifest.v2+json)
+              ;;
+            application/vnd.oci.image.index.v1+json|application/vnd.docker.distribution.manifest.list.v2+json)
+              image_digest="$(jq -r '.manifests[]? | select(.platform.os == "linux" and .platform.architecture == "amd64") | .digest' <<<"$manifest_json" | head -n 1)"
+              [ -n "$image_digest" ] || fail "El índice no contiene linux/amd64."
+              image_manifest="$(acr_manifest "$access_token" "$image_digest")"
+              media_type="$(jq -r '.mediaType // empty' <<<"$image_manifest")"
+              case "$media_type" in
+                application/vnd.oci.image.manifest.v1+json|application/vnd.docker.distribution.manifest.v2+json)
+                  ;;
+                *)
+                  fail "El manifiesto linux/amd64 no es una imagen simple."
+                  ;;
+              esac
+              ;;
+            *)
+              fail "El digest remoto no es un manifiesto de imagen soportado."
+              ;;
+          esac
+
+          config_digest="$(jq -r '.config.digest // empty' <<<"$image_manifest")"
+          [[ "$config_digest" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "Config digest inválido."
+
+          image_config="$(acr_blob "$access_token" "$config_digest")"
+          arch="$(jq -r '.architecture // empty' <<<"$image_config")"
+          os="$(jq -r '.os // empty' <<<"$image_config")"
+          revision="$(jq -r '.config.Labels["org.opencontainers.image.revision"] // empty' <<<"$image_config")"
+          source_label="$(jq -r '.config.Labels["org.opencontainers.image.source"] // empty' <<<"$image_config")"
+          version_label="$(jq -r '.config.Labels["org.opencontainers.image.version"] // empty' <<<"$image_config")"
+          created_label="$(jq -r '.config.Labels["org.opencontainers.image.created"] // empty' <<<"$image_config")"
+
+          [ "$arch" = "amd64" ] || fail "Arquitectura inesperada."
+          [ "$os" = "linux" ] || fail "Sistema operativo inesperado."
+          [ "$revision" = "$SOURCE_SHA" ] || fail "El label de revisión no coincide con el SHA certificado."
+          [ "$source_label" = "https://github.com/${GITHUB_REPOSITORY}" ] || fail "El label de origen no coincide."
+          [ "$version_label" = "$TAG" ] || fail "El label de versión no coincide."
+          [ "$created_label" = "$BUILD_CREATED" ] || fail "El label de fecha no coincide con el build."
+
+          echo "digest=$remote_digest" >> "$GITHUB_OUTPUT"
+          echo "media_type=$media_type" >> "$GITHUB_OUTPUT"
+          echo "platform=${arch}/${os}" >> "$GITHUB_OUTPUT"
+          echo "Publicación certificada: ${ACR_LOGIN_SERVER}/${IMAGE_REPOSITORY}@${remote_digest}"
+
+      - name: Verificar que ningún tag previo cambió
+        env:
+          CERTIFIED_DIGEST: ${{ steps.certify.outputs.digest }}
+        run: |
+          set -euo pipefail
+          source "${RUNNER_TEMP}/acr-read.sh"
+
+          fail() {
+            echo "::error::$1"
+            exit 1
+          }
+
+          [ -n "$CERTIFIED_DIGEST" ] || fail "No hay digest certificado."
+
+          before_file="${RUNNER_TEMP}/acr-tags-before.tsv"
+          after_file="${RUNNER_TEMP}/acr-tags-after.tsv"
+          [ -f "$before_file" ] || fail "No existe el snapshot previo de tags."
+
+          refresh_token="$(acr_refresh_token)"
+          access_token="$(acr_access_token "$refresh_token")"
+          [ -n "$access_token" ] || fail "No se pudo obtener token de lectura ACR."
+
+          : > "$after_file"
+          while IFS= read -r tag; do
+            [ -n "$tag" ] || continue
+            digest="$(acr_head_digest "$access_token" "$tag")"
+            [ -n "$digest" ] || fail "No se pudo leer el digest de un tag actual."
+            printf '%s\t%s\n' "$tag" "$digest" >> "$after_file"
+          done <<< "$(acr_tags "$access_token")"
+          sort -o "$after_file" "$after_file"
+
+          declare -A before_map=()
+          declare -A after_map=()
+          while IFS=$'\t' read -r tag digest; do
+            [ -n "$tag" ] || continue
+            before_map["$tag"]="$digest"
+          done < "$before_file"
+          while IFS=$'\t' read -r tag digest; do
+            [ -n "$tag" ] || continue
+            after_map["$tag"]="$digest"
+          done < "$after_file"
+
+          for tag in "${!before_map[@]}"; do
+            [ "${after_map[$tag]:-}" = "${before_map[$tag]}" ] \
+              || fail "Un tag previo cambió de digest o desapareció."
+          done
+
+          for tag in "${!after_map[@]}"; do
+            if [ -z "${before_map[$tag]:-}" ] && [ "$tag" != "$TAG" ]; then
+              fail "Se añadió un tag no autorizado."
+            fi
+          done
+
+          [ "${after_map[$TAG]:-}" = "$CERTIFIED_DIGEST" ] \
+            || fail "El tag nuevo no coincide con el digest certificado."
+
+          echo "Tags previos intactos; solo se añadió ${TAG}."
+
+      - name: Publicar evidencia en el resumen
+        if: ${{ always() }}
+        env:
+          JOB_STATUS: ${{ job.status }}
+          TAG_VALUE: ${{ needs.guard.outputs.tag }}
+          DIGEST_VALUE: ${{ steps.certify.outputs.digest }}
+          MEDIA_TYPE: ${{ steps.certify.outputs.media_type }}
+          PLATFORM: ${{ steps.certify.outputs.platform }}
+          BUILD_CREATED: ${{ steps.build.outputs.created }}
+        run: |
+          set -euo pipefail
+
+          {
+            echo "## UniHome — publicación ACR-only"
+            echo ""
+            echo "| Campo | Valor |"
+            echo "|---|---|"
+            echo "| Resultado | ${JOB_STATUS} |"
+            echo "| Workflow | publish-acr.yml (workflow_dispatch) |"
+            echo "| Repositorio | ${GITHUB_REPOSITORY} |"
+            echo "| Identidad | \`02871f80-42f2-496c-9847-978d642920fe\` (appId, sin tokens) |"
+            echo "| Commit | \`${SOURCE_SHA}\` |"
+            echo "| Tree | \`${SOURCE_TREE}\` |"
+            echo "| Run | \`${GITHUB_RUN_ID}\` attempt \`${GITHUB_RUN_ATTEMPT}\` |"
+            echo "| Tag | \`${TAG_VALUE}\` |"
+            echo "| Digest | \`${DIGEST_VALUE:-no certificado}\` |"
+            echo "| Media type | \`${MEDIA_TYPE:-no certificado}\` |"
+            echo "| Plataforma | \`${PLATFORM:-no certificada}\` |"
+            echo "| Creado (UTC) | \`${BUILD_CREATED:-no disponible}\` |"
+            echo "| Destino | \`${ACR_LOGIN_SERVER}/${IMAGE_REPOSITORY}\` |"
+            echo "| URL | ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID} |"
+
+            if [ "$JOB_STATUS" != "success" ]; then
+              echo "| Certificación | NO CERTIFICADA: el job falló; revisar el estado real en ACR. |"
+            elif [ -n "${DIGEST_VALUE:-}" ]; then
+              echo "| Referencia inmutable | \`${ACR_LOGIN_SERVER}/${IMAGE_REPOSITORY}@${DIGEST_VALUE}\` |"
+            else
+              echo "| Certificación | NO CERTIFICADA: no se obtuvo digest. |"
+            fi
+
+            echo ""
+            echo "Workflow publish-only: solo escribe la imagen en ACR; no modifica Container Apps, identidades, RBAC ni configuración de Azure."
+          } >> "$GITHUB_STEP_SUMMARY"
