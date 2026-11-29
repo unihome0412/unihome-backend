@@ -36,5 +36,24 @@ public sealed class JwtOptionsTests
         Assert.Equal("UniHome", options.Issuer);
         Assert.Equal("UniHome.Mobile", options.Audience);
         Assert.False(options.EphemeralSigningKey);
+        Assert.True(options.HasValidLifetimes);
+    }
+
+    [Theory]
+    [InlineData(1440, 1)]
+    [InlineData(2880, 1)]
+    [InlineData(0, 30)]
+    [InlineData(60, 0)]
+    public void HasValidLifetimes_EsFalsoSiAccessNoEsMenorQueRefresh(
+        int accessMinutes,
+        int refreshDays)
+    {
+        var options = new JwtOptions
+        {
+            AccessTokenMinutes = accessMinutes,
+            RefreshTokenDays = refreshDays
+        };
+
+        Assert.False(options.HasValidLifetimes);
     }
 }

@@ -4,10 +4,11 @@ using UniHome.Application.Abstractions.RateLimiting;
 namespace UniHome.Api.HealthChecks;
 
 /// <summary>
-/// Traduce la disponibilidad del almacén distribuido de rate limiting a readiness.
-/// En Production Redis es obligatorio; un fallo sostenido debe retirar la réplica
-/// del balanceo en lugar de mantener /health/ready en 200 mientras login responde 503.
-/// Nunca propaga credenciales, URL ni mensajes de excepción.
+/// Traduce la disponibilidad del almacén distribuido de rate limiting a un
+/// estado degradado. No se usa como readiness: una caída de Redis deshabilita
+/// las rutas que fallan cerradas, pero MongoDB sigue siendo obligatorio para
+/// autenticación y hay operaciones seguras que pueden continuar. Nunca propaga
+/// credenciales, URL ni mensajes de excepción.
 /// </summary>
 public sealed class RedisHealthCheck : IHealthCheck
 {

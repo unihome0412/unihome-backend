@@ -1,3 +1,4 @@
+using UniHome.Application.Identity.Abstractions;
 using UniHome.Application.Identity.DeleteAccount;
 using UniHome.Domain.Accounts;
 using UniHome.Domain.OccupancyLinks;
@@ -44,11 +45,15 @@ public sealed class DeleteAccountServiceTests
         Assert.NotNull((await sessions.FindByIdAsync(secondSession.Id))!.RevokedAt);
         Assert.Null((await sessions.FindByIdAsync(otherAccountSession.Id))!.RevokedAt);
 
-        Assert.True(await denylist.IsDeniedAsync(firstSession.Id));
-        Assert.True(await denylist.IsDeniedAsync(secondSession.Id));
-        Assert.False(
-            await denylist.IsDeniedAsync(otherAccountSession.Id),
-            "Solo deben denylistearse los sid de la cuenta eliminada.");
+        Assert.Equal(
+            SessionDenialStatus.Blocked,
+            await denylist.CheckAsync(firstSession.Id));
+        Assert.Equal(
+            SessionDenialStatus.Blocked,
+            await denylist.CheckAsync(secondSession.Id));
+        Assert.Equal(
+            SessionDenialStatus.NotDenied,
+            await denylist.CheckAsync(otherAccountSession.Id));
     }
 
     [Fact]

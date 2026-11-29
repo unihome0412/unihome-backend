@@ -12,15 +12,11 @@ public sealed class ControllableRateLimiterReadinessProbe : IRateLimiterReadines
         Task.FromResult(Next);
 }
 
-internal sealed class FixedStorageReadinessProbe : IStorageReadinessProbe
+public sealed class ControllableStorageReadinessProbe : IStorageReadinessProbe
 {
-    private readonly StorageReadiness _readiness;
+    public StorageReadiness Next { get; set; } = StorageReadiness.Ready();
 
-    public FixedStorageReadinessProbe(StorageReadiness readiness)
-    {
-        _readiness = readiness;
-    }
-
-    public Task<StorageReadiness> CheckAsync(CancellationToken cancellationToken = default) =>
-        Task.FromResult(_readiness);
+    public Task<StorageReadiness> CheckAsync(
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Next);
 }

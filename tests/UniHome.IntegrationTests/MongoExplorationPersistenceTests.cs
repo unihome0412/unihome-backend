@@ -93,6 +93,7 @@ public sealed class MongoExplorationPersistenceTests
         var universities = factory.Services.GetRequiredService<IUniversityRepository>();
         var properties = factory.Services.GetRequiredService<IPropertyRepository>();
         var units = factory.Services.GetRequiredService<IUnitRepository>();
+        var sessions = factory.Services.GetRequiredService<IRefreshSessionRepository>();
 
         await DeleteAccountAsync(database, Email);
         await universities.AddAsync(university);
@@ -104,7 +105,7 @@ public sealed class MongoExplorationPersistenceTests
         {
             http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
                 "Bearer",
-                JwtTestTokenFactory.Create(account.Id, Guid.NewGuid()));
+                await AuthTestHelpers.CreateSessionTokenAsync(sessions, account.Id));
 
             using var list = await http.GetAsync(
                 $"/api/v1/exploracion/lista?universidadId={university.Id}");

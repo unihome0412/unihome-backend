@@ -49,6 +49,7 @@ public sealed class MongoPublicationPersistenceTests
         using var http = factory.CreateClient();
         var accounts = factory.Services.GetRequiredService<IAccountRepository>();
         var universities = factory.Services.GetRequiredService<IUniversityRepository>();
+        var sessions = factory.Services.GetRequiredService<IRefreshSessionRepository>();
         await DeleteAsync(database, MongoIdentitySchema.AccountsCollection, accountIds);
         await database
             .GetCollection<BsonDocument>(MongoIdentitySchema.AccountsCollection)
@@ -63,7 +64,7 @@ public sealed class MongoPublicationPersistenceTests
         {
             http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
                 "Bearer",
-                JwtTestTokenFactory.Create(account.Id, Guid.NewGuid()));
+                await AuthTestHelpers.CreateSessionTokenAsync(sessions, account.Id));
 
             using var propertyResponse = await http.PostAsJsonAsync(
                 "/api/v1/propiedades",

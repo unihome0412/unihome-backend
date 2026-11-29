@@ -66,7 +66,7 @@ public sealed class RealOcrVerificationEndpointTests
         using var applicant = _factory.CreateClient();
         applicant.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
             "Bearer",
-            JwtTestTokenFactory.Create(account.Id, Guid.NewGuid()));
+            AuthTestHelpers.CreateSessionToken(_factory, account.Id));
 
         var form = new MultipartFormDataContent();
         var file = new ByteArrayContent(CreateIneImage());
@@ -92,7 +92,9 @@ public sealed class RealOcrVerificationEndpointTests
         using var adminClient = _factory.CreateClient();
         adminClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
             "Bearer",
-            JwtTestTokenFactory.Create(UniHomeApiFactory.TestAdminAccountId, Guid.NewGuid()));
+            AuthTestHelpers.CreateSessionToken(
+                _factory,
+                UniHomeApiFactory.TestAdminAccountId));
         using var detail = await adminClient.GetAsync($"/api/v1/admin/expedientes/{expedienteId}");
         Assert.Equal(HttpStatusCode.OK, detail.StatusCode);
         using var detailJson = JsonDocument.Parse(await detail.Content.ReadAsStringAsync());

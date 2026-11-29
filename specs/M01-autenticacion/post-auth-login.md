@@ -38,6 +38,7 @@ Body JSON (`LoginRequest`): `correo`, `contrasena`. Límite de 8 KB.
 
 ## Controles de seguridad aplicados
 - `EnableRateLimiting(AuthRateLimitPolicies.Login)` con IP seudonimizada (`Auth:RateLimit:IpHashSalt`) fuera de Development; limitador distribuido Redis/Upstash obligatorio fuera de Development.
+- Cada access token se contrasta con la denylist tri-state y la sesión durable en MongoDB es autoritativa para `revokedAt`, titular y expiración. Redis solo acelera la denegación; una clave ausente nunca concede acceso. Si MongoDB no puede verificar la sesión, la API responde `503`.
 - Mensaje de error uniforme para credenciales incorrectas/correo inexistente (anti-enumeración).
 - Límite de tamaño de cuerpo (8 KB).
 - `Cache-Control: no-store` en la respuesta (contiene tokens).

@@ -498,7 +498,7 @@ jobs:
           --health-retries 24
           --health-start-period 10s
     env:
-      MongoDb__ConnectionString: 'mongodb://127.0.0.1:27017/?directConnection=true&retryWrites=false&serverSelectionTimeoutMS=5000&connectTimeoutMS=5000'
+      MongoDb__ConnectionString: 'mongodb://127.0.0.1:27017/?directConnection=true&w=majority&retryWrites=false&serverSelectionTimeoutMS=5000&connectTimeoutMS=5000'
       MongoDb__DatabaseName: unihome_ci_verificacion
       MongoDb__ServerSelectionTimeoutSeconds: '5'
       UNIHOME_RUN_MONGO_INTEGRATION_TESTS: '1'
@@ -713,7 +713,7 @@ jobs:
         run: >-
           dotnet test tests/UniHome.IntegrationTests/UniHome.IntegrationTests.csproj
           --configuration Release --no-build --no-restore
-          --filter "FullyQualifiedName~MongoIdentityPersistenceTests|FullyQualifiedName~MongoPromotionLockPersistenceTests|FullyQualifiedName~MongoPasswordResetPersistenceTests|FullyQualifiedName~MongoUniversityPersistenceTests|FullyQualifiedName~MongoPublicationPersistenceTests|FullyQualifiedName~MongoVerificationPersistenceTests|FullyQualifiedName~MongoExplorationPersistenceTests"
+          --filter "FullyQualifiedName~MongoIdentityPersistenceTests|FullyQualifiedName~MongoPromotionLockPersistenceTests|FullyQualifiedName~MongoPasswordResetPersistenceTests|FullyQualifiedName~MongoUniversityPersistenceTests|FullyQualifiedName~MongoPublicationPersistenceTests|FullyQualifiedName~MongoVerificationPersistenceTests|FullyQualifiedName~MongoExplorationPersistenceTests|FullyQualifiedName~MongoChatPersistenceTests|FullyQualifiedName~MongoOccupancyPersistenceTests"
           --logger "trx;LogFileName=mongo-ci.trx"
           --results-directory TestResults/mongo
       - name: Validar evidencias y resumir MongoDB
@@ -931,7 +931,7 @@ jobs:
       SMOKE_DATABASE: unihome_smoke
       SMOKE_UPSTASH_PORT: '8079'
       SMOKE_UPSTASH_PID_FILE: /tmp/unihome-smoke-upstash.pid
-      MongoDb__ConnectionString: 'mongodb://127.0.0.1:27017/?directConnection=true&retryWrites=false&serverSelectionTimeoutMS=5000&connectTimeoutMS=5000'
+      MongoDb__ConnectionString: 'mongodb://127.0.0.1:27017/?directConnection=true&w=majority&retryWrites=false&serverSelectionTimeoutMS=5000&connectTimeoutMS=5000'
       MongoDb__DatabaseName: unihome_smoke
       MongoDb__ServerSelectionTimeoutSeconds: '5'
       UNIHOME_MIGRATION_ALLOWED_DATABASES: unihome_smoke
@@ -1191,7 +1191,7 @@ jobs:
   dast-zap:
     name: DAST (OWASP ZAP) - baseline pasivo aislado
     needs: [detect-changes, build-test]
-    if: ${{ needs.detect-changes.outputs.code == 'true' && vars.UNIHOME_ENABLE_ZAP == 'true' && github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/feature/')) && needs.build-test.result == 'success' && github.event.inputs.run_mongo_only != 'true' }}
+    if: ${{ needs.detect-changes.outputs.code == 'true' && vars.UNIHOME_ENABLE_ZAP == 'true' && github.event_name == 'workflow_dispatch' && github.repository == 'unihome0412/unihome-backend' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/feature/') || startsWith(github.ref, 'refs/heads/fix/')) && needs.build-test.result == 'success' && github.event.inputs.run_mongo_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
@@ -1213,8 +1213,8 @@ jobs:
       ZAP_API_KEY: unihome-dast-zap-loopback
       DAST_TARGET: http://127.0.0.1:5088
       MONGO_DAST_DATABASE: unihome_dast
-      MONGO_DAST_CONNECTION_STRING: 'mongodb://127.0.0.1:27017/?directConnection=true&retryWrites=false&serverSelectionTimeoutMS=5000&connectTimeoutMS=5000'
-      MongoDb__ConnectionString: 'mongodb://127.0.0.1:27017/?directConnection=true&retryWrites=false&serverSelectionTimeoutMS=5000&connectTimeoutMS=5000'
+      MONGO_DAST_CONNECTION_STRING: 'mongodb://127.0.0.1:27017/?directConnection=true&w=majority&retryWrites=false&serverSelectionTimeoutMS=5000&connectTimeoutMS=5000'
+      MongoDb__ConnectionString: 'mongodb://127.0.0.1:27017/?directConnection=true&w=majority&retryWrites=false&serverSelectionTimeoutMS=5000&connectTimeoutMS=5000'
       MongoDb__DatabaseName: unihome_dast
       MongoDb__ServerSelectionTimeoutSeconds: '5'
       UNIHOME_MIGRATION_ALLOWED_DATABASES: unihome_dast
@@ -1538,7 +1538,7 @@ jobs:
         env:
           ASPNETCORE_ENVIRONMENT: Development
           Api__EnableSwagger: 'true'
-          MongoDb__ConnectionString: 'mongodb://127.0.0.1:27017/?directConnection=true&retryWrites=false&serverSelectionTimeoutMS=5000&connectTimeoutMS=5000'
+          MongoDb__ConnectionString: 'mongodb://127.0.0.1:27017/?directConnection=true&w=majority&retryWrites=false&serverSelectionTimeoutMS=5000&connectTimeoutMS=5000'
           MongoDb__DatabaseName: unihome_dast
           MongoDb__ServerSelectionTimeoutSeconds: '5'
           Jwt__SigningKey: 'dast-synthetic-jwt-signing-key-not-a-production-secret-0123456789'
@@ -1828,7 +1828,7 @@ jobs:
   restler-fuzzing:
     name: RESTler Fuzzing - API efímera aislada
     needs: [detect-changes, contract-test]
-    if: ${{ needs.detect-changes.outputs.code == 'true' && vars.UNIHOME_ENABLE_RESTLER == 'true' && github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/feature/')) && github.event.inputs.run_mongo_only != 'true' }}
+    if: ${{ needs.detect-changes.outputs.code == 'true' && vars.UNIHOME_ENABLE_RESTLER == 'true' && github.event_name == 'workflow_dispatch' && github.repository == 'unihome0412/unihome-backend' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/feature/') || startsWith(github.ref, 'refs/heads/fix/')) && github.event.inputs.run_mongo_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     services:
@@ -1850,7 +1850,7 @@ jobs:
       RESTLER_BIN: /tmp/restler-bin
       RESTLER_TARGET: http://127.0.0.1:5088
       MONGO_RESTLER_DATABASE: unihome_restler
-      MongoDb__ConnectionString: 'mongodb://127.0.0.1:27017/?directConnection=true&retryWrites=false&serverSelectionTimeoutMS=5000&connectTimeoutMS=5000'
+      MongoDb__ConnectionString: 'mongodb://127.0.0.1:27017/?directConnection=true&w=majority&retryWrites=false&serverSelectionTimeoutMS=5000&connectTimeoutMS=5000'
       MongoDb__DatabaseName: unihome_restler
       MongoDb__ServerSelectionTimeoutSeconds: '5'
       UNIHOME_MIGRATION_ALLOWED_DATABASES: unihome_restler
@@ -2072,7 +2072,7 @@ jobs:
         env:
           ASPNETCORE_ENVIRONMENT: Development
           Api__EnableSwagger: 'true'
-          MongoDb__ConnectionString: 'mongodb://127.0.0.1:27017/?directConnection=true&retryWrites=false&serverSelectionTimeoutMS=5000&connectTimeoutMS=5000'
+          MongoDb__ConnectionString: 'mongodb://127.0.0.1:27017/?directConnection=true&w=majority&retryWrites=false&serverSelectionTimeoutMS=5000&connectTimeoutMS=5000'
           MongoDb__DatabaseName: unihome_restler
           MongoDb__ServerSelectionTimeoutSeconds: '5'
           Jwt__SigningKey: 'restler-synthetic-jwt-signing-key-not-a-production-secret-0123456789'
@@ -2155,7 +2155,7 @@ jobs:
         env:
           ASPNETCORE_ENVIRONMENT: Development
           Api__EnableSwagger: 'true'
-          MongoDb__ConnectionString: 'mongodb://127.0.0.1:27017/?directConnection=true&retryWrites=false&serverSelectionTimeoutMS=5000&connectTimeoutMS=5000'
+          MongoDb__ConnectionString: 'mongodb://127.0.0.1:27017/?directConnection=true&w=majority&retryWrites=false&serverSelectionTimeoutMS=5000&connectTimeoutMS=5000'
           MongoDb__DatabaseName: unihome_restler
           MongoDb__ServerSelectionTimeoutSeconds: '5'
           Jwt__SigningKey: 'restler-synthetic-jwt-signing-key-not-a-production-secret-0123456789'

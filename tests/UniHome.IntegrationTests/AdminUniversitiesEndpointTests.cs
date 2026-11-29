@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using UniHome.Domain.Accounts;
 using UniHome.Domain.Universities;
 using UniHome.IntegrationTests.TestSupport;
 
@@ -82,9 +83,9 @@ public sealed class AdminUniversitiesEndpointTests : IClassFixture<UniHomeApiFac
     {
         var email = AuthTestHelpers.UniqueEmail();
         var account = await AuthTestHelpers.SeedAccountAsync(_factory, email);
-        var token = JwtTestTokenFactory.Create(
+        var token = AuthTestHelpers.CreateSessionToken(
+            _factory,
             account.Id,
-            Guid.NewGuid(),
             includeAdminClaim: true);
         _client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", token);
@@ -214,6 +215,61 @@ public sealed class AdminUniversitiesEndpointTests : IClassFixture<UniHomeApiFac
         using var response = await _client.GetAsync("/api/v1/admin/universidades");
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Listar_ConAdminSuspendido_DebeResponder401AunqueElTokenSigaVigente()
+    {
+        var admin = await AuthenticateAsAdminAsync();
+
+        try
+        {
+            await _factory.Accounts.UpdateAsync(
+                TestAccountFactory.WithStatus(admin, AccountStatus.Suspended));
+
+            using var response = await _client.GetAsync("/api/v1/admin/universidades");
+
+            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        }
+        finally
+        {
+            await _factory.Accounts.UpdateAsync(admin);
+        }
+    }
+
+    [Fact]
+    public async Task Listar_ConAdminEliminado_DebeResponder401AunqueElTokenSigaVigente()
+    {
+        var admin = await AuthenticateAsAdminAsync();
+
+        try
+        {
+            await _factory.Accounts.UpdateAsync(
+                TestAccountFactory.WithStatus(admin, AccountStatus.Deleted));
+
+            using var response = await _client.GetAsync("/api/v1/admin/universidades");
+
+            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        }
+        finally
+        {
+            await _factory.Accounts.UpdateAsync(admin);
+        }
+    }
+
+    [Fact]
+    public async Task Listar_ConUsuarioSinPrivilegioAdmin_DebeResponder403()
+    {
+        var email = AuthTestHelpers.UniqueEmail();
+        await AuthTestHelpers.SeedAccountAsync(_factory, email);
+        using var login = await AuthTestHelpers.LoginAsync(_client, email);
+        var tokens = await AuthTestHelpers.ReadTokensAsync(login);
+        _client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", tokens.AccessToken);
+
+        using var response = await _client.GetAsync("/api/v1/admin/universidades");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
     [Fact]
@@ -368,15 +424,32 @@ public sealed class AdminUniversitiesEndpointTests : IClassFixture<UniHomeApiFac
     }
 
     [Fact]
+    public async Task CambiarEstado_SinPrivilegioAdmin_DebeResponder403()
+    {
+        var email = AuthTestHelpers.UniqueEmail();
+        await AuthTestHelpers.SeedAccountAsync(_factory, email);
+        using var login = await AuthTestHelpers.LoginAsync(_client, email);
+        var tokens = await AuthTestHelpers.ReadTokensAsync(login);
+        _client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", tokens.AccessToken);
+
+        using var response = await _client.PutAsJsonAsync(
+            $"/api/v1/admin/universidades/{Guid.NewGuid()}/estado",
+            new { activa = false });
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
     public async Task CambiarEstado_ConClaimAdminFalso_DebeResponder403()
     {
         var email = AuthTestHelpers.UniqueEmail();
         var account = await AuthTestHelpers.SeedAccountAsync(_factory, email);
         _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
             "Bearer",
-            JwtTestTokenFactory.Create(
+            AuthTestHelpers.CreateSessionToken(
+                _factory,
                 account.Id,
-                Guid.NewGuid(),
                 includeAdminClaim: true));
 
         using var response = await _client.PutAsJsonAsync(
@@ -456,7 +529,7 @@ public sealed class AdminUniversitiesEndpointTests : IClassFixture<UniHomeApiFac
             ?? throw new InvalidOperationException("La universidad creada no quedó en el repositorio.");
     }
 
-    private async Task AuthenticateAsAdminAsync()
+    private async Task<Account> AuthenticateAsAdminAsync()
     {
         var existing = await _factory.Accounts.FindByIdAsync(
             UniHomeApiFactory.TestAdminAccountId);
@@ -470,5 +543,7 @@ public sealed class AdminUniversitiesEndpointTests : IClassFixture<UniHomeApiFac
         var tokens = await AuthTestHelpers.ReadTokensAsync(login);
         _client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", tokens.AccessToken);
+
+        return admin;
     }
 }

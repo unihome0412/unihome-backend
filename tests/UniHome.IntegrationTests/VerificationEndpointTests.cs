@@ -687,7 +687,7 @@ public sealed class VerificationEndpointTests : IClassFixture<UniHomeApiFactory>
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
             "Bearer",
-            JwtTestTokenFactory.Create(account.Id, Guid.NewGuid()));
+            AuthTestHelpers.CreateSessionToken(_factory, account.Id));
         return (account, client);
     }
 
@@ -706,7 +706,9 @@ public sealed class VerificationEndpointTests : IClassFixture<UniHomeApiFactory>
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
             "Bearer",
-            JwtTestTokenFactory.Create(UniHomeApiFactory.TestAdminAccountId, Guid.NewGuid()));
+            AuthTestHelpers.CreateSessionToken(
+                _factory,
+                UniHomeApiFactory.TestAdminAccountId));
         return client;
     }
 

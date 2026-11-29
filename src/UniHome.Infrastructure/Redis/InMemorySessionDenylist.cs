@@ -22,18 +22,25 @@ public sealed class InMemorySessionDenylist : ISessionDenylist
         return Task.CompletedTask;
     }
 
-    public Task<bool> IsDeniedAsync(Guid sessionId, CancellationToken cancellationToken = default)
+    public Task<SessionDenialStatus> CheckAsync(
+        Guid sessionId,
+        CancellationToken cancellationToken = default)
     {
+        if (sessionId == Guid.Empty)
+        {
+            return Task.FromResult(SessionDenialStatus.NotDenied);
+        }
+
         if (_denied.TryGetValue(sessionId, out var expiresAt))
         {
             if (expiresAt > DateTimeOffset.UtcNow)
             {
-                return Task.FromResult(true);
+                return Task.FromResult(SessionDenialStatus.Blocked);
             }
 
             _denied.TryRemove(sessionId, out _);
         }
 
-        return Task.FromResult(false);
+        return Task.FromResult(SessionDenialStatus.NotDenied);
     }
 }

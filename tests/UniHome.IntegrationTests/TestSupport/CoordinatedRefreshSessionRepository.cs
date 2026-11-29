@@ -42,6 +42,11 @@ internal sealed class CoordinatedRefreshSessionRepository(
     public Task<RefreshSession?> FindByIdAsync(Guid sessionId, CancellationToken cancellationToken = default) =>
         inner.FindByIdAsync(sessionId, cancellationToken);
 
+    public Task<SessionAccessState?> FindAccessStateAsync(
+        Guid sessionId,
+        CancellationToken cancellationToken = default) =>
+        inner.FindAccessStateAsync(sessionId, cancellationToken);
+
     public async Task<bool> TryRotateAsync(Guid sessionId, string currentTokenHash, string newTokenHash,
         DateTimeOffset now, DateTimeOffset newExpiresAt, CancellationToken cancellationToken = default)
     {

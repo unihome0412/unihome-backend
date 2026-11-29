@@ -1,6 +1,8 @@
+using UniHome.Application.Identity.Abstractions;
 using UniHome.Application.Identity.RefreshSessions;
 using UniHome.Application.Identity.Sessions;
 using UniHome.Domain.Accounts;
+using UniHome.Infrastructure.Redis;
 using UniHome.UnitTests.TestSupport;
 
 namespace UniHome.UnitTests.Application;
@@ -46,6 +48,9 @@ public sealed class RefreshSessionServiceTests
         var session = await context.Sessions.FindByIdAsync(context.SessionId);
         Assert.NotNull(session);
         Assert.NotNull(session.RevokedAt);
+        Assert.Equal(
+            SessionDenialStatus.Blocked,
+            await context.Denylist.CheckAsync(context.SessionId));
 
         var afterRevocation = await context.Service.RefreshAsync(
             new RefreshSessionCommand(first.RefreshToken!));
@@ -95,6 +100,9 @@ public sealed class RefreshSessionServiceTests
         var session = await context.Sessions.FindByIdAsync(context.SessionId);
         Assert.NotNull(session);
         Assert.NotNull(session.RevokedAt);
+        Assert.Equal(
+            SessionDenialStatus.Blocked,
+            await context.Denylist.CheckAsync(context.SessionId));
     }
 
     [Fact]
@@ -166,6 +174,7 @@ public sealed class RefreshSessionServiceTests
         var sessions = new FakeRefreshSessionRepository();
         var generator = new FakeRefreshTokenGenerator();
         var issuer = new FakeAccessTokenIssuer();
+        var denylist = new InMemorySessionDenylist();
         var clock = new FixedClock(Now);
         var sessionId = Guid.NewGuid();
         var token = generator.Generate(sessionId);
@@ -189,6 +198,7 @@ public sealed class RefreshSessionServiceTests
             accounts,
             generator,
             issuer,
+            denylist,
             new FixedAuthTokenSettings(),
             clock);
 
@@ -197,6 +207,7 @@ public sealed class RefreshSessionServiceTests
             accounts,
             sessions,
             generator,
+            denylist,
             account,
             sessionId,
             token.Value);
@@ -207,6 +218,7 @@ public sealed class RefreshSessionServiceTests
         InMemoryAccountRepository Accounts,
         FakeRefreshSessionRepository Sessions,
         FakeRefreshTokenGenerator Generator,
+        InMemorySessionDenylist Denylist,
         Account Account,
         Guid SessionId,
         string InitialToken);

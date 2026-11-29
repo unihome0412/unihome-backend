@@ -24,22 +24,24 @@ Estos trabajos aparecen como `skipped` en el grafo hasta configurar las variable
 | Job | Variable de repositorio | Otro requisito | Evento permitido |
 |---|---|---|---|
 | SonarCloud SAST | `UNIHOME_ENABLE_SONAR=true` | Secret `SONAR_TOKEN` y vars `SONAR_PROJECT_KEY`, `SONAR_ORGANIZATION`; proyecto Sonar | PR interno a main, push main o manual desde main |
-| Database Test (MongoDB efímero) | `UNIHOME_ENABLE_MONGO_CI=true` | MongoDB Community 8.0.34 fijado por digest como servicio temporal del runner; base **exclusiva `unihome_ci_verificacion`**, inicializada con M01-001, M01-002, M03-001, M05-001, M06-001 y M07-001 en el propio job; sin Atlas, secretos ni credenciales | Solo manual |
+| Database Test (MongoDB efímero) | `UNIHOME_ENABLE_MONGO_CI=true` | MongoDB Community 8.0.34 fijado por digest como servicio temporal del runner; base **exclusiva `unihome_ci_verificacion`**, inicializada con M01-001 a M12-001 en el propio job; sin Atlas, secretos ni credenciales | Solo manual |
 | Mutation Test (Stryker.NET) | `UNIHOME_ENABLE_MUTATION=true` | Stryker.NET 5.0.0 local desde `dotnet-tools.json`; configuración en `tests/UniHome.UnitTests/stryker-config.json`; reportes HTML/JSON | Solo manual |
 | Cloudinary Integration | `UNIHOME_ENABLE_CLOUDINARY_INTEGRATION=true` | Environment protegido `cloudinary-integration` y secretos dedicados `CLOUDINARY_INTEGRATION_CLOUD_NAME`, `CLOUDINARY_INTEGRATION_API_KEY`, `CLOUDINARY_INTEGRATION_API_SECRET`; el test real sube un PNG sintético y limpia el asset en `finally` | Solo manual y con aprobación |
 | Docker Build + Dockle + Container Smoke | `UNIHOME_ENABLE_DOCKER=true` | Aprobar uso de Docker en CI, cuotas de acciones/artefactos; **no** publica imagen. El smoke arranca la imagen real con MongoDB efímero y configuración de Production, exige `/health/live` y `/health/ready` en 200, HSTS con `X-Forwarded-Proto: https`, `/openapi/v1.json` no disponible con Swagger desactivado, proceso vivo y ausencia de exit 139/errores fatales | PR, push main, manual |
-| DAST ZAP | `UNIHOME_ENABLE_ZAP=true` | API efímera en loopback con MongoDB 8.0.34 y SMTP de captura; descubre OpenAPI, ejecuta rutas reales y flujo autenticado; ZAP **baseline pasivo**; reportes HTML/JSON/Markdown | Manual desde `main` o `feature/*` |
+| DAST ZAP | `UNIHOME_ENABLE_ZAP=true` | API efímera en loopback con MongoDB 8.0.34 y SMTP de captura; descubre OpenAPI, ejecuta rutas reales y flujo autenticado; ZAP **baseline pasivo**; reportes HTML/JSON/Markdown | Manual desde `main`, `feature/*` o `fix/*` del repositorio autorizado |
 | Pact | `UNIHOME_ENABLE_PACT=true` | Verificador de proveedor PactNet 5.0.1 con API Kestrel aislada; requiere contratos JSON reales del consumidor Android en `pacts/`; sin ellos **falla** y permanece desactivado | Solo manual |
-| RESTler | `UNIHOME_ENABLE_RESTLER=true` | RESTler `v9.3.1` fijado por commit; API/MongoDB/SMTP efímeros, Compile + Test + Fuzz-lean con límites; cobertura y bug buckets | Manual desde `main` o `feature/*` |
+| RESTler | `UNIHOME_ENABLE_RESTLER=true` | RESTler `v9.3.1` fijado por commit; API/MongoDB/SMTP efímeros, Compile + Test + Fuzz-lean con límites; cobertura y bug buckets | Manual desde `main`, `feature/*` o `fix/*` del repositorio autorizado |
 | OCR documental M06 | No usa variable: `workflow_dispatch` es la autorización | Workflow separado `.github/workflows/ocr-documental.yml`; instala `tesseract-ocr`/`tesseract-ocr-eng`/`tesseract-ocr-spa`/`poppler-utils` desde apt en el runner, ejecuta las pruebas reales de imagen y PDF escaneado y el flujo HTTP real, exige al menos 5 pruebas ejecutadas, 0 omitidas y 0 fallidas; publica TRX | Solo manual |
 
 El Container Smoke levanta un stub HTTPS local de Upstash en `127.0.0.1` para
-que `/health/ready` evalúe Redis sin usar el servicio real ni desactivar la
-comprobación. El certificado es efímero, se monta como CA de confianza en el
+que `/health/degraded` evalúe Redis sin usar el servicio real ni desactivar la
+comprobación. La réplica no se retira por un fallo exclusivo de Redis: el rate
+limiting sigue fail-closed en las rutas protegidas y `/health/ready` evalúa solo
+MongoDB. El certificado es efímero, se monta como CA de confianza en el
 contenedor y el proceso se detiene en el paso de limpieza. No se usan secretos
 reales ni red externa.
 
-**Ninguno de estos trabajos usa `unihome_desarrollo`, ejecuta deploy ni escribe en Azure.** El trabajo MongoDB no se conecta a Atlas: usa un contenedor efímero del runner, sin credenciales y con la URI restringida a loopback. Las migraciones `M01-001`, `M01-002`, `M03-001`, `M05-001`, `M06-001` y `M07-001` se aplican únicamente a `unihome_ci_verificacion`; no se ejecuta `promote` ni se escribe en bases compartidas.
+**Ninguno de estos trabajos usa `unihome_desarrollo`, ejecuta deploy ni escribe en Azure.** El trabajo MongoDB no se conecta a Atlas: usa un contenedor efímero del runner, sin credenciales y con la URI restringida a loopback. Las migraciones `M01-001` a `M12-001` se aplican únicamente a `unihome_ci_verificacion`; no se ejecuta `promote` ni se escribe en bases compartidas.
 
 ### DAST ZAP baseline pasivo
 
@@ -74,10 +76,11 @@ El job `dast-zap` ya no se limita a `/health/live`. Su implementación actual:
   las evidencias de arranque/limpieza. High/Critical hacen fallar el job;
   Medium produce `WARN`; un fallo técnico o una ruta no visitada produce
   `ERROR`. El artefacto se publica como `dast-zap-results`.
-- Se exige en `workflow_dispatch` desde `main` o `feature/*` cuando
-  `UNIHOME_ENABLE_ZAP=true`, hay cambios de código y `build-test` aprobó. En
-  PR/push no se exige y el Hardening Report lo muestra como `skipped` no
-  aprobado. El gate de Hardening aplica la misma regla de rama.
+- Se exige en `workflow_dispatch` desde `main`, `feature/*` o `fix/*` del
+  repositorio autorizado cuando `UNIHOME_ENABLE_ZAP=true`, hay cambios de
+  código y `build-test` aprobó. En PR/push no se exige y el Hardening Report lo
+  muestra como `skipped` no aprobado. El gate de Hardening aplica la misma
+  regla de rama.
 
 **Verificación histórica (10 de noviembre de 2026):** ejecución manual
 [42772939746](https://github.com/unihome0412/unihome-backend/actions/runs/42772939746),
@@ -304,18 +307,21 @@ dotnet stryker --config-file stryker-config.json
   `UNIHOME_MONGO_CI_LOOPBACK_ONLY=1`.
 - No se configura replica set: las pruebas de identidad y bloqueo usan índices y
   operaciones atómicas sobre un documento; no requieren transacciones.
-- Se espera la disponibilidad real del contenedor, se aplican `M01-001`, `M01-002`,
-  `M03-001` y `M05-001` con `UniHome.MongoMigrator` y se verifican ledger,
-  checksum e índices antes de las pruebas.
+- Se espera la disponibilidad real del contenedor, se aplican `M01-001` a
+  `M12-001` con `UniHome.MongoMigrator` y se verifican ledger, checksum e
+  índices antes de las pruebas.
 - `MongoIdentityPersistenceTests`, `MongoPasswordResetPersistenceTests`,
-  `MongoUniversityPersistenceTests`, `MongoPublicationPersistenceTests`, `MongoExplorationPersistenceTests` y
-  `MongoPromotionLockPersistenceTests` se ejecutan contra MongoDB real; el correo
+  `MongoUniversityPersistenceTests`, `MongoPublicationPersistenceTests`,
+  `MongoExplorationPersistenceTests`, `MongoPromotionLockPersistenceTests`,
+  `MongoVerificationPersistenceTests`, `MongoChatPersistenceTests` y
+  `MongoOccupancyPersistenceTests` se ejecutan contra MongoDB real; el correo
   se sustituye por un doble en memoria y las fotos usan el doble de DEC-04. No se
   envían correos ni se escribe almacenamiento externo real.
-- Un script valida el TRX: exige las ocho pruebas (incluidas las dos de M06), rechaza `NotExecuted`, falla
-  si hay cero resultados, si la inicialización no terminó o si el paso de pruebas
-  no fue exitoso. El resumen incluye versión, base, conteos, duración,
-  inicialización y resultado final.
+- Un script valida el TRX: exige las once pruebas (incluidas las dos de M06, la
+  de M08 y las dos de M09), rechaza `NotExecuted`, falla si hay cero resultados,
+  si la inicialización no terminó o si el paso de pruebas no fue exitoso. El
+  resumen incluye versión, base, conteos, duración, inicialización y resultado
+  final.
 - Evidencia: `mongodb-ci-results` con el TRX, la salida de migración/verificación
   y el resumen Markdown. El contenedor se destruye al finalizar el job y la base
   temporal se elimina explícitamente.
@@ -323,11 +329,12 @@ dotnet stryker --config-file stryker-config.json
   [ejecución manual 43395389178](https://github.com/unihome0412/unihome-backend/actions/runs/43395389178),
   commit de código `f51ac10`, job `mongo-db-test` en verde, TRX con 4 pruebas
   ejecutadas y aprobadas, 0 fallidas, 0 omitidas y limpieza confirmada.
-- **Sprint 4/5:** el job aplica también M01-002, M06-001 y M07-001 y exige las
-  pruebas M06 de documentos cifrados y decisión administrativa. La siguiente
-  ejecución real debe mostrar **8/8 pruebas** (identidad, promoción,
-  recuperación, universidades, publicaciones, verificación documental, decisión
-  y exploración/favoritos); queda **PENDIENTE_CI**.
+- **Sprint 4/5/6/8:** el job aplica `M01-001` a `M12-001` y exige las
+  pruebas M06 de documentos cifrados y decisión administrativa, la de M08 de chat
+  y las dos de M09 de ocupación. La siguiente ejecución real debe mostrar
+  **11/11 pruebas** (identidad, promoción, recuperación, universidades,
+  publicaciones, verificación documental, decisión, exploración/favoritos, chat
+  y ocupación); queda **PENDIENTE_CI**.
 
 ## CD Azure preparado (sin despliegue)
 

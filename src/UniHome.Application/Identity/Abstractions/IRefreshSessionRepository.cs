@@ -13,6 +13,15 @@ public interface IRefreshSessionRepository
     Task<RefreshSession?> FindByIdAsync(Guid sessionId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Lectura mínima por clave primaria para validar un access token en cada
+    /// petición. Proyecta solo titular, expiración y revocación; no transfiere el
+    /// historial de tokens usados. Devuelve null si la sesión no existe.
+    /// </summary>
+    Task<SessionAccessState?> FindAccessStateAsync(
+        Guid sessionId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Consume <paramref name="currentTokenHash"/> y activa <paramref name="newTokenHash"/>
     /// en una sola operación atómica. Devuelve false si la sesión no existe, está
     /// revocada, venció o el token dejó de ser el vigente.

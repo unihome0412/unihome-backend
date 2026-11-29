@@ -1,9 +1,11 @@
 using System.Diagnostics;
 using System.Globalization;
 using Microsoft.Extensions.Logging;
+using MongoDB.Bson;
 using MongoDB.Driver;
 using UniHome.Application.Identity.Abstractions;
 using UniHome.Application.Identity.Exceptions;
+using UniHome.Application.Identity.Sessions;
 using UniHome.Domain.Accounts;
 
 namespace UniHome.Infrastructure.Persistence.Mongo.Accounts;
@@ -67,6 +69,48 @@ internal sealed class MongoAccountRepository : IAccountRepository
                 .ConfigureAwait(false);
 
             return document is null ? null : ToDomain(document);
+        }
+        catch (MongoException exception)
+        {
+            LogStorageFailure(exception);
+            throw new StorageUnavailableException();
+        }
+    }
+
+    public async Task<AccountAccessState?> FindAccessStateAsync(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            // Lectura por _id: no depende de índices secundarios. Se evita
+            // listIndexes en el camino caliente; el mapper exige los campos de
+            // estado y confirmación y falla cerrado si faltan o cambian de tipo.
+            // Las escrituras y /health/ready conservan el guard de índices.
+            var collection = await GetCollectionAsync(
+                    cancellationToken,
+                    validateIndexes: false)
+                .ConfigureAwait(false);
+            var filter = Builders<AccountDocument>.Filter.Eq(
+                document => document.Id,
+                id.ToString("N", CultureInfo.InvariantCulture));
+
+            // Proyección mínima: no se cargan hash de contraseña, aceptación de
+            // privacidad ni datos de verificación en cada petición autenticada.
+            var projection = Builders<AccountDocument>.Projection
+                .Include(document => document.Id)
+                .Include(document => document.Status)
+                .Include(document => document.EmailConfirmed);
+
+            var document = await collection
+                .Find(filter)
+                .Project<BsonDocument>(projection)
+                .FirstOrDefaultAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            return document is null
+                ? null
+                : MongoAccessStateMapper.ToAccountAccessState(document);
         }
         catch (MongoException exception)
         {
@@ -217,7 +261,9 @@ internal sealed class MongoAccountRepository : IAccountRepository
         }
     }
 
-    private async Task<IMongoCollection<AccountDocument>> GetCollectionAsync(CancellationToken cancellationToken)
+    private async Task<IMongoCollection<AccountDocument>> GetCollectionAsync(
+        CancellationToken cancellationToken,
+        bool validateIndexes = true)
     {
         if (!_clientProvider.IsConfigured)
         {
@@ -227,7 +273,12 @@ internal sealed class MongoAccountRepository : IAccountRepository
         var collection = _clientProvider
             .GetDatabase()
             .GetCollection<AccountDocument>(AccountIndexes.CollectionName);
-        await MongoIdentitySchemaGuard.EnsureAsync(collection, cancellationToken).ConfigureAwait(false);
+
+        if (validateIndexes)
+        {
+            await MongoIdentitySchemaGuard.EnsureAsync(collection, cancellationToken).ConfigureAwait(false);
+        }
+
         return collection;
     }
 

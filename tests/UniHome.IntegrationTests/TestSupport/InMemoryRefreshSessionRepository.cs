@@ -52,6 +52,25 @@ public sealed class InMemoryRefreshSessionRepository : IRefreshSessionRepository
         }
     }
 
+    public Task<SessionAccessState?> FindAccessStateAsync(
+        Guid sessionId,
+        CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+        {
+            _sessions.TryGetValue(sessionId, out var session);
+
+            return Task.FromResult(
+                session is null
+                    ? null
+                    : new SessionAccessState(
+                        session.Id,
+                        session.AccountId,
+                        session.ExpiresAt,
+                        session.RevokedAt));
+        }
+    }
+
     public Task<bool> TryRotateAsync(
         Guid sessionId,
         string currentTokenHash,

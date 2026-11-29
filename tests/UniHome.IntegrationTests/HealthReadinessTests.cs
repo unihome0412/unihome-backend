@@ -1,12 +1,15 @@
 using System.Net;
 using System.Text.Json;
 using UniHome.Application.Abstractions.RateLimiting;
+using UniHome.Application.Abstractions.Storage;
 
 namespace UniHome.IntegrationTests;
 
 /// <summary>
-/// Readiness debe reflejar MongoDB y Redis/rate limiting distribuido.
-/// /health/live permanece independiente de servicios externos.
+/// Separa las tres semánticas operativas: proceso vivo, MongoDB obligatorio para
+/// autenticación y Redis como dependencia degradada del rate limiting. Redis no
+/// debe retirar la réplica del balanceo mientras MongoDB y las operaciones seguras
+/// sigan disponibles.
 /// </summary>
 public sealed class HealthReadinessTests : IClassFixture<HealthReadyApiFactory>
 {
@@ -17,13 +20,13 @@ public sealed class HealthReadinessTests : IClassFixture<HealthReadyApiFactory>
     {
         _factory = factory;
         _client = factory.CreateClient();
+        _factory.RedisProbe.Next = RateLimiterReadiness.Ready();
+        _factory.StorageProbe.Next = StorageReadiness.Ready();
     }
 
     [Fact]
-    public async Task Ready_ConMongoYRedisDisponibles_Devuelve200EIncluyeAmbasComprobaciones()
+    public async Task Ready_ConMongoDisponible_Devuelve200EIncluyeSoloStorage()
     {
-        _factory.RedisProbe.Next = RateLimiterReadiness.Ready();
-
         using var response = await _client.GetAsync("/health/ready");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -33,16 +36,32 @@ public sealed class HealthReadinessTests : IClassFixture<HealthReadyApiFactory>
         Assert.Equal("Healthy", root.GetProperty("status").GetString());
         var checks = ParseChecks(root);
         Assert.Equal("Healthy", checks["storage"].GetProperty("status").GetString());
-        Assert.Equal("Healthy", checks["redis"].GetProperty("status").GetString());
+        Assert.DoesNotContain("redis", checks.Keys);
     }
 
     [Fact]
-    public async Task Ready_ConRedisNoDisponible_Devuelve503SinFiltrarCredenciales()
+    public async Task Ready_ConRedisCaido_Sigue200PorqueMongoEsLaDependenciaObligatoria()
     {
         _factory.RedisProbe.Next = RateLimiterReadiness.Unavailable(
             "El control de tasa distribuido no está disponible.");
 
         using var response = await _client.GetAsync("/health/ready");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var checks = ParseChecks(document.RootElement);
+
+        Assert.Equal("Healthy", checks["storage"].GetProperty("status").GetString());
+        Assert.DoesNotContain("redis", checks.Keys);
+    }
+
+    [Fact]
+    public async Task Degraded_ConRedisCaido_Devuelve503SinFiltrarCredenciales()
+    {
+        _factory.RedisProbe.Next = RateLimiterReadiness.Unavailable(
+            "El control de tasa distribuido no está disponible.");
+
+        using var response = await _client.GetAsync("/health/degraded");
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync();
@@ -50,12 +69,9 @@ public sealed class HealthReadinessTests : IClassFixture<HealthReadyApiFactory>
         var root = document.RootElement;
 
         Assert.Equal("Unhealthy", root.GetProperty("status").GetString());
-        var redis = ParseChecks(root)["redis"];
-        Assert.Equal("Unhealthy", redis.GetProperty("status").GetString());
-        Assert.Contains(
-            "control de tasa",
-            redis.GetProperty("description").GetString(),
-            StringComparison.OrdinalIgnoreCase);
+        var checks = ParseChecks(root);
+        Assert.Equal("Unhealthy", checks["redis"].GetProperty("status").GetString());
+        Assert.DoesNotContain("storage", checks.Keys);
 
         Assert.DoesNotContain("upstash", body, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("token", body, StringComparison.OrdinalIgnoreCase);
@@ -63,17 +79,46 @@ public sealed class HealthReadinessTests : IClassFixture<HealthReadyApiFactory>
     }
 
     [Fact]
-    public async Task Ready_TrasRecuperacionDeRedis_VuelveA200()
+    public async Task Degraded_ConRedisDisponible_Devuelve200()
+    {
+        using var response = await _client.GetAsync("/health/degraded");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var checks = ParseChecks(document.RootElement);
+
+        Assert.Equal("Healthy", checks["redis"].GetProperty("status").GetString());
+        Assert.DoesNotContain("storage", checks.Keys);
+    }
+
+    [Fact]
+    public async Task Ready_ConMongoCaido_Devuelve503AunqueRedisEsteSano()
+    {
+        _factory.StorageProbe.Next = StorageReadiness.Unavailable(
+            "Almacenamiento no disponible.");
+
+        using var response = await _client.GetAsync("/health/ready");
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var checks = ParseChecks(document.RootElement);
+
+        Assert.Equal("Unhealthy", checks["storage"].GetProperty("status").GetString());
+        Assert.DoesNotContain("redis", checks.Keys);
+    }
+
+    [Fact]
+    public async Task Degraded_TrasRecuperacionDeRedis_VuelveA200()
     {
         _factory.RedisProbe.Next = RateLimiterReadiness.Unavailable(
             "Redis no respondió dentro del tiempo límite.");
 
-        using var unavailable = await _client.GetAsync("/health/ready");
+        using var unavailable = await _client.GetAsync("/health/degraded");
         Assert.Equal(HttpStatusCode.ServiceUnavailable, unavailable.StatusCode);
 
         _factory.RedisProbe.Next = RateLimiterReadiness.Ready();
 
-        using var recovered = await _client.GetAsync("/health/ready");
+        using var recovered = await _client.GetAsync("/health/degraded");
         Assert.Equal(HttpStatusCode.OK, recovered.StatusCode);
 
         using var document = JsonDocument.Parse(await recovered.Content.ReadAsStringAsync());
@@ -85,6 +130,8 @@ public sealed class HealthReadinessTests : IClassFixture<HealthReadyApiFactory>
     {
         _factory.RedisProbe.Next = RateLimiterReadiness.Unavailable(
             "Redis caído para probar liveness.");
+        _factory.StorageProbe.Next = StorageReadiness.Unavailable(
+            "Mongo caído para probar liveness.");
 
         using var response = await _client.GetAsync("/health/live");
 

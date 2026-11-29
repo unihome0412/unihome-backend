@@ -2,7 +2,10 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using UniHome.Api.Contracts.Auth;
+using UniHome.Application.Identity.Abstractions;
+using UniHome.Application.Identity.Sessions;
 using UniHome.Domain.Accounts;
+using UniHome.IntegrationTests.TestSupport;
 
 namespace UniHome.IntegrationTests;
 
@@ -83,4 +86,64 @@ internal static class AuthTestHelpers
 
     public static string InvalidPasswordResetToken() =>
         $"{Guid.NewGuid():N}.{new string('B', 43)}";
+
+    /// <summary>
+    /// Crea una sesión real en el repositorio en memoria y firma un JWT con su
+    /// sid. Necesario desde que MongoDB es autoritativo para validar sesiones.
+    /// </summary>
+    public static string CreateSessionToken(
+        UniHomeApiFactory factory,
+        Guid accountId,
+        bool includeAdminClaim = false,
+        DateTimeOffset? expiresAt = null,
+        DateTimeOffset? notBefore = null)
+    {
+        var sessionId = Guid.NewGuid();
+        factory.Sessions.CreateAsync(CreateSession(sessionId, accountId))
+            .GetAwaiter()
+            .GetResult();
+
+        return JwtTestTokenFactory.Create(
+            accountId,
+            sessionId,
+            expiresAt: expiresAt,
+            notBefore: notBefore,
+            includeAdminClaim: includeAdminClaim);
+    }
+
+    /// <summary>Igual que la sobrecarga anterior, pero contra un repositorio real.</summary>
+    public static async Task<string> CreateSessionTokenAsync(
+        IRefreshSessionRepository sessions,
+        Guid accountId,
+        bool includeAdminClaim = false,
+        DateTimeOffset? expiresAt = null,
+        DateTimeOffset? notBefore = null)
+    {
+        var sessionId = Guid.NewGuid();
+        await sessions.CreateAsync(CreateSession(sessionId, accountId));
+
+        return JwtTestTokenFactory.Create(
+            accountId,
+            sessionId,
+            expiresAt: expiresAt,
+            notBefore: notBefore,
+            includeAdminClaim: includeAdminClaim);
+    }
+
+    private static RefreshSession CreateSession(Guid sessionId, Guid accountId)
+    {
+        var now = DateTimeOffset.UtcNow;
+
+        return new RefreshSession(
+            sessionId,
+            accountId,
+            $"hash:{sessionId:N}",
+            now,
+            now.AddDays(30),
+            [],
+            RevokedAt: null,
+            RevokedReason: null,
+            now,
+            now);
+    }
 }
