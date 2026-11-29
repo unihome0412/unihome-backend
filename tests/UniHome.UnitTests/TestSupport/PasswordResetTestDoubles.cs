@@ -238,6 +238,11 @@ internal sealed class FlakyAccountRepository : IAccountRepository
     public Task<Account?> FindByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         _inner.FindByIdAsync(id, cancellationToken);
 
+    public Task<UniHome.Application.Identity.Sessions.AccountAccessState?> FindAccessStateAsync(
+        Guid id,
+        CancellationToken cancellationToken = default) =>
+        _inner.FindAccessStateAsync(id, cancellationToken);
+
     public Task<Account?> FindByEmailAsync(
         EmailAddress email,
         CancellationToken cancellationToken = default) =>
@@ -288,6 +293,11 @@ internal sealed class FailingSessionRevocationRepository : IRefreshSessionReposi
         Guid sessionId,
         CancellationToken cancellationToken = default) =>
         _inner.FindByIdAsync(sessionId, cancellationToken);
+
+    public Task<UniHome.Application.Identity.Sessions.SessionAccessState?> FindAccessStateAsync(
+        Guid sessionId,
+        CancellationToken cancellationToken = default) =>
+        _inner.FindAccessStateAsync(sessionId, cancellationToken);
 
     public Task<bool> TryRotateAsync(
         Guid sessionId,

@@ -63,6 +63,14 @@ public static class DependencyInjection
             .AddOptions<MongoDbOptions>()
             .Bind(configuration.GetSection(MongoDbOptions.SectionName));
 
+        // Fuera de Development no se inicia la API si el WriteConcern efectivo
+        // no confirma mayoría: una revocación no durable podría revivir tras un
+        // failover. La validación no registra la URI ni credenciales.
+        MongoWriteConcernGuard.EnsureDurable(
+            configuration.GetSection(MongoDbOptions.SectionName).Get<MongoDbOptions>()
+                ?? new MongoDbOptions(),
+            isDevelopment);
+
         services.Configure<CloudinaryOptions>(
             configuration.GetSection(CloudinaryOptions.SectionName));
 

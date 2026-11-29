@@ -25,6 +25,15 @@ public sealed class JwtOptions
 
     public TimeSpan RefreshTokenLifetime => TimeSpan.FromDays(RefreshTokenDays);
 
+    /// <summary>
+    /// La sesión de refresh debe sobrevivir al access token para que la
+    /// validación durable por sesión no rechace un token todavía legítimo.
+    /// </summary>
+    public bool HasValidLifetimes =>
+        AccessTokenMinutes > 0 &&
+        RefreshTokenDays > 0 &&
+        AccessTokenLifetime < RefreshTokenLifetime;
+
     public bool HasSecureSigningKey =>
         !string.IsNullOrWhiteSpace(SigningKey) &&
         SigningKey.Length >= MinSigningKeyLength;

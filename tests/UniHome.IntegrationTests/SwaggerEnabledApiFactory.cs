@@ -63,7 +63,7 @@ public class SwaggerEnabledApiFactory : UniHomeApiFactory
         var client = options is null ? CreateClient() : CreateClient(options);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
             "Bearer",
-            JwtTestTokenFactory.Create(TestAdminAccountId, Guid.NewGuid()));
+            AuthTestHelpers.CreateSessionToken(this, TestAdminAccountId));
         return client;
     }
 }

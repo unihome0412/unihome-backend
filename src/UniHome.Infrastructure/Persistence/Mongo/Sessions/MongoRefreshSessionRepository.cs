@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using Microsoft.Extensions.Logging;
+using MongoDB.Bson;
 using MongoDB.Driver;
 using UniHome.Application.Identity.Abstractions;
 using UniHome.Application.Identity.Exceptions;
@@ -63,6 +64,50 @@ internal sealed class MongoRefreshSessionRepository : IRefreshSessionRepository
                 .ConfigureAwait(false);
 
             return document is null ? null : ToDomain(document);
+        }
+        catch (MongoException exception)
+        {
+            LogStorageFailure(exception);
+            throw new StorageUnavailableException();
+        }
+    }
+
+    public async Task<SessionAccessState?> FindAccessStateAsync(
+        Guid sessionId,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            // Lectura por _id: MongoDB siempre indexa la clave primaria, por lo
+            // que no depende de índices secundarios. Se evita listIndexes en el
+            // camino caliente; el mapper valida los campos de seguridad y falla
+            // cerrado si el esquema no es el esperado. Las escrituras,
+            // rotaciones y /health/ready siguen ejecutando el guard de índices.
+            var collection = await GetCollectionAsync(
+                    cancellationToken,
+                    validateIndexes: false)
+                .ConfigureAwait(false);
+            var filter = Builders<RefreshSessionDocument>.Filter.Eq(
+                document => document.Id,
+                sessionId.ToString("N", CultureInfo.InvariantCulture));
+
+            // Proyección mínima: el historial de tokens usados no viaja en cada
+            // petición autenticada y puede crecer con cada rotación.
+            var projection = Builders<RefreshSessionDocument>.Projection
+                .Include(document => document.Id)
+                .Include(document => document.AccountId)
+                .Include(document => document.ExpiresAtUtc)
+                .Include(document => document.RevokedAtUtc);
+
+            var document = await collection
+                .Find(filter)
+                .Project<BsonDocument>(projection)
+                .FirstOrDefaultAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            return document is null
+                ? null
+                : MongoAccessStateMapper.ToSessionAccessState(document);
         }
         catch (MongoException exception)
         {
@@ -256,7 +301,9 @@ internal sealed class MongoRefreshSessionRepository : IRefreshSessionRepository
         }
     }
 
-    private async Task<IMongoCollection<RefreshSessionDocument>> GetCollectionAsync(CancellationToken cancellationToken)
+    private async Task<IMongoCollection<RefreshSessionDocument>> GetCollectionAsync(
+        CancellationToken cancellationToken,
+        bool validateIndexes = true)
     {
         if (!_clientProvider.IsConfigured)
         {
@@ -266,7 +313,12 @@ internal sealed class MongoRefreshSessionRepository : IRefreshSessionRepository
         var collection = _clientProvider
             .GetDatabase()
             .GetCollection<RefreshSessionDocument>(RefreshSessionIndexes.CollectionName);
-        await MongoIdentitySchemaGuard.EnsureAsync(collection, cancellationToken).ConfigureAwait(false);
+
+        if (validateIndexes)
+        {
+            await MongoIdentitySchemaGuard.EnsureAsync(collection, cancellationToken).ConfigureAwait(false);
+        }
+
         return collection;
     }
 

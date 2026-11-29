@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.IdentityModel.JsonWebTokens;
 using UniHome.Domain.Accounts;
 
 namespace UniHome.IntegrationTests;
@@ -56,6 +57,77 @@ public sealed class RefreshEndpointTests : IClassFixture<UniHomeApiFactory>
         // La familia completa quedó revocada: el token recién emitido tampoco sirve.
         using var afterRevocation = await RefreshAsync(renewed.RefreshToken);
         Assert.Equal(HttpStatusCode.Unauthorized, afterRevocation.StatusCode);
+    }
+
+    [Fact]
+    public async Task Refresh_ConTokenReutilizado_DebeInvalidarTodosLosAccessTokensDeLaFamilia()
+    {
+        var email = AuthTestHelpers.UniqueEmail();
+        await AuthTestHelpers.SeedAccountAsync(_factory, email);
+
+        using var login = await AuthTestHelpers.LoginAsync(_client, email);
+        var initial = await AuthTestHelpers.ReadTokensAsync(login);
+
+        using var firstRefresh = await RefreshAsync(initial.RefreshToken);
+        Assert.Equal(HttpStatusCode.OK, firstRefresh.StatusCode);
+        var second = await AuthTestHelpers.ReadTokensAsync(firstRefresh);
+
+        using var secondRefresh = await RefreshAsync(second.RefreshToken);
+        Assert.Equal(HttpStatusCode.OK, secondRefresh.StatusCode);
+        var third = await AuthTestHelpers.ReadTokensAsync(secondRefresh);
+
+        // La familia es una sola sesión lógica: todas las rotaciones comparten sid.
+        var handler = new JsonWebTokenHandler();
+        var initialSession = handler.ReadJsonWebToken(initial.AccessToken).GetClaim("sid").Value;
+        var secondSession = handler.ReadJsonWebToken(second.AccessToken).GetClaim("sid").Value;
+        var thirdSession = handler.ReadJsonWebToken(third.AccessToken).GetClaim("sid").Value;
+        Assert.Equal(initialSession, secondSession);
+        Assert.Equal(initialSession, thirdSession);
+
+        using var reused = await RefreshAsync(initial.RefreshToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, reused.StatusCode);
+
+        // Todos los JWT de acceso de la familia comprometida dejan de ser válidos,
+        // no solo el último emitido.
+        foreach (var accessToken in new[]
+                 {
+                     initial.AccessToken,
+                     second.AccessToken,
+                     third.AccessToken
+                 })
+        {
+            using var profile = await GetProfileAsync(accessToken);
+            Assert.Equal(HttpStatusCode.Unauthorized, profile.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task Refresh_ConTokenReutilizado_NoDebeRevocarOtrasSesionesDeLaCuenta()
+    {
+        var email = AuthTestHelpers.UniqueEmail();
+        await AuthTestHelpers.SeedAccountAsync(_factory, email);
+
+        using var compromisedLogin = await AuthTestHelpers.LoginAsync(_client, email);
+        var compromised = await AuthTestHelpers.ReadTokensAsync(compromisedLogin);
+        using var otherLogin = await AuthTestHelpers.LoginAsync(_client, email);
+        var other = await AuthTestHelpers.ReadTokensAsync(otherLogin);
+
+        using var refresh = await RefreshAsync(compromised.RefreshToken);
+        Assert.Equal(HttpStatusCode.OK, refresh.StatusCode);
+        var rotated = await AuthTestHelpers.ReadTokensAsync(refresh);
+
+        using var reused = await RefreshAsync(compromised.RefreshToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, reused.StatusCode);
+
+        using var compromisedProfile = await GetProfileAsync(rotated.AccessToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, compromisedProfile.StatusCode);
+
+        // La otra sesión/dispositivo conserva su access token y su refresh.
+        using var otherProfile = await GetProfileAsync(other.AccessToken);
+        Assert.Equal(HttpStatusCode.OK, otherProfile.StatusCode);
+
+        using var otherRefresh = await RefreshAsync(other.RefreshToken);
+        Assert.Equal(HttpStatusCode.OK, otherRefresh.StatusCode);
     }
 
     [Fact]
@@ -158,9 +230,17 @@ public sealed class RefreshEndpointTests : IClassFixture<UniHomeApiFactory>
             : secondResponse;
         var winnerTokens = await AuthTestHelpers.ReadTokensAsync(winner);
 
-        // El perdedor detectó reuso y revocó la familia, incluido el token ganador.
+        // Una carrera con el mismo refresh se trata como reuso: el perdedor
+        // revoca la familia y el ganador tampoco conserva acceso. El cliente debe
+        // serializar el refresh; no hay ventana de gracia para duplicados.
         using var afterRace = await RefreshAsync(winnerTokens.RefreshToken);
         Assert.Equal(HttpStatusCode.Unauthorized, afterRace.StatusCode);
+
+        using var winnerProfile = await GetProfileAsync(winnerTokens.AccessToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, winnerProfile.StatusCode);
+
+        using var originalProfile = await GetProfileAsync(original.AccessToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, originalProfile.StatusCode);
     }
 
     [Fact]
@@ -188,6 +268,14 @@ public sealed class RefreshEndpointTests : IClassFixture<UniHomeApiFactory>
         _client.PostAsJsonAsync(
             "/api/v1/auth/refresh",
             new { refreshToken });
+
+    private Task<HttpResponseMessage> GetProfileAsync(string accessToken)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/perfil/mi-perfil");
+        request.Headers.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+        return _client.SendAsync(request);
+    }
 
     private static async Task AssertNoTokensInBodyAsync(HttpResponseMessage response)
     {

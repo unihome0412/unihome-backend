@@ -44,7 +44,7 @@ class MongoSummaryTests(unittest.TestCase):
             result = main(argv)
         return result, stdout.getvalue(), stderr.getvalue()
 
-    def test_aprueba_las_ocho_pruebas_reales(self):
+    def test_aprueba_las_once_pruebas_reales(self):
         with tempfile.TemporaryDirectory() as directory:
             trx = Path(directory) / "mongo-ci.trx"
             trx.write_text(
@@ -55,10 +55,31 @@ class MongoSummaryTests(unittest.TestCase):
             result, output, _ = self.run_main(trx)
 
             self.assertEqual(0, result)
-            self.assertIn("| Pruebas ejecutadas | 8 |", output)
-            self.assertIn("| Pruebas aprobadas | 8 |", output)
+            self.assertIn("| Pruebas ejecutadas | 11 |", output)
+            self.assertIn("| Pruebas aprobadas | 11 |", output)
             self.assertIn("| Resultado final | **PASS** |", output)
             self.assertIn("| Tiempo de ejecución | 3.25 s |", output)
+
+    def test_trx_con_solo_las_ocho_anteriores_bloquea_por_faltar_chat_y_ocupacion(self):
+        older = [
+            name for name in EXPECTED_TESTS
+            if "MongoChatPersistenceTests" not in name
+            and "MongoOccupancyPersistenceTests" not in name
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            trx = Path(directory) / "mongo-ci.trx"
+            trx.write_text(
+                make_trx([(name, "Passed") for name in older]),
+                encoding="utf-8",
+            )
+
+            result, output, _ = self.run_main(trx)
+
+            self.assertEqual(1, result)
+            self.assertIn(
+                "Falta la prueba MongoDB esperada: MongoChatPersistenceTests", output)
+            self.assertIn(
+                "Falta la prueba MongoDB esperada: MongoOccupancyPersistenceTests", output)
 
     def test_omision_no_se_considera_aprobada(self):
         with tempfile.TemporaryDirectory() as directory:

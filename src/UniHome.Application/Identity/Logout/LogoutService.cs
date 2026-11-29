@@ -52,8 +52,29 @@ public sealed class LogoutService
             await _denylist
                 .DenyAsync(sessionId, _tokenSettings.AccessTokenLifetime, cancellationToken)
                 .ConfigureAwait(false);
+
+            return true;
         }
 
-        return revoked;
+        // Resultado incierto o reintento: si la sesión ya estaba revocada y
+        // pertenece a la misma cuenta, el efecto de logout ya se cumplió. No se
+        // relaja la autorización: una sesión de otra cuenta o inexistente sigue
+        // devolviendo false. Se reescribe la denylist por si la clave se perdió.
+        var existing = await _sessions
+            .FindByIdAsync(sessionId, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (existing is null ||
+            existing.AccountId != accountId ||
+            existing.RevokedAt is null)
+        {
+            return false;
+        }
+
+        await _denylist
+            .DenyAsync(sessionId, _tokenSettings.AccessTokenLifetime, cancellationToken)
+            .ConfigureAwait(false);
+
+        return true;
     }
 }

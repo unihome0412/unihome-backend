@@ -1,3 +1,4 @@
+using UniHome.Application.Identity.Sessions;
 using UniHome.Domain.Accounts;
 
 namespace UniHome.Application.Identity.Abstractions;
@@ -11,6 +12,15 @@ public interface IAccountRepository
     Task AddAsync(Account account, CancellationToken cancellationToken = default);
 
     Task<Account?> FindByIdAsync(Guid id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lectura mínima por clave primaria para autorizar una petición autenticada.
+    /// Proyecta solo estado y confirmación de correo, sin hash de contraseña ni
+    /// datos de verificación. Devuelve null si la cuenta no existe.
+    /// </summary>
+    Task<AccountAccessState?> FindAccessStateAsync(
+        Guid id,
+        CancellationToken cancellationToken = default);
 
     Task<Account?> FindByEmailAsync(EmailAddress email, CancellationToken cancellationToken = default);
 

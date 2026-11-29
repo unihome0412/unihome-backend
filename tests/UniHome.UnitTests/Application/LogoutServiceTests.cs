@@ -1,3 +1,4 @@
+using UniHome.Application.Identity.Abstractions;
 using UniHome.Application.Identity.Logout;
 using UniHome.Application.Identity.Sessions;
 using UniHome.Infrastructure.Redis;
@@ -49,12 +50,16 @@ public sealed class LogoutServiceTests
 
         await service.LogoutAsync(accountId, firstSessionId);
 
-        Assert.True(await denylist.IsDeniedAsync(firstSessionId));
-        Assert.False(await denylist.IsDeniedAsync(secondSessionId));
+        Assert.Equal(
+            SessionDenialStatus.Blocked,
+            await denylist.CheckAsync(firstSessionId));
+        Assert.Equal(
+            SessionDenialStatus.NotDenied,
+            await denylist.CheckAsync(secondSessionId));
     }
 
     [Fact]
-    public async Task Logout_SesionYaRevocada_NoDenylisteaDeNuevo()
+    public async Task Logout_SesionYaRevocada_DevuelveTrueYRedenylistea()
     {
         var accountId = Guid.NewGuid();
         var sessionId = Guid.NewGuid();
@@ -65,14 +70,35 @@ public sealed class LogoutServiceTests
         var service = new LogoutService(sessions, denylist, new FixedAuthTokenSettings(), new FixedClock(Now));
 
         await service.LogoutAsync(accountId, sessionId);
-        Assert.True(await denylist.IsDeniedAsync(sessionId));
+        Assert.Equal(
+            SessionDenialStatus.Blocked,
+            await denylist.CheckAsync(sessionId));
 
-        // La segunda llamada no revoca nada nuevo (RevokeAsync devuelve false);
-        // el sid ya estaba denylisteado por la primera, así que el resultado
-        // observable es el mismo, sin una segunda escritura necesaria.
+        // Se simula un resultado incierto o un reinicio de Redis: la sesión ya
+        // está revocada en MongoDB y la clave de denylist desapareció. El
+        // servicio debe ser idempotente sin relajar la titularidad.
+        denylist = new InMemorySessionDenylist();
+        service = new LogoutService(sessions, denylist, new FixedAuthTokenSettings(), new FixedClock(Now));
+
         var secondCall = await service.LogoutAsync(accountId, sessionId);
-        Assert.False(secondCall);
-        Assert.True(await denylist.IsDeniedAsync(sessionId));
+
+        Assert.True(secondCall);
+        Assert.Equal(
+            SessionDenialStatus.Blocked,
+            await denylist.CheckAsync(sessionId));
+    }
+
+    [Fact]
+    public async Task Logout_SesionInexistente_DevuelveFalso()
+    {
+        var sessions = new FakeRefreshSessionRepository();
+        var service = new LogoutService(
+            sessions,
+            new InMemorySessionDenylist(),
+            new FixedAuthTokenSettings(),
+            new FixedClock(Now));
+
+        Assert.False(await service.LogoutAsync(Guid.NewGuid(), Guid.NewGuid()));
     }
 
     [Fact]
@@ -102,7 +128,7 @@ public sealed class LogoutServiceTests
     }
 
     [Fact]
-    public async Task Logout_Repetido_DevuelveFalso()
+    public async Task Logout_Repetido_EsIdempotente()
     {
         var accountId = Guid.NewGuid();
         var sessionId = Guid.NewGuid();
@@ -112,7 +138,7 @@ public sealed class LogoutServiceTests
         var service = new LogoutService(sessions, new InMemorySessionDenylist(), new FixedAuthTokenSettings(), new FixedClock(Now));
 
         Assert.True(await service.LogoutAsync(accountId, sessionId));
-        Assert.False(await service.LogoutAsync(accountId, sessionId));
+        Assert.True(await service.LogoutAsync(accountId, sessionId));
     }
 
     private static RefreshSession CreateSession(Guid sessionId, Guid accountId) =>

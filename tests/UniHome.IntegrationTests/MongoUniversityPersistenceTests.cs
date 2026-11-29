@@ -44,6 +44,7 @@ public sealed class MongoUniversityPersistenceTests
         using var factory = new MongoBackedApiFactory();
         using var http = factory.CreateClient();
         var accounts = factory.Services.GetRequiredService<IAccountRepository>();
+        var sessions = factory.Services.GetRequiredService<IRefreshSessionRepository>();
         var universities = database.GetCollection<BsonDocument>(
             MongoUniversitySchema.Collection);
         Guid? universityId = null;
@@ -56,7 +57,7 @@ public sealed class MongoUniversityPersistenceTests
 
             http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
                 "Bearer",
-                JwtTestTokenFactory.Create(adminId, Guid.NewGuid()));
+                await AuthTestHelpers.CreateSessionTokenAsync(sessions, adminId));
 
             using var created = await http.PostAsJsonAsync(
                 "/api/v1/admin/universidades",
@@ -158,7 +159,7 @@ public sealed class MongoUniversityPersistenceTests
 
             http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
                 "Bearer",
-                JwtTestTokenFactory.Create(normalId, Guid.NewGuid()));
+                await AuthTestHelpers.CreateSessionTokenAsync(sessions, normalId));
 
             using var forbidden = await http.PostAsJsonAsync(
                 "/api/v1/admin/universidades",

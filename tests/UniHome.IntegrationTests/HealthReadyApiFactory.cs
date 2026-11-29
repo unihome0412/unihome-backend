@@ -15,6 +15,8 @@ public sealed class HealthReadyApiFactory : UniHomeApiFactory
 {
     public ControllableRateLimiterReadinessProbe RedisProbe { get; } = new();
 
+    public ControllableStorageReadinessProbe StorageProbe { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         base.ConfigureWebHost(builder);
@@ -22,8 +24,7 @@ public sealed class HealthReadyApiFactory : UniHomeApiFactory
         builder.ConfigureServices(services =>
         {
             services.RemoveAll<IStorageReadinessProbe>();
-            services.AddSingleton<IStorageReadinessProbe>(
-                new FixedStorageReadinessProbe(StorageReadiness.Ready()));
+            services.AddSingleton<IStorageReadinessProbe>(StorageProbe);
 
             services.RemoveAll<IRateLimiterReadinessProbe>();
             services.AddSingleton<IRateLimiterReadinessProbe>(RedisProbe);

@@ -23,11 +23,11 @@ OPTIONAL = {
     "restler-fuzzing": ("UNIHOME_ENABLE_RESTLER", {"workflow_dispatch"}),
 }
 
-# El DAST con ZAP es una validación manual de main y de las ramas feature.
+# El DAST con ZAP es una validación manual de main, feature y fix del repositorio autorizado.
 # En PR/push nunca se exige; en una rama de documentación no se bloquea el gate.
 OPTIONAL_REF_PATTERNS = {
-    "dast-zap": ("refs/heads/main", "refs/heads/feature/"),
-    "restler-fuzzing": ("refs/heads/main", "refs/heads/feature/"),
+    "dast-zap": ("refs/heads/main", "refs/heads/feature/", "refs/heads/fix/"),
+    "restler-fuzzing": ("refs/heads/main", "refs/heads/feature/", "refs/heads/fix/"),
 }
 
 # En el dispatch dedicado solo se exige MongoDB entre los jobs manuales; el
@@ -100,9 +100,11 @@ def make_report(
         f"- Quality Gate: **{'FAIL' if issues else 'PASS'}**",
         "- `skipped` NO equivale a una prueba aprobada.",
         f"- DAST ZAP manual: **{'obligatorio' if 'dast-zap' in required else 'no exigido'}** "
-        "(solo `workflow_dispatch` con `UNIHOME_ENABLE_ZAP=true` desde `main` o `feature/*`).",
+        "(solo `workflow_dispatch` con `UNIHOME_ENABLE_ZAP=true` desde `main`, "
+        "`feature/*` o `fix/*` del repositorio autorizado).",
         f"- RESTler manual: **{'obligatorio' if 'restler-fuzzing' in required else 'no exigido'}** "
-        "(solo `workflow_dispatch` con `UNIHOME_ENABLE_RESTLER=true` desde `main` o `feature/*`).",
+        "(solo `workflow_dispatch` con `UNIHOME_ENABLE_RESTLER=true` desde `main`, "
+        "`feature/*` o `fix/*` del repositorio autorizado).",
         f"- Cloudinary real: **{'obligatorio' if 'cloudinary-integration' in required else 'no exigido'}** "
         "(solo `workflow_dispatch`, environment protegido y credenciales dedicadas).",
         "",

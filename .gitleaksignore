@@ -5,3 +5,12 @@
 # Both findings correspond to an ACR image tag with the commit SHA, not a secret (commit ea1516a).
 ea1516ad817d9705875534d4deb35c1822bcfdde:docs/sprint-06-cierre.md:generic-api-key:373
 ea1516ad817d9705875534d4deb35c1822bcfdde:docs/sprint-06-cierre.md:generic-api-key:437
+# 73ecad73.../9363daba...: ACR image references with a 40-hex commit tag in
+# Memoria.md and docs/azure-infraestructura.md; documented image-tag incident, not credentials.
+73ecad7315072b47a0dc54c68f1e1f09be42757a:Memoria.md:generic-api-key:223
+73ecad7315072b47a0dc54c68f1e1f09be42757a:Memoria.md:generic-api-key:230
+9363daba33a35a69002f7e425f6eacfa803f507b:docs/azure-infraestructura.md:generic-api-key:151
+9363daba33a35a69002f7e425f6eacfa803f507b:Memoria.md:generic-api-key:223
+9363daba33a35a69002f7e425f6eacfa803f507b:Memoria.md:generic-api-key:230
+# bb47dd9b...: Bicep default containerImage parameter with an ACR commit-SHA tag.
+bb47dd9bb4ce2c1858136bc77e485786efc94864:infra/main.bicep:generic-api-key:43

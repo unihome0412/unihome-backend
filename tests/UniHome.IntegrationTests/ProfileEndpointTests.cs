@@ -52,6 +52,40 @@ public sealed class ProfileEndpointTests : IClassFixture<UniHomeApiFactory>
     }
 
     [Fact]
+    public async Task MiPerfil_DosCuentas_DebeAislarLosDatosDelTitular()
+    {
+        var firstEmail = AuthTestHelpers.UniqueEmail();
+        var secondEmail = AuthTestHelpers.UniqueEmail();
+        await AuthTestHelpers.SeedAccountAsync(_factory, firstEmail);
+        await AuthTestHelpers.SeedAccountAsync(_factory, secondEmail);
+
+        using var firstLogin = await AuthTestHelpers.LoginAsync(_client, firstEmail);
+        var firstTokens = await AuthTestHelpers.ReadTokensAsync(firstLogin);
+        using var secondLogin = await AuthTestHelpers.LoginAsync(_client, secondEmail);
+        var secondTokens = await AuthTestHelpers.ReadTokensAsync(secondLogin);
+
+        _client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", firstTokens.AccessToken);
+        using var firstProfile = await _client.GetAsync("/api/v1/perfil/mi-perfil");
+        using var firstDocument = JsonDocument.Parse(
+            await firstProfile.Content.ReadAsStringAsync());
+
+        _client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", secondTokens.AccessToken);
+        using var secondProfile = await _client.GetAsync("/api/v1/perfil/mi-perfil");
+        using var secondDocument = JsonDocument.Parse(
+            await secondProfile.Content.ReadAsStringAsync());
+
+        Assert.Equal(HttpStatusCode.OK, firstProfile.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, secondProfile.StatusCode);
+        Assert.Equal(firstEmail, firstDocument.RootElement.GetProperty("correo").GetString());
+        Assert.Equal(secondEmail, secondDocument.RootElement.GetProperty("correo").GetString());
+        Assert.NotEqual(
+            firstDocument.RootElement.GetProperty("correo").GetString(),
+            secondDocument.RootElement.GetProperty("correo").GetString());
+    }
+
+    [Fact]
     public async Task MiPerfil_SinToken_DebeResponder401()
     {
         using var response = await _client.GetAsync("/api/v1/perfil/mi-perfil");

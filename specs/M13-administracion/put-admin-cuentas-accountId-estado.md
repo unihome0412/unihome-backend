@@ -56,8 +56,11 @@ Parámetro de ruta `accountId` (`Guid`). Body JSON
   (HU-096): una cuenta suspendida no debe seguir operando con un token ya
   emitido (consistente con BE-SEC-008, revisión de estado en cada
   petición autenticada).
-- Reactivar **no** revoca sesiones (no las había activas tras la
-  suspensión) ni las restaura.
+- Reactivar **no restaura** sesiones. Antes de volver a `Active` revoca
+  cualquier sesión residual que hubiera quedado si la revocación durante
+  la suspensión falló (razón `"account_reactivation_cleanup"`). Si esa
+  limpieza falla, la cuenta permanece `Suspended` y la operación puede
+  reintentarse; nunca se activa con sesiones residuales vivas.
 - Reutiliza `cuentas` (`M01-001`); sin migración nueva.
 
 ## Controles de seguridad aplicados
@@ -65,6 +68,8 @@ Parámetro de ruta `accountId` (`Guid`). Body JSON
 - Autorización por función en `/admin/*`.
 - Revocación inmediata de sesiones al suspender, cerrando la ventana de
   uso de un token ya emitido.
+- Al reactivar, limpieza de sesiones residuales antes de escribir `Active`;
+  un fallo de esa limpieza mantiene la cuenta suspendida.
 - **Gap de seguridad real detectado (a cerrar en Bloque 4):** no existe
   restricción de autosuspensión administrativa; un administrador puede
   suspender su propia cuenta a través de este endpoint sin ninguna
@@ -74,10 +79,12 @@ Parámetro de ruta `accountId` (`Guid`). Body JSON
 
 - Unitarias: `tests/UniHome.UnitTests/Application/SetAccountStatusServiceTests.cs`
   (`SetStatusAsync_Suspender_CambiaEstadoYRevocaTodasLasSesiones`,
-  `SetStatusAsync_Reactivar_CambiaEstadoSinRevocarSesiones`,
+  `SetStatusAsync_ReactivarSinSesionesResiduales_CambiaEstado`,
   `SetStatusAsync_CuentaInexistente_DevuelveNotFound`,
   `SetStatusAsync_SuspenderUnaCuentaYaSuspendida_DevuelveValidationFailed`,
-  `SetStatusAsync_ReactivarUnaCuentaEliminada_DevuelveValidationFailed`).
+  `SetStatusAsync_ReactivarUnaCuentaEliminada_DevuelveValidationFailed`,
+  `SetStatusAsync_ReactivarConSesionResidual_RevocaAntesDeActivar`,
+  `SetStatusAsync_ReactivarSiFallaLaRevocacion_MantieneCuentaSuspendida`).
 - Integración: `tests/UniHome.IntegrationTests/AdminCuentasEndpointTests.cs`
   (`Suspender_ComoAdmin_DebeResponder200YRevocarSesionesDelUsuario`,
   `Reactivar_SobreCuentaSuspendida_DebeResponder200YVolverActiva`,

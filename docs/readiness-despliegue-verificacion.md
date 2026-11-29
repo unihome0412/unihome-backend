@@ -159,14 +159,16 @@ Procedimiento si no existe la base Upstash:
 3. Crear secretos en la Container App existente para el token/URI y para la sal
    de IP. No reutilizar la sal de otro entorno.
 4. Referenciar los secretos desde las variables anteriores.
-5. Validar arranque y una operación de login real; `/health/ready` ahora incluye
-   la comprobación `redis` con PING de 800 ms y responde `503` si el almacén
-   distribuido no está disponible. `/health/live` sigue sin depender de Redis.
-6. Verificar que un fallo de Redis devuelve 503 y no crea contadores locales. La
-   sonda de Azure no se modifica en este cambio; el PING queda por debajo de su
-   timeout habitual y los fallos breves no retiran la réplica de inmediato por
-   `failureThreshold`. Si el Gate confirma otro `timeoutSeconds`, ajustar solo
-   `Redis__ReadinessTimeoutMs` por debajo de ese valor.
+5. Validar arranque y una operación de login real; `/health/ready` evalúa solo
+   MongoDB y `/health/degraded` evalúa Redis con PING de 800 ms. Un fallo
+   exclusivo de Redis marca `degraded` en `503`, pero no retira la réplica del
+   balanceo; las rutas con rate limiting siguen fail-closed. `/health/live`
+   sigue sin depender de Redis.
+6. Verificar que un fallo de Redis devuelve 503 en las rutas rate-limited y no
+   crea contadores locales. La sonda de Azure no se modifica en este cambio; el
+   PING queda por debajo de su timeout habitual. Si el Gate confirma otro
+   `timeoutSeconds`, ajustar solo `Redis__ReadinessTimeoutMs` por debajo de ese
+   valor.
 
 No crear otra Container App, otro servicio Azure ni contratar un plan pago.
 

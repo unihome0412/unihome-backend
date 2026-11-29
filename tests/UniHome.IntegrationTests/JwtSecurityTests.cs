@@ -134,6 +134,21 @@ public sealed class JwtSecurityTests : IClassFixture<UniHomeApiFactory>
     }
 
     [Fact]
+    public async Task Jwt_ConFirmaValidaSinSesionEnMongo_DebeSerRechazado()
+    {
+        var account = await AuthTestHelpers.SeedAccountAsync(
+            _factory,
+            AuthTestHelpers.UniqueEmail());
+
+        // Firma, issuer, audience y cuenta son válidos, pero el sid no existe
+        // en la sesión durable: MongoDB es autoritativo y debe rechazarlo.
+        var token = JwtTestTokenFactory.Create(account.Id, Guid.NewGuid());
+
+        using var response = await LogoutAsync(token);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
     public async Task Jwt_DeCuentaInexistente_DebeSerRechazado()
     {
         var token = JwtTestTokenFactory.Create(Guid.NewGuid(), Guid.NewGuid());

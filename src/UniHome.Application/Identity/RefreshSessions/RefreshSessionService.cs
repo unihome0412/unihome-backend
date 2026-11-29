@@ -21,6 +21,7 @@ public sealed class RefreshSessionService
     private readonly IAccountRepository _accounts;
     private readonly IRefreshTokenGenerator _refreshTokens;
     private readonly IAccessTokenIssuer _accessTokens;
+    private readonly ISessionDenylist _denylist;
     private readonly IAuthTokenSettings _tokenSettings;
     private readonly ISystemClock _clock;
 
@@ -29,6 +30,7 @@ public sealed class RefreshSessionService
         IAccountRepository accounts,
         IRefreshTokenGenerator refreshTokens,
         IAccessTokenIssuer accessTokens,
+        ISessionDenylist denylist,
         IAuthTokenSettings tokenSettings,
         ISystemClock clock)
     {
@@ -36,6 +38,7 @@ public sealed class RefreshSessionService
         _accounts = accounts;
         _refreshTokens = refreshTokens;
         _accessTokens = accessTokens;
+        _denylist = denylist;
         _tokenSettings = tokenSettings;
         _clock = clock;
     }
@@ -83,8 +86,11 @@ public sealed class RefreshSessionService
         {
             if (ContainsUsedToken(session, presentedHash))
             {
-                await _sessions
-                    .RevokeFamilyAsync(session.Id, now, ReuseReason, cancellationToken)
+                await RevokeFamilyAndDenyAccessTokenAsync(
+                        session.Id,
+                        now,
+                        ReuseReason,
+                        cancellationToken)
                     .ConfigureAwait(false);
             }
 
@@ -99,8 +105,11 @@ public sealed class RefreshSessionService
             account.Status != AccountStatus.Active ||
             !account.IsEmailConfirmed)
         {
-            await _sessions
-                .RevokeFamilyAsync(session.Id, now, AccountUnavailableReason, cancellationToken)
+            await RevokeFamilyAndDenyAccessTokenAsync(
+                    session.Id,
+                    now,
+                    AccountUnavailableReason,
+                    cancellationToken)
                 .ConfigureAwait(false);
 
             return RefreshSessionResult.Invalid();
@@ -129,8 +138,11 @@ public sealed class RefreshSessionService
 
             if (latest is not null && ContainsUsedToken(latest, presentedHash))
             {
-                await _sessions
-                    .RevokeFamilyAsync(session.Id, now, ReuseReason, cancellationToken)
+                await RevokeFamilyAndDenyAccessTokenAsync(
+                        session.Id,
+                        now,
+                        ReuseReason,
+                        cancellationToken)
                     .ConfigureAwait(false);
             }
 
@@ -143,6 +155,27 @@ public sealed class RefreshSessionService
             accessToken.Value,
             newToken.Value,
             accessToken.ExpiresAt);
+    }
+
+    /// <summary>
+    /// Revoca la familia de refresh y además denylistea el sid para que el JWT
+    /// de acceso ya emitido para esa sesión deje de ser válido de inmediato. Sin
+    /// esto, detectar el reuso solo impedía renovar, pero el token de acceso
+    /// robado seguía operando hasta su expiración natural.
+    /// </summary>
+    private async Task RevokeFamilyAndDenyAccessTokenAsync(
+        Guid sessionId,
+        DateTimeOffset now,
+        string reason,
+        CancellationToken cancellationToken)
+    {
+        await _sessions
+            .RevokeFamilyAsync(sessionId, now, reason, cancellationToken)
+            .ConfigureAwait(false);
+
+        await _denylist
+            .DenyAsync(sessionId, _tokenSettings.AccessTokenLifetime, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     private static bool ContainsUsedToken(RefreshSession session, string tokenHash) =>

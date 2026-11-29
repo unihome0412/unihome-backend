@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using UniHome.Domain.Accounts;
@@ -60,6 +61,41 @@ public sealed class RegisterEndpointTests : IClassFixture<UniHomeApiFactory>
         Assert.Matches("^[0-9]{6}$", message.Code);
         Assert.NotEqual(message.Code, account.EmailVerification.CodeHash);
         Assert.DoesNotContain(message.Code, body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Registro_ConCamposDePrivilegioDelCliente_NoDebeCrearAdministrador()
+    {
+        var email = UniqueEmail();
+        var payload = ValidPayload(email);
+        payload["rol"] = "Admin";
+        payload["role"] = "Admin";
+        payload["admin"] = true;
+        payload["esAdministrador"] = true;
+
+        using var register = await _client.PostAsJsonAsync("/api/v1/auth/registro", payload);
+        Assert.Equal(HttpStatusCode.Created, register.StatusCode);
+
+        var code = Assert.Single(
+            _factory.EmailSender.Messages,
+            candidate => candidate.Email == email).Code;
+
+        using var confirm = await _client.PostAsJsonAsync(
+            "/api/v1/auth/confirmacion-correo",
+            new { correo = email, codigo = code });
+        Assert.Equal(HttpStatusCode.OK, confirm.StatusCode);
+
+        using var login = await AuthTestHelpers.LoginAsync(_client, email);
+        var tokens = await AuthTestHelpers.ReadTokensAsync(login);
+
+        using var adminRequest = new HttpRequestMessage(
+            HttpMethod.Get,
+            "/api/v1/admin/universidades");
+        adminRequest.Headers.Authorization =
+            new AuthenticationHeaderValue("Bearer", tokens.AccessToken);
+        using var adminResponse = await _client.SendAsync(adminRequest);
+
+        Assert.Equal(HttpStatusCode.Forbidden, adminResponse.StatusCode);
     }
 
     [Fact]

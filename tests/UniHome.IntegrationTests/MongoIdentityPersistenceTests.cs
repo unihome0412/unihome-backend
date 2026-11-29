@@ -186,6 +186,15 @@ public sealed class MongoIdentityPersistenceTests
                 new { refreshToken = logoutTokens.RefreshToken });
             Assert.Equal(HttpStatusCode.Unauthorized, refreshAfterLogout.StatusCode);
 
+            // Pérdida total de claves de Redis: la revocación durable en Mongo
+            // debe seguir rechazando el access token ya emitido.
+            factory.SessionDenylist.Reset();
+
+            using var profileAfterLogout = await GetProfileAsync(
+                http,
+                logoutTokens.AccessToken);
+            Assert.Equal(HttpStatusCode.Unauthorized, profileAfterLogout.StatusCode);
+
             var sessionIndexes = await ListIndexesAsync(sessions);
             var ttlIndex = Assert.Single(
                 sessionIndexes,
@@ -205,6 +214,16 @@ public sealed class MongoIdentityPersistenceTests
         {
             await CleanupAsync(database, email, accountId);
         }
+    }
+
+    private static Task<HttpResponseMessage> GetProfileAsync(
+        HttpClient http,
+        string accessToken)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/perfil/mi-perfil");
+        request.Headers.Authorization =
+            new AuthenticationHeaderValue("Bearer", accessToken);
+        return http.SendAsync(request);
     }
 
     private static Dictionary<string, object?> ValidPayload(string email) =>
