@@ -1,5 +1,7 @@
+using UniHome.Application.AdminAudit;
 using UniHome.Application.Identity.Abstractions;
 using UniHome.Application.Identity.DeleteAccount;
+using UniHome.Domain.AdminAudit;
 using UniHome.Domain.Accounts;
 using UniHome.Domain.OccupancyLinks;
 using UniHome.Domain.Properties;
@@ -54,6 +56,26 @@ public sealed class DeleteAccountServiceTests
         Assert.Equal(
             SessionDenialStatus.NotDenied,
             await denylist.CheckAsync(otherAccountSession.Id));
+    }
+
+    [Fact]
+    public async Task Delete_ConContrasenaCorrectaYConfirmacion_RegistraLaBitacoraDeEliminacion()
+    {
+        var repository = new InMemoryAccountRepository();
+        var sessions = new FakeRefreshSessionRepository();
+        var account = CreateActiveAccount("ana4@uni.edu");
+        await repository.AddAsync(account);
+        var auditRepository = new FakeAdminAuditRepository();
+
+        var service = CreateService(repository, sessions, auditRepository: auditRepository);
+        var result = await service.DeleteAsync(
+            new DeleteAccountCommand(account.Id, Password, ConfirmedDataLoss: true));
+
+        Assert.Equal(DeleteAccountStatus.Deleted, result.Status);
+        var entry = Assert.Single(auditRepository.Items);
+        Assert.Equal(account.Id, entry.ActorAccountId);
+        Assert.Equal(account.Id, entry.TargetAccountId);
+        Assert.Equal(AdminAuditAction.CuentaEliminada, entry.Action);
     }
 
     [Fact]
@@ -126,6 +148,7 @@ public sealed class DeleteAccountServiceTests
             new FakeUnitRepository(),
             new FakeUnitInvitationRepository(),
             new FakePublicCacheInvalidator(),
+            new AdminAuditRecorder(new FakeAdminAuditRepository(), new FixedClock(Now)),
             new FakeAdminAccessChecker(),
             new FixedClock(Now));
 
@@ -267,7 +290,8 @@ public sealed class DeleteAccountServiceTests
         FakeAdminAccessChecker? adminAccess = null,
         InMemorySessionDenylist? denylist = null,
         FakeUnitInvitationRepository? invitations = null,
-        FakePublicCacheInvalidator? publicCache = null) =>
+        FakePublicCacheInvalidator? publicCache = null,
+        FakeAdminAuditRepository? auditRepository = null) =>
         new(
             repository,
             new RecordingPasswordHasher(),
@@ -278,6 +302,7 @@ public sealed class DeleteAccountServiceTests
             units ?? new FakeUnitRepository(),
             invitations ?? new FakeUnitInvitationRepository(),
             publicCache ?? new FakePublicCacheInvalidator(),
+            new AdminAuditRecorder(auditRepository ?? new FakeAdminAuditRepository(), new FixedClock(Now)),
             adminAccess ?? new FakeAdminAccessChecker(),
             new FixedClock(Now));
 

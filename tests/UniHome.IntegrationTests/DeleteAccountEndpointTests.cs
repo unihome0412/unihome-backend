@@ -46,6 +46,11 @@ public sealed class DeleteAccountEndpointTests : IClassFixture<UniHomeApiFactory
         using var secondRefresh = await RefreshAsync(second.RefreshToken);
         Assert.Equal(HttpStatusCode.Unauthorized, firstRefresh.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, secondRefresh.StatusCode);
+
+        var entry = Assert.Single(
+            _factory.AdminAudit.Items, item => item.TargetAccountId == account.Id);
+        Assert.Equal(account.Id, entry.ActorAccountId);
+        Assert.Equal(UniHome.Domain.AdminAudit.AdminAuditAction.CuentaEliminada, entry.Action);
     }
 
     [Fact]

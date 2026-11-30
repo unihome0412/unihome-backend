@@ -1,8 +1,10 @@
 using UniHome.Application.Abstractions.Caching;
+using UniHome.Application.AdminAudit;
 using UniHome.Application.Common;
 using UniHome.Application.Identity.Abstractions;
 using UniHome.Application.OccupancyLinks.Abstractions;
 using UniHome.Application.Units.Abstractions;
+using UniHome.Domain.AdminAudit;
 using UniHome.Domain.Accounts;
 
 namespace UniHome.Application.Identity.Admin;
@@ -32,6 +34,7 @@ public sealed class SetAccountStatusService
     private readonly IUnitRepository _units;
     private readonly IUnitInvitationRepository _invitations;
     private readonly IPublicCacheInvalidator _publicCache;
+    private readonly AdminAuditRecorder _audit;
     private readonly ISystemClock _clock;
 
     public SetAccountStatusService(
@@ -42,6 +45,7 @@ public sealed class SetAccountStatusService
         IUnitRepository units,
         IUnitInvitationRepository invitations,
         IPublicCacheInvalidator publicCache,
+        AdminAuditRecorder audit,
         ISystemClock clock)
     {
         _accounts = accounts;
@@ -51,6 +55,7 @@ public sealed class SetAccountStatusService
         _units = units;
         _invitations = invitations;
         _publicCache = publicCache;
+        _audit = audit;
         _clock = clock;
     }
 
@@ -113,6 +118,10 @@ public sealed class SetAccountStatusService
                 .EvictAsync(PublicCacheTags.Exploration, CancellationToken.None)
                 .ConfigureAwait(false);
 
+            await _audit
+                .RecordAsync(callerAccountId, AdminAuditAction.CuentaReactivada, account.Id, cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+
             return OperationResult<Account>.Success(account);
         }
 
@@ -133,6 +142,10 @@ public sealed class SetAccountStatusService
         // TTL del output cache.
         await _publicCache
             .EvictAsync(PublicCacheTags.Exploration, CancellationToken.None)
+            .ConfigureAwait(false);
+
+        await _audit
+            .RecordAsync(callerAccountId, AdminAuditAction.CuentaSuspendida, account.Id, cancellationToken: cancellationToken)
             .ConfigureAwait(false);
 
         return OperationResult<Account>.Success(account);

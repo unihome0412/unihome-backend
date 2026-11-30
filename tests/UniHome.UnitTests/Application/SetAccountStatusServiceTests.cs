@@ -1,7 +1,9 @@
+using UniHome.Application.AdminAudit;
 using UniHome.Application.Common;
 using UniHome.Application.Identity.Abstractions;
 using UniHome.Application.Identity.Admin;
 using UniHome.Application.Identity.Exceptions;
+using UniHome.Domain.AdminAudit;
 using UniHome.Domain.Accounts;
 using UniHome.Infrastructure.Redis;
 using UniHome.UnitTests.TestSupport;
@@ -18,7 +20,8 @@ public sealed class SetAccountStatusServiceTests
         InMemorySessionDenylist? denylist = null,
         FakeUnitRepository? units = null,
         FakeUnitInvitationRepository? invitations = null,
-        FakePublicCacheInvalidator? publicCache = null) =>
+        FakePublicCacheInvalidator? publicCache = null,
+        FakeAdminAuditRepository? auditRepository = null) =>
         new(
             accounts,
             sessions ?? new FakeRefreshSessionRepository(),
@@ -27,6 +30,7 @@ public sealed class SetAccountStatusServiceTests
             units ?? new FakeUnitRepository(),
             invitations ?? new FakeUnitInvitationRepository(),
             publicCache ?? new FakePublicCacheInvalidator(),
+            new AdminAuditRecorder(auditRepository ?? new FakeAdminAuditRepository(), new FixedClock(Now)),
             new FixedClock(Now));
 
     [Fact]
@@ -74,6 +78,43 @@ public sealed class SetAccountStatusServiceTests
         Assert.Contains(
             UniHome.Application.Abstractions.Caching.PublicCacheTags.Exploration,
             publicCache.EvictedTags);
+    }
+
+    [Fact]
+    public async Task SetStatusAsync_Suspender_RegistraLaBitacoraSinDetalle()
+    {
+        var accounts = new InMemoryAccountRepository();
+        var account = AccountTestData.Create("ana2@uni.edu");
+        await accounts.AddAsync(account);
+        var auditRepository = new FakeAdminAuditRepository();
+        var caller = Guid.NewGuid();
+        var service = CreateService(accounts, auditRepository: auditRepository);
+
+        var result = await service.SetStatusAsync(caller, account.Id, suspender: true);
+
+        Assert.Equal(OperationStatus.Success, result.Status);
+        var entry = Assert.Single(auditRepository.Items);
+        Assert.Equal(caller, entry.ActorAccountId);
+        Assert.Equal(AdminAuditAction.CuentaSuspendida, entry.Action);
+        Assert.Equal(account.Id, entry.TargetAccountId);
+        Assert.Null(entry.Detail);
+    }
+
+    [Fact]
+    public async Task SetStatusAsync_Reactivar_RegistraLaBitacora()
+    {
+        var accounts = new InMemoryAccountRepository();
+        var account = AccountTestData.Create("suspendida3@uni.edu", status: AccountStatus.Suspended);
+        await accounts.AddAsync(account);
+        var auditRepository = new FakeAdminAuditRepository();
+        var caller = Guid.NewGuid();
+        var service = CreateService(accounts, auditRepository: auditRepository);
+
+        var result = await service.SetStatusAsync(caller, account.Id, suspender: false);
+
+        Assert.Equal(OperationStatus.Success, result.Status);
+        var entry = Assert.Single(auditRepository.Items);
+        Assert.Equal(AdminAuditAction.CuentaReactivada, entry.Action);
     }
 
     [Fact]

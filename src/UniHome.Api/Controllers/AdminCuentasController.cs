@@ -138,8 +138,13 @@ public sealed class AdminCuentasController : AuthenticatedControllerBase
                 "La solicitud excede el tamaño permitido.");
         }
 
+        if (!TryGetAccountId(out var callerAccountId))
+        {
+            return CreateProblemResult(StatusCodes.Status401Unauthorized, "La sesión no es válida.");
+        }
+
         var result = await _edit
-            .EditAsync(accountId, request.NombreCompleto, request.Correo, cancellationToken)
+            .EditAsync(callerAccountId, accountId, request.NombreCompleto, request.Correo, cancellationToken)
             .ConfigureAwait(false);
 
         return ToActionResult(

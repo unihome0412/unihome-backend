@@ -28,6 +28,7 @@ using UniHome.Api.Errors;
 using UniHome.Api.HealthChecks;
 using UniHome.Api.Security;
 using UniHome.Application.Abstractions.RateLimiting;
+using UniHome.Application.AdminAudit;
 using UniHome.Application.Chat.Abstractions;
 using UniHome.Application.Chat.ListConversations;
 using UniHome.Application.Chat.ListMessages;
@@ -323,6 +324,7 @@ builder.Services.AddScoped<GetMySummaryService>();
 builder.Services.AddScoped<SearchAccountsService>();
 builder.Services.AddScoped<SetAccountStatusService>();
 builder.Services.AddScoped<EditAccountService>();
+builder.Services.AddScoped<AdminAuditRecorder>();
 builder.Services.AddScoped<ChangeMyUniversityService>();
 
 builder.Services

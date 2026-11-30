@@ -1,6 +1,8 @@
+using UniHome.Application.AdminAudit;
 using UniHome.Application.Common;
 using UniHome.Application.Identity.Abstractions;
 using UniHome.Application.Identity.Exceptions;
+using UniHome.Domain.AdminAudit;
 using UniHome.Domain.Accounts;
 
 namespace UniHome.Application.Identity.Admin;
@@ -18,22 +20,26 @@ public sealed class EditAccountService
     private readonly IVerificationCodeGenerator _codeGenerator;
     private readonly IVerificationCodeProtector _codeProtector;
     private readonly IVerificationEmailSender _emailSender;
+    private readonly AdminAuditRecorder _audit;
 
     public EditAccountService(
         IAccountRepository accounts,
         ISystemClock clock,
         IVerificationCodeGenerator codeGenerator,
         IVerificationCodeProtector codeProtector,
-        IVerificationEmailSender emailSender)
+        IVerificationEmailSender emailSender,
+        AdminAuditRecorder audit)
     {
         _accounts = accounts;
         _clock = clock;
         _codeGenerator = codeGenerator;
         _codeProtector = codeProtector;
         _emailSender = emailSender;
+        _audit = audit;
     }
 
     public async Task<OperationResult<Account>> EditAsync(
+        Guid callerAccountId,
         Guid targetAccountId,
         string? fullName,
         string? email,
@@ -58,11 +64,14 @@ public sealed class EditAccountService
         }
 
         bool emailChanged;
+        bool fullNameChanged;
         string? rawCode = null;
+        var previousFullName = account.FullName;
 
         try
         {
             emailChanged = account.EditProfile(fullName, normalizedEmail);
+            fullNameChanged = !string.Equals(account.FullName, previousFullName, StringComparison.Ordinal);
         }
         catch (ArgumentException exception)
         {
@@ -101,6 +110,33 @@ public sealed class EditAccountService
                 // La cuenta y el verificador ya quedaron persistidos; el reenvío
                 // manual (M01) sigue disponible si el correo no llega.
             }
+        }
+
+        var changedFields = new List<string>(2);
+
+        if (emailChanged)
+        {
+            changedFields.Add("correo");
+        }
+
+        if (fullNameChanged)
+        {
+            changedFields.Add("nombre");
+        }
+
+        if (changedFields.Count > 0)
+        {
+            // Nunca se guardan los valores reales (correo/nombre viejo o
+            // nuevo): la bitácora no debe convertirse en otra copia de datos
+            // personales, solo qué campos cambiaron.
+            await _audit
+                .RecordAsync(
+                    callerAccountId,
+                    AdminAuditAction.CuentaEditada,
+                    account.Id,
+                    $"campos: {string.Join(", ", changedFields)}",
+                    cancellationToken)
+                .ConfigureAwait(false);
         }
 
         return OperationResult<Account>.Success(account);

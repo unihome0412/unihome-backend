@@ -1,7 +1,9 @@
 using UniHome.Application.Abstractions.Caching;
+using UniHome.Application.AdminAudit;
 using UniHome.Application.Identity.Abstractions;
 using UniHome.Application.OccupancyLinks.Abstractions;
 using UniHome.Application.Units.Abstractions;
+using UniHome.Domain.AdminAudit;
 using UniHome.Domain.Accounts;
 
 namespace UniHome.Application.Identity.DeleteAccount;
@@ -33,6 +35,7 @@ public sealed class DeleteAccountService
     private readonly IUnitRepository _units;
     private readonly IUnitInvitationRepository _invitations;
     private readonly IPublicCacheInvalidator _publicCache;
+    private readonly AdminAuditRecorder _audit;
     private readonly IAdminAccessChecker _adminAccess;
     private readonly ISystemClock _clock;
 
@@ -46,6 +49,7 @@ public sealed class DeleteAccountService
         IUnitRepository units,
         IUnitInvitationRepository invitations,
         IPublicCacheInvalidator publicCache,
+        AdminAuditRecorder audit,
         IAdminAccessChecker adminAccess,
         ISystemClock clock)
     {
@@ -58,6 +62,7 @@ public sealed class DeleteAccountService
         _units = units;
         _invitations = invitations;
         _publicCache = publicCache;
+        _audit = audit;
         _adminAccess = adminAccess;
         _clock = clock;
     }
@@ -139,6 +144,10 @@ public sealed class DeleteAccountService
 
         await _publicCache
             .EvictAsync(PublicCacheTags.Exploration, CancellationToken.None)
+            .ConfigureAwait(false);
+
+        await _audit
+            .RecordAsync(account.Id, AdminAuditAction.CuentaEliminada, account.Id, cancellationToken: cancellationToken)
             .ConfigureAwait(false);
 
         return DeleteAccountResult.Deleted();

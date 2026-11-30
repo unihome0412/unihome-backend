@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using UniHome.Domain.AdminAudit;
 using UniHome.Domain.Accounts;
 using UniHome.IntegrationTests.TestSupport;
 
@@ -109,6 +110,11 @@ public sealed class AdminCuentasEndpointTests : IClassFixture<UniHomeApiFactory>
         using var refresh = await _client.PostAsJsonAsync(
             "/api/v1/auth/refresh", new { refreshToken = userTokens.RefreshToken });
         Assert.Equal(HttpStatusCode.Unauthorized, refresh.StatusCode);
+
+        var entry = Assert.Single(
+            _factory.AdminAudit.Items, item => item.TargetAccountId == account.Id);
+        Assert.Equal(UniHomeApiFactory.TestAdminAccountId, entry.ActorAccountId);
+        Assert.Equal(AdminAuditAction.CuentaSuspendida, entry.Action);
     }
 
     [Fact]
@@ -193,6 +199,13 @@ public sealed class AdminCuentasEndpointTests : IClassFixture<UniHomeApiFactory>
         Assert.Equal(nuevoCorreo, stored!.Email.Value);
         Assert.False(stored.IsEmailConfirmed);
         Assert.Null(stored.EmailConfirmedAt);
+
+        var entry = Assert.Single(
+            _factory.AdminAudit.Items, item => item.TargetAccountId == account.Id);
+        Assert.Equal(AdminAuditAction.CuentaEditada, entry.Action);
+        Assert.Equal("campos: correo, nombre", entry.Detail);
+        Assert.DoesNotContain(nuevoCorreo, entry.Detail);
+        Assert.DoesNotContain("Nuevo Nombre", entry.Detail);
     }
 
     [Fact]

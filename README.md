@@ -544,10 +544,22 @@ crearlo primero.
 - Suspender/reactivar una cuenta que ya está en ese estado, o una cuenta
   eliminada, responde `400`. El correo de edición no puede coincidir con el
   de otra cuenta (`400`); el propio correo sin cambios se acepta.
-- No se agregó una migración nueva: ambas operaciones reutilizan `cuentas`
-  (M01-001); `IAccountRepository.SearchAsync` es una consulta de texto sobre
-  el mismo documento, sin índice nuevo (mismo criterio que `lugaresOcupados`
-  en Sprint 6).
+- No se agregó una migración nueva para búsqueda/suspensión/edición en sí:
+  las tres reutilizan `cuentas` (M01-001); `IAccountRepository.SearchAsync`
+  es una consulta de texto sobre el mismo documento, sin índice nuevo (mismo
+  criterio que `lugaresOcupados` en Sprint 6).
+- **Bloque 4 (auditoría de seguridad):** suspender, reactivar, editar y
+  eliminar una cuenta ahora escriben en `bitacora_admin` (migración nueva
+  `M13-001`, con validador `$jsonSchema` y dos índices —por cuenta objetivo
+  y por actor—) quién hizo qué y cuándo. El detalle de una edición nunca
+  incluye valores reales (correo/nombre viejo o nuevo), solo qué campos
+  cambiaron (p. ej. `"campos: correo, nombre"`); un fallo al escribir la
+  bitácora se registra como error y nunca revierte ni bloquea la acción
+  administrativa que ya ocurrió. Suspender/eliminar también vence de
+  inmediato las invitaciones vigentes de las unidades del propietario y saca
+  sus propiedades del contenido público (ver "M04: exploración" más abajo).
+  Sin endpoint de lectura todavía — queda pendiente para un `GET`
+  administrativo futuro.
 
 ### M02/M03: universidad propia (HU-087)
 
@@ -779,7 +791,7 @@ usa Haversine y el umbral de 1.5 km; no se inventan minutos ni rutas. Detalle en
 
 La API no crea colecciones ni índices al arrancar. Las migraciones versionadas
 `M01-001`, `M03-001`, `M05-001`, `M06-001`, `M07-001`, `M09-001`, `M10-001`,
-`M11-001` y `M12-001` se ejecutan con una herramienta separada:
+`M11-001`, `M12-001` y `M13-001` se ejecutan con una herramienta separada:
 
 ```powershell
 dotnet run --project tools/UniHome.MongoMigrator -- audit --database unihome_modelo_pruebas
@@ -802,6 +814,8 @@ dotnet run --project tools/UniHome.MongoMigrator -- apply --database unihome_mod
 dotnet run --project tools/UniHome.MongoMigrator -- verify --database unihome_modelo_pruebas --version M11-001
 dotnet run --project tools/UniHome.MongoMigrator -- apply --database unihome_modelo_pruebas --confirm --version M12-001
 dotnet run --project tools/UniHome.MongoMigrator -- verify --database unihome_modelo_pruebas --version M12-001
+dotnet run --project tools/UniHome.MongoMigrator -- apply --database unihome_modelo_pruebas --confirm --version M13-001
+dotnet run --project tools/UniHome.MongoMigrator -- verify --database unihome_modelo_pruebas --version M13-001
 ```
 
 La migración ordinaria solo escribe en `unihome_modelo_pruebas` o en una base incluida
@@ -828,7 +842,8 @@ dotnet run --project tools/UniHome.MongoMigrator -- promote `
 No ejecutar ese comando sin completar las puertas de conectividad TLS/SSPI, usuario
 técnico separado, respaldo/restauración verificado y autorización humana. Cada
 promoción selecciona una versión; hoy existen `M01-001`, `M01-002`, `M03-001`,
-`M05-001`, `M06-001`, `M07-001`, `M09-001`, `M10-001`, `M11-001` y `M12-001`. Las demás
+`M05-001`, `M06-001`, `M07-001`, `M09-001`, `M10-001`, `M11-001`, `M12-001` y
+`M13-001`. Las demás
 colecciones externas aún no tienen migración versionada ni contratos BSON/DTO
 aprobados.
 
