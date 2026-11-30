@@ -14,6 +14,21 @@ public sealed class AuthRateLimitTests : IClassFixture<RateLimitedApiFactory>
     }
 
     [Fact]
+    public async Task Registro_ExcedeElLimitePorIp_DebeResponder429()
+    {
+        using var first = await RegisterAsync();
+        using var second = await RegisterAsync();
+        using var third = await RegisterAsync();
+
+        Assert.Equal(HttpStatusCode.BadRequest, first.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, second.StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, third.StatusCode);
+        Assert.Equal(
+            "application/problem+json",
+            third.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
     public async Task Login_ExcedeElLimitePorIp_DebeResponder429ProblemDetails()
     {
         using var first = await LoginAsync();
@@ -109,6 +124,9 @@ public sealed class AuthRateLimitTests : IClassFixture<RateLimitedApiFactory>
             "application/problem+json",
             third.Content.Headers.ContentType?.MediaType);
     }
+
+    private Task<HttpResponseMessage> RegisterAsync() =>
+        _client.PostAsJsonAsync("/api/v1/auth/registro", new { });
 
     private Task<HttpResponseMessage> LoginAsync() =>
         _client.PostAsJsonAsync(

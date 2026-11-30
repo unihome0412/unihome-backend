@@ -19,6 +19,16 @@ public sealed class AuthRateLimitOptions
 
     public int LoginWindowSeconds { get; set; } = 60;
 
+    /// <summary>
+    /// EP-M01-01 (Bloque 4 de la auditoría): límite provisional por IP para
+    /// registro. Sin él, cualquiera podía crear cuentas sin límite; el valor
+    /// exacto sigue sin aprobación de producto, igual que los demás límites
+    /// de este archivo.
+    /// </summary>
+    public int RegisterPermitLimit { get; set; } = 5;
+
+    public int RegisterWindowSeconds { get; set; } = 60;
+
     public int RefreshPermitLimit { get; set; } = 20;
 
     public int RefreshWindowSeconds { get; set; } = 60;
@@ -68,6 +78,7 @@ public sealed class AuthRateLimitOptions
 
 public static class AuthRateLimitPolicies
 {
+    public const string Register = "auth-register";
     public const string Login = "auth-login";
     public const string Refresh = "auth-refresh";
     public const string ConfirmEmail = "auth-confirm-email";

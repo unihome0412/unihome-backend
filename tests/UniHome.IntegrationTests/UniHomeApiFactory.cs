@@ -156,6 +156,8 @@ public class UniHomeApiFactory : WebApplicationFactory<Program>
                 ["Admin:AccountIds:0"] = TestAdminAccountId.ToString("N"),
                 ["Redis:Enabled"] = "false",
                 ["Auth:RateLimit:IpHashSalt"] = "unihome-dev-test-salt-0123456789-abcdef",
+                ["Auth:RateLimit:RegisterPermitLimit"] = "1000",
+                ["Auth:RateLimit:RegisterWindowSeconds"] = "60",
                 ["Auth:RateLimit:LoginPermitLimit"] = "1000",
                 ["Auth:RateLimit:LoginWindowSeconds"] = "60",
                 ["Auth:RateLimit:RefreshPermitLimit"] = "1000",

@@ -1159,10 +1159,15 @@ declara listo para el primer despliegue hasta completar esos pasos.
 
 - **DEC-09**: mensaje/código definitivo ante correo duplicado en el registro.
 - **DEC-10**: tratamiento de menores de edad y consentimiento aplicable.
-- Rate limiting de registro; aprobación de los umbrales provisionales de
-  login/refresh/confirmación/reenvío/recuperación y de los límites por cuenta/token de
-  intentos (`VerificationCode.MaxConfirmationAttempts`,
-  `PasswordResetToken.MaxAttempts`).
+- **Rate limiting de registro (cerrado en el Bloque 4):** `POST /auth/registro`
+  no tenía ningún límite por IP — a diferencia de login/refresh/confirmación/
+  reenvío/recuperación, que ya lo tenían. Se agregó la política
+  `auth-register` (mismo mecanismo distribuido por Redis que las demás),
+  con el mismo límite provisional de 5 intentos/60 s que reenvío/recuperación
+  (`Auth:RateLimit:RegisterPermitLimit`/`RegisterWindowSeconds`). Pendiente,
+  igual que las demás: **aprobación de los umbrales** (siguen siendo
+  provisionales) y de los límites por cuenta/token de intentos
+  (`VerificationCode.MaxConfirmationAttempts`, `PasswordResetToken.MaxAttempts`).
 - **EP-M01-09** (eliminar cuenta) implementado solo en lo exigido por la spec:
   borrado lógico y revocación de todas las sesiones. Pendiente: rechazo `409` por
   vínculos activos de propiedades/ocupación (M05/M09, HU-096) y la política de
@@ -1170,8 +1175,23 @@ declara listo para el primer despliegue hasta completar esos pasos.
   administrativa usa una allowlist interna de cuentas y ya rechaza que una cuenta
   administradora se autoelimine; la autosuspensión administrativa (M13) también
   se rechaza con `403` (Bloque 4 de la auditoría de seguridad).
-- Definir proxy/`ForwardedHeaders` confiables para que el rate limit por IP no agrupe
-  clientes detrás de un balanceador; la implementación actual no confía en cabeceras.
+- **`ForwardedHeaders` (revisado en el Bloque 4, sigue pendiente de
+  configurar, no de código):** el mecanismo ya existe completo y seguro por
+  defecto (`Proxy:TrustForwardedHeaders=false`; si se activa sin al menos
+  un proxy/red confiable en `Proxy:KnownProxies`/`Proxy:KnownNetworks`, la
+  API falla al iniciar en vez de confiar ciegamente en `X-Forwarded-For`).
+  Lo que falta no es código: es la configuración real de producción (el
+  rango de IPs del ingress de Azure Container Apps), que no se definió en
+  este bloque porque requiere datos de la infraestructura real desplegada,
+  fuera del alcance de un cambio de código. Hasta que se configure, el rate
+  limit por IP sigue agrupando a todos los clientes detrás del balanceador
+  bajo la IP del ingress.
+- **CORS:** no hay middleware CORS configurado (`AddCors`/`UseCors`
+  ausentes). No es una inconsistencia: el único cliente documentado es la
+  app Android nativa, que no está sujeta a CORS (es una política exclusiva
+  de navegadores). Si en el futuro se agrega un cliente web, se deberá
+  configurar `Cors:AllowedOrigins` con una lista explícita de orígenes,
+  nunca `*` junto con credenciales.
 - Logout, recuperación de contraseña, suspensión/eliminación de cuenta y reuso de
   refresh token revocan la sesión durable en MongoDB y denylistean el `sid` en Redis
   como mecanismo complementario. En suspensión/eliminación, el estado de cuenta se
