@@ -159,7 +159,7 @@ public sealed class DeleteAccountEndpointTests : IClassFixture<UniHomeApiFactory
         using var login = await AuthTestHelpers.LoginAsync(_client, email);
         var tokens = await AuthTestHelpers.ReadTokensAsync(login);
 
-        await _factory.OccupancyLinks.SaveAsync(
+        await _factory.OccupancyLinks.TryActivateAsync(
             OccupancyLink.CreateActive(account.Id, Guid.NewGuid(), DateTimeOffset.UtcNow));
 
         using var response = await DeleteAsync(
@@ -197,7 +197,7 @@ public sealed class DeleteAccountEndpointTests : IClassFixture<UniHomeApiFactory
             template: null,
             DateTimeOffset.UtcNow);
         await _factory.Units.AddAsync(unit);
-        await _factory.OccupancyLinks.SaveAsync(
+        await _factory.OccupancyLinks.TryActivateAsync(
             OccupancyLink.CreateActive(Guid.NewGuid(), unit.Id, DateTimeOffset.UtcNow));
 
         using var response = await DeleteAsync(
