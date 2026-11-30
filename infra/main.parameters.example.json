@@ -21,7 +21,8 @@
         "documentEncryptionKey": "CHANGEME",
         "documentUrlSigningKey": "CHANGEME",
         "legacyAcrCredential": "CHANGEME",
-        "backupRecoveryKey": "CHANGEME"
+        "backupRecoveryKey": "CHANGEME",
+        "applicationInsightsConnectionString": "CHANGEME"
       }
     }
   }
