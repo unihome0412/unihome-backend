@@ -1,9 +1,11 @@
+using UniHome.Application.Identity.Admin;
 using UniHome.Application.Profiles.GetProfile;
 using UniHome.Domain.Accounts;
 using UniHome.Domain.Notifications;
 using UniHome.Domain.OccupancyLinks;
 using UniHome.Domain.Properties;
 using UniHome.Domain.Rentals;
+using UniHome.Domain.Reparaciones;
 using UniHome.Domain.Units;
 using UniHome.Domain.Verification;
 
@@ -40,6 +42,9 @@ internal static class PublicApiEnums
             ["RentConceptName"] = typeof(RentConceptName),
             ["RentSplitMethod"] = typeof(RentSplitMethod),
             ["RentPaymentState"] = typeof(RentPaymentState),
-            ["NotificationType"] = typeof(NotificationType)
+            ["NotificationType"] = typeof(NotificationType),
+            ["ReparacionEstado"] = typeof(ReparacionEstado),
+            ["AccountSearchFilter"] = typeof(AccountSearchFilter),
+            ["AccountStatus"] = typeof(AccountStatus)
         };
 }
