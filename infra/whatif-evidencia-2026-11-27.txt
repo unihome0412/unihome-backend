@@ -1,0 +1,163 @@
+WARNING: C:\Users\BRIDGED\source\repos\unihome-backend\infra\main.bicep(219,16) : Warning use-secure-value-for-secure-inputs: Property 'value' expects a secure value, but the value provided may not be secure. [https://aka.ms/bicep/linter-diagnostics#use-secure-value-for-secure-inputs]
+
+Note: The result may contain false positive predictions (noise).
+You can help us improve the accuracy of the result by opening an issue here: https://aka.ms/WhatIfIssues
+NOTICE! - Want to get What-if without noise? Move to Deployment Stacks What-If https://aka.ms/stackswhatifGA
+
+Resource and property changes are indicated with these symbols:
+  - Delete
+  + Create
+  ~ Modify
+  = Nochange
+  x Noeffect
+
+The deployment will update the following scope:
+
+Scope: /subscriptions/6d553636-41d1-4c29-bbb3-418894b0b659/resourceGroups/rg-unihome-dev
+
+  ~ Microsoft.App/containerApps/unihome-api [2024-03-01]
+    - properties.runningStatus:           "Running"
+    ~ properties.template.containers: [
+      ~ 0:
+
+        ~ env: [
+          ~ 10:
+
+            - secretRef: "mongodb-connection-string"
+            + value:     "true"
+            ~ name:      "MongoDb__ConnectionString" => "Api__EnableSwagger"
+
+          ~ 11:
+
+            - secretRef: "smtp-username"
+            + value:     "true"
+            ~ name:      "Smtp__Username" => "Redis__Enabled"
+
+          ~ 12:
+
+            - secretRef: "smtp-password"
+            + value:     "https://unihome-api.agreeablesky-4cd63e24.eastus.azurecontainerapps.io"
+            ~ name:      "Smtp__Password" => "Cloudinary__PublicBaseUrl"
+
+          ~ 13:
+
+            - secretRef: "jwt-signing-key"
+            + value:     "127.0.0.1"
+            ~ name:      "Jwt__SigningKey" => "Proxy__KnownProxies__0"
+
+          ~ 14:
+
+            - secretRef: "verification-code-hmac-secret"
+            + value:     "::1"
+            ~ name:      "VerificationCode__HmacSecret" => "Proxy__KnownProxies__1"
+
+          ~ 15:
+
+            ~ name:  "Api__EnableSwagger" => "DocumentAnalysis__TesseractLanguage"
+            ~ value: "true" => "spa+eng"
+
+          ~ 16:
+
+            ~ name:  "Redis__Enabled" => "Admin__AccountIds__0"
+            ~ value: "true" => "154dd2d0c9f94a16a6e35319aa350ecd"
+
+          ~ 17:
+
+            - secretRef: "upstash-rest-url"
+            + value:     "15"
+            ~ name:      "Redis__RestUrl" => "SwaggerAccess__CookieLifetimeMinutes"
+
+          ~ 18:
+
+            - secretRef: "upstash-rest-token"
+            + value:     "100.64.0.0/10"
+            ~ name:      "Redis__RestToken" => "Proxy__KnownNetworks__0"
+
+          ~ 19:
+
+            ~ name:      "Auth__RateLimit__IpHashSalt" => "MongoDb__ConnectionString"
+            ~ secretRef: "auth-rate-limit-ip-hash-salt" => "mongodb-connection-string"
+
+          ~ 20:
+
+            ~ name:      "Cloudinary__CloudName" => "Smtp__Username"
+            ~ secretRef: "cloudinary-cloud-name" => "smtp-username"
+
+          ~ 21:
+
+            ~ name:      "Cloudinary__ApiKey" => "Redis__RestUrl"
+            ~ secretRef: "cloudinary-api-key" => "upstash-rest-url"
+
+          ~ 22:
+
+            ~ name:      "Cloudinary__ApiSecret" => "Redis__RestToken"
+            ~ secretRef: "cloudinary-api-secret" => "upstash-rest-token"
+
+          ~ 23:
+
+            - value:     "https://unihome-api.agreeablesky-4cd63e24.eastus.azurecontainerapps.io"
+            + secretRef: "auth-rate-limit-ip-hash-salt"
+            ~ name:      "Cloudinary__PublicBaseUrl" => "Auth__RateLimit__IpHashSalt"
+
+          ~ 24:
+
+            - value:     "127.0.0.1"
+            + secretRef: "cloudinary-cloud-name"
+            ~ name:      "Proxy__KnownProxies__0" => "Cloudinary__CloudName"
+
+          ~ 25:
+
+            - value:     "::1"
+            + secretRef: "smtp-password"
+            ~ name:      "Proxy__KnownProxies__1" => "Smtp__Password"
+
+          ~ 26:
+
+            ~ name:      "DocumentSecurity__EncryptionKey" => "Jwt__SigningKey"
+            ~ secretRef: "document-encryption-key" => "jwt-signing-key"
+
+          ~ 27:
+
+            ~ name:      "DocumentSecurity__UrlSigningKey" => "VerificationCode__HmacSecret"
+            ~ secretRef: "document-url-signing-key" => "verification-code-hmac-secret"
+
+          ~ 28:
+
+            - value:     "spa+eng"
+            + secretRef: "document-encryption-key"
+            ~ name:      "DocumentAnalysis__TesseractLanguage" => "DocumentSecurity__EncryptionKey"
+
+          ~ 29:
+
+            - value:     "154dd2d0c9f94a16a6e35319aa350ecd"
+            + secretRef: "cloudinary-api-secret"
+            ~ name:      "Admin__AccountIds__0" => "Cloudinary__ApiSecret"
+
+          ~ 30:
+
+            - value:     "15"
+            + secretRef: "cloudinary-api-key"
+            ~ name:      "SwaggerAccess__CookieLifetimeMinutes" => "Cloudinary__ApiKey"
+
+          ~ 31:
+
+            - value:     "100.64.0.0/10"
+            + secretRef: "document-url-signing-key"
+            ~ name:      "Proxy__KnownNetworks__0" => "DocumentSecurity__UrlSigningKey"
+
+          ]
+
+      ]
+    ~ properties.template.revisionSuffix: "sprint08-20261125" => "ejemplo-no-usar"
+
+  ~ Microsoft.App/managedEnvironments/cae-unihome-dev [2024-03-01]
+    ~ properties.appLogsConfiguration.logAnalyticsConfiguration.customerId: "96bf1f51-d216-414a-9ddc-1ba5c3ea6f78" => "[reference('/subscriptions/6d553636-41d1-4c29-bbb3-418894b0b659/resourceGroups/rg-unihome-dev/providers/Microsoft.OperationalInsights/workspaces/log-unihome-dev', '2023-09-01').customerId]"
+
+  ~ Microsoft.ContainerRegistry/registries/acrunihomedev/providers/Microsoft.Authorization/roleAssignments/0f241659-91ff-4323-bb21-32ee54c901b5 [2022-04-01]
+    ~ properties.principalId:   "ed105e32-49aa-4a2e-9e37-b784389ed26a" => "[reference('/subscriptions/6d553636-41d1-4c29-bbb3-418894b0b659/resourceGroups/rg-unihome-dev/providers/Microsoft.App/containerApps/unihome-api', '2024-03-01', 'full').identity.principalId]"
+    x properties.principalType: "ServicePrincipal"
+
+  = Microsoft.ContainerRegistry/registries/acrunihomedev [2023-11-01-preview]
+  = Microsoft.OperationalInsights/workspaces/log-unihome-dev [2023-09-01]
+
+Resource changes: 3 to modify, 2 no change.

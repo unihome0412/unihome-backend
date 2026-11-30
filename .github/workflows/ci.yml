@@ -441,7 +441,20 @@ jobs:
             /d:sonar.qualitygate.wait=true \
             /d:sonar.cs.cobertura.reportsPaths="TestResults/sonar/**/coverage.cobertura.xml" \
             /d:sonar.python.coverage.reportPaths="coverage/python-coverage.xml" \
+            /d:"sonar.issue.ignore.multicriteria=acrPublicNetwork" \
+            /d:"sonar.issue.ignore.multicriteria.acrPublicNetwork.ruleKey=azureresourcemanager:S6329" \
+            /d:"sonar.issue.ignore.multicriteria.acrPublicNetwork.resourceKey=infra/main.bicep" \
             /d:sonar.token="$SONAR_TOKEN"
+          # publicNetworkAccess: 'Enabled' en el ACR real de rg-unihome-dev
+          # (SKU Basic, sin soporte de endpoints privados/reglas de red):
+          # el Bicep del Bloque 3 de la auditoría describe el estado real,
+          # no lo cambia; subir de SKU es una decisión de costo para el
+          # Bloque 4/5. Riesgo y mitigación parcial documentados en
+          # docs/azure-infraestructura.md ("Hallazgos de seguridad notados
+          # al escribir el Bicep") — excepción documentada, no supresión
+          # silenciosa. adminUserEnabled (S6379) ya no se excluye: se
+          # corrigió de verdad (adminUserEnabled: false), ver el mismo
+          # documento.
           dotnet restore UniHome.Backend.slnx --locked-mode
           dotnet build UniHome.Backend.slnx -c Release --no-restore
           dotnet test tests/UniHome.UnitTests/UniHome.UnitTests.csproj \
