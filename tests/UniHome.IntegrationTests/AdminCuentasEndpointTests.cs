@@ -191,6 +191,8 @@ public sealed class AdminCuentasEndpointTests : IClassFixture<UniHomeApiFactory>
 
         var stored = await _factory.Accounts.FindByIdAsync(account.Id);
         Assert.Equal(nuevoCorreo, stored!.Email.Value);
+        Assert.False(stored.IsEmailConfirmed);
+        Assert.Null(stored.EmailConfirmedAt);
     }
 
     [Fact]

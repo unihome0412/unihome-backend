@@ -6,13 +6,25 @@ namespace UniHome.UnitTests.Application;
 
 public sealed class EditAccountServiceTests
 {
+    private static readonly DateTimeOffset Now = new(2026, 11, 13, 10, 0, 0, TimeSpan.Zero);
+
+    private static EditAccountService CreateService(
+        InMemoryAccountRepository accounts,
+        RecordingVerificationEmailSender? emailSender = null) =>
+        new(
+            accounts,
+            new FixedClock(Now),
+            new FixedVerificationCodeGenerator("123456"),
+            new Base64VerificationCodeProtector(),
+            emailSender ?? new RecordingVerificationEmailSender());
+
     [Fact]
     public async Task EditAsync_ConDatosValidos_ActualizaNombreYCorreo()
     {
         var accounts = new InMemoryAccountRepository();
         var account = AccountTestData.Create("ana@uni.edu");
         await accounts.AddAsync(account);
-        var service = new EditAccountService(accounts);
+        var service = CreateService(accounts);
 
         var result = await service.EditAsync(account.Id, "Nuevo Nombre", "nuevo@uni.edu");
 
@@ -24,7 +36,7 @@ public sealed class EditAccountServiceTests
     [Fact]
     public async Task EditAsync_CuentaInexistente_DevuelveNotFound()
     {
-        var service = new EditAccountService(new InMemoryAccountRepository());
+        var service = CreateService(new InMemoryAccountRepository());
 
         var result = await service.EditAsync(Guid.NewGuid(), "Nombre", "correo@uni.edu");
 
@@ -37,7 +49,7 @@ public sealed class EditAccountServiceTests
         var accounts = new InMemoryAccountRepository();
         var account = AccountTestData.Create("ana@uni.edu");
         await accounts.AddAsync(account);
-        var service = new EditAccountService(accounts);
+        var service = CreateService(accounts);
 
         var result = await service.EditAsync(account.Id, "Nombre", "no-es-un-correo");
 
@@ -51,7 +63,7 @@ public sealed class EditAccountServiceTests
         var accounts = new InMemoryAccountRepository();
         var account = AccountTestData.Create("ana@uni.edu");
         await accounts.AddAsync(account);
-        var service = new EditAccountService(accounts);
+        var service = CreateService(accounts);
 
         var result = await service.EditAsync(account.Id, " ", "otro@uni.edu");
 
@@ -67,7 +79,7 @@ public sealed class EditAccountServiceTests
         await accounts.AddAsync(existing);
         var target = AccountTestData.Create("objetivo@uni.edu");
         await accounts.AddAsync(target);
-        var service = new EditAccountService(accounts);
+        var service = CreateService(accounts);
 
         var result = await service.EditAsync(target.Id, "Nombre", "existente@uni.edu");
 
@@ -81,10 +93,44 @@ public sealed class EditAccountServiceTests
         var accounts = new InMemoryAccountRepository();
         var account = AccountTestData.Create("ana@uni.edu");
         await accounts.AddAsync(account);
-        var service = new EditAccountService(accounts);
+        var service = CreateService(accounts);
 
         var result = await service.EditAsync(account.Id, "Nuevo Nombre", "ana@uni.edu");
 
         Assert.Equal(OperationStatus.Success, result.Status);
+    }
+
+    [Fact]
+    public async Task EditAsync_ConElMismoCorreoPropio_NoTocaLaConfirmacionExistente()
+    {
+        var accounts = new InMemoryAccountRepository();
+        var account = AccountTestData.Create("ana@uni.edu", emailConfirmed: true);
+        await accounts.AddAsync(account);
+        var emailSender = new RecordingVerificationEmailSender();
+        var service = CreateService(accounts, emailSender);
+
+        var result = await service.EditAsync(account.Id, "Nuevo Nombre", "ana@uni.edu");
+
+        Assert.Equal(OperationStatus.Success, result.Status);
+        Assert.True(result.Value!.IsEmailConfirmed);
+        Assert.Empty(emailSender.Messages);
+    }
+
+    [Fact]
+    public async Task EditAsync_CambiaElCorreo_ResetaLaConfirmacionYEnviaUnVerificadorNuevo()
+    {
+        var accounts = new InMemoryAccountRepository();
+        var account = AccountTestData.Create("ana@uni.edu", emailConfirmed: true);
+        await accounts.AddAsync(account);
+        var emailSender = new RecordingVerificationEmailSender();
+        var service = CreateService(accounts, emailSender);
+
+        var result = await service.EditAsync(account.Id, "Nuevo Nombre", "nuevo@uni.edu");
+
+        Assert.Equal(OperationStatus.Success, result.Status);
+        Assert.False(result.Value!.IsEmailConfirmed);
+        Assert.Null(result.Value.EmailConfirmedAt);
+        var message = Assert.Single(emailSender.Messages);
+        Assert.Equal("nuevo@uni.edu", message.Email);
     }
 }

@@ -362,13 +362,31 @@ public sealed class Account
         CurrentUniversityId = universityId;
     }
 
-    /// <summary>HU-074 (M13): el administrador edita el nombre y el correo de la cuenta.</summary>
-    public void EditProfile(string? fullName, EmailAddress email)
+    /// <summary>
+    /// HU-074 (M13): el administrador edita el nombre y el correo de la cuenta.
+    /// Si el correo cambia, la confirmación anterior deja de ser válida: el
+    /// nuevo correo nunca fue verificado y la cuenta vuelve a quedar sin
+    /// confirmar (igual que un registro nuevo), para que la aplicación emita
+    /// un verificador fresco. Devuelve si el correo cambió.
+    /// </summary>
+    public bool EditProfile(string? fullName, EmailAddress email)
     {
         ArgumentNullException.ThrowIfNull(email);
 
         FullName = NormalizeFullName(fullName);
+
+        var emailChanged = !Email.Equals(email);
         Email = email;
+
+        if (emailChanged)
+        {
+            IsEmailConfirmed = false;
+            EmailConfirmedAt = null;
+            EmailVerification = null;
+            _verificationResendAttempts.Clear();
+        }
+
+        return emailChanged;
     }
 
     private void PruneResendAttempts(DateTimeOffset now)
