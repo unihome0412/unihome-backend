@@ -42,13 +42,12 @@ internal sealed class MongoAdminAuditRepository : IAdminAuditRepository
             // A diferencia de los demás repositorios, nunca se relanza: la
             // bitácora jamás debe bloquear ni revertir la acción administrativa
             // que ya se completó (suspender, reactivar, editar, eliminar).
+            // No se registran los ids de cuenta en el mensaje (mismo criterio
+            // que LogStorageFailure en los demás repositorios): el TraceId ya
+            // permite cruzar con la telemetría completa de la petición.
             _logger.LogError(
                 exception,
-                "No se pudo registrar la bitácora de auditoría administrativa. " +
-                "Actor={ActorAccountId} Accion={Accion} Objetivo={TargetAccountId} TraceId={TraceId}",
-                entry.ActorAccountId,
-                entry.Action,
-                entry.TargetAccountId,
+                "No se pudo registrar la bitácora de auditoría administrativa. TraceId={TraceId}",
                 entry.TraceId);
         }
     }
