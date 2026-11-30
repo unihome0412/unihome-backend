@@ -36,10 +36,16 @@ public sealed class SetAccountStatusService
     }
 
     public async Task<OperationResult<Account>> SetStatusAsync(
+        Guid callerAccountId,
         Guid targetAccountId,
         bool suspender,
         CancellationToken cancellationToken = default)
     {
+        if (callerAccountId == targetAccountId)
+        {
+            return OperationResult<Account>.Forbidden();
+        }
+
         var account = await _accounts.FindByIdAsync(targetAccountId, cancellationToken).ConfigureAwait(false);
 
         if (account is null)

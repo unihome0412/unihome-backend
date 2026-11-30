@@ -158,6 +158,21 @@ public sealed class AdminCuentasEndpointTests : IClassFixture<UniHomeApiFactory>
     }
 
     [Fact]
+    public async Task CambiarEstado_UnAdminSobreSuPropiaCuenta_DebeResponder403()
+    {
+        await AuthenticateAsAdminAsync();
+
+        using var response = await _client.PutAsJsonAsync(
+            $"/api/v1/admin/cuentas/{UniHomeApiFactory.TestAdminAccountId}/estado",
+            new { suspendida = true });
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+
+        var stored = await _factory.Accounts.FindByIdAsync(UniHomeApiFactory.TestAdminAccountId);
+        Assert.Equal(AccountStatus.Active, stored!.Status);
+    }
+
+    [Fact]
     public async Task Editar_ComoAdmin_DebeActualizarNombreYCorreo()
     {
         await AuthenticateAsAdminAsync();

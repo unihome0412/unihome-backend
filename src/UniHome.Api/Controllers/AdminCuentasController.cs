@@ -99,15 +99,20 @@ public sealed class AdminCuentasController : AuthenticatedControllerBase
                 "La solicitud excede el tamaño permitido.");
         }
 
+        if (!TryGetAccountId(out var callerAccountId))
+        {
+            return CreateProblemResult(StatusCodes.Status401Unauthorized, "La sesión no es válida.");
+        }
+
         var result = await _setStatus
-            .SetStatusAsync(accountId, request.Suspendida, cancellationToken)
+            .SetStatusAsync(callerAccountId, accountId, request.Suspendida, cancellationToken)
             .ConfigureAwait(false);
 
         return ToActionResult(
             result,
             value => Ok(AdminCuentaResponse.FromDomain(value)),
             notFoundDetail: "La cuenta no existe.",
-            forbiddenDetail: "La cuenta no tiene privilegio administrativo.",
+            forbiddenDetail: "Un administrador no puede cambiar el estado de su propia cuenta.",
             conflictDetail: "No se pudo completar la operación.");
     }
 

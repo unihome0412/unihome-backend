@@ -1153,8 +1153,8 @@ declara listo para el primer despliegue hasta completar esos pasos.
   vínculos activos de propiedades/ocupación (M05/M09, HU-096) y la política de
   retención/anonimización de datos tras eliminar (ver ADR-005 más abajo). La ruta
   administrativa usa una allowlist interna de cuentas y ya rechaza que una cuenta
-  administradora se autoelimine; la autosuspensión administrativa (M13) sigue
-  pendiente de cierre.
+  administradora se autoelimine; la autosuspensión administrativa (M13) también
+  se rechaza con `403` (Bloque 4 de la auditoría de seguridad).
 - Definir proxy/`ForwardedHeaders` confiables para que el rate limit por IP no agrupe
   clientes detrás de un balanceador; la implementación actual no confía en cabeceras.
 - Logout, recuperación de contraseña, suspensión/eliminación de cuenta y reuso de

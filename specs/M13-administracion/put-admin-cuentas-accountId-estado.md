@@ -10,15 +10,14 @@
 ## Autenticación y autorización
 
 Policy **Admin** a nivel de clase (ver [`get-admin-cuentas.md`](get-admin-cuentas.md)).
-**Hallazgo de seguridad real (evidencia de código, no una suposición):**
-`SetAccountStatusService.SetStatusAsync(targetAccountId, suspender, ...)`
-no recibe el id del administrador que llama ni lo compara contra
-`targetAccountId`. **Hoy no existe en el código ninguna restricción que
-impida que un administrador se autosuspenda** a través de este endpoint
-(el README confirma esto como pendiente: "Pendiente" explícito está
-documentado para la autoeliminación de HU-096, pero la autosuspensión de
-M13 no tiene ni siquiera esa mención — este spec la deja constatada con
-evidencia de código para que el Bloque 4 la cierre).
+**Cerrado en el Bloque 4 de la auditoría:**
+`SetAccountStatusService.SetStatusAsync(callerAccountId, targetAccountId, suspender, ...)`
+ahora recibe el id del administrador autenticado (`AdminCuentasController.SetStatus`
+lo obtiene de `TryGetAccountId`, nunca del cuerpo de la petición) y rechaza
+con `403` si `callerAccountId == targetAccountId`, antes de tocar
+`IAccountRepository`. Un administrador ya no puede suspender, reactivar
+ni de cualquier otra forma cambiar el estado de su propia cuenta a través
+de este endpoint.
 
 ## Request
 
@@ -43,7 +42,7 @@ Parámetro de ruta `accountId` (`Guid`). Body JSON
 |---|---|
 | 400 | La cuenta ya está suspendida/activa, o está eliminada (no admite cambio de estado). |
 | 401 | Sin sesión válida. |
-| 403 | La cuenta no tiene privilegio administrativo. |
+| 403 | La cuenta no tiene privilegio administrativo, o el administrador intenta cambiar el estado de su propia cuenta. |
 | 404 | La cuenta objetivo no existe. |
 | 413 | Solicitud excede 8 KB. |
 | 503 | Preflight de esquema Mongo fallido. |
@@ -70,10 +69,10 @@ Parámetro de ruta `accountId` (`Guid`). Body JSON
   uso de un token ya emitido.
 - Al reactivar, limpieza de sesiones residuales antes de escribir `Active`;
   un fallo de esa limpieza mantiene la cuenta suspendida.
-- **Gap de seguridad real detectado (a cerrar en Bloque 4):** no existe
-  restricción de autosuspensión administrativa; un administrador puede
-  suspender su propia cuenta a través de este endpoint sin ninguna
-  verificación adicional en el código actual.
+- **Autosuspensión bloqueada (Bloque 4):** `callerAccountId == targetAccountId`
+  devuelve `403` antes de leer o modificar la cuenta; cubierto por
+  `SetStatusAsync_UnAdminIntentaCambiarSuPropioEstado_DevuelveForbidden` y
+  `CambiarEstado_UnAdminSobreSuPropiaCuenta_DebeResponder403`.
 
 ## Pruebas que la cubren
 
@@ -84,14 +83,13 @@ Parámetro de ruta `accountId` (`Guid`). Body JSON
   `SetStatusAsync_SuspenderUnaCuentaYaSuspendida_DevuelveValidationFailed`,
   `SetStatusAsync_ReactivarUnaCuentaEliminada_DevuelveValidationFailed`,
   `SetStatusAsync_ReactivarConSesionResidual_RevocaAntesDeActivar`,
-  `SetStatusAsync_ReactivarSiFallaLaRevocacion_MantieneCuentaSuspendida`).
+  `SetStatusAsync_ReactivarSiFallaLaRevocacion_MantieneCuentaSuspendida`,
+  `SetStatusAsync_UnAdminIntentaCambiarSuPropioEstado_DevuelveForbidden`).
 - Integración: `tests/UniHome.IntegrationTests/AdminCuentasEndpointTests.cs`
   (`Suspender_ComoAdmin_DebeResponder200YRevocarSesionesDelUsuario`,
   `Reactivar_SobreCuentaSuspendida_DebeResponder200YVolverActiva`,
   `CambiarEstado_CuentaInexistente_DebeResponder404`,
-  `CambiarEstado_SinPrivilegioAdministrativo_DebeResponder403`).
+  `CambiarEstado_SinPrivilegioAdministrativo_DebeResponder403`,
+  `CambiarEstado_UnAdminSobreSuPropiaCuenta_DebeResponder403`).
 - Seguridad: cubierto por el recorrido dinámico de ZAP y la gramática
-  RESTler sobre el documento OpenAPI. **No se encontró ninguna prueba que
-  verifique el bloqueo de autosuspensión administrativa**, porque esa
-  restricción no existe todavía en el código (ver "Controles de
-  seguridad aplicados"); queda como hallazgo abierto para el Bloque 4.
+  RESTler sobre el documento OpenAPI.

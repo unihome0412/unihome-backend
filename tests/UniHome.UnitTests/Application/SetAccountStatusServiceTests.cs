@@ -25,7 +25,7 @@ public sealed class SetAccountStatusServiceTests
         var service = new SetAccountStatusService(
             accounts, sessions, denylist, new FixedAuthTokenSettings(), new FixedClock(Now));
 
-        var result = await service.SetStatusAsync(account.Id, suspender: true);
+        var result = await service.SetStatusAsync(Guid.NewGuid(), account.Id, suspender: true);
 
         Assert.Equal(OperationStatus.Success, result.Status);
         Assert.Equal(AccountStatus.Suspended, result.Value!.Status);
@@ -45,7 +45,7 @@ public sealed class SetAccountStatusServiceTests
         var service = new SetAccountStatusService(
             accounts, sessions, new InMemorySessionDenylist(), new FixedAuthTokenSettings(), new FixedClock(Now));
 
-        var result = await service.SetStatusAsync(account.Id, suspender: false);
+        var result = await service.SetStatusAsync(Guid.NewGuid(), account.Id, suspender: false);
 
         Assert.Equal(OperationStatus.Success, result.Status);
         Assert.Equal(AccountStatus.Active, result.Value!.Status);
@@ -72,7 +72,7 @@ public sealed class SetAccountStatusServiceTests
             new FixedAuthTokenSettings(),
             new FixedClock(Now));
 
-        var result = await service.SetStatusAsync(account.Id, suspender: false);
+        var result = await service.SetStatusAsync(Guid.NewGuid(), account.Id, suspender: false);
 
         Assert.Equal(OperationStatus.Success, result.Status);
         Assert.Equal(AccountStatus.Active, result.Value!.Status);
@@ -108,7 +108,7 @@ public sealed class SetAccountStatusServiceTests
             new FixedClock(Now));
 
         await Assert.ThrowsAsync<StorageUnavailableException>(
-            () => service.SetStatusAsync(account.Id, suspender: false));
+            () => service.SetStatusAsync(Guid.NewGuid(), account.Id, suspender: false));
 
         // La revocación corre antes de persistir el nuevo estado. Si falla, no se
         // escribe Active y la cuenta permanece suspendida en MongoDB.
@@ -121,7 +121,7 @@ public sealed class SetAccountStatusServiceTests
         var service = new SetAccountStatusService(
             new InMemoryAccountRepository(), new FakeRefreshSessionRepository(), new InMemorySessionDenylist(), new FixedAuthTokenSettings(), new FixedClock(Now));
 
-        var result = await service.SetStatusAsync(Guid.NewGuid(), suspender: true);
+        var result = await service.SetStatusAsync(Guid.NewGuid(), Guid.NewGuid(), suspender: true);
 
         Assert.Equal(OperationStatus.NotFound, result.Status);
     }
@@ -135,7 +135,7 @@ public sealed class SetAccountStatusServiceTests
         var service = new SetAccountStatusService(
             accounts, new FakeRefreshSessionRepository(), new InMemorySessionDenylist(), new FixedAuthTokenSettings(), new FixedClock(Now));
 
-        var result = await service.SetStatusAsync(account.Id, suspender: true);
+        var result = await service.SetStatusAsync(Guid.NewGuid(), account.Id, suspender: true);
 
         Assert.Equal(OperationStatus.ValidationFailed, result.Status);
     }
@@ -150,9 +150,24 @@ public sealed class SetAccountStatusServiceTests
         var service = new SetAccountStatusService(
             accounts, new FakeRefreshSessionRepository(), new InMemorySessionDenylist(), new FixedAuthTokenSettings(), new FixedClock(Now));
 
-        var result = await service.SetStatusAsync(account.Id, suspender: false);
+        var result = await service.SetStatusAsync(Guid.NewGuid(), account.Id, suspender: false);
 
         Assert.Equal(OperationStatus.ValidationFailed, result.Status);
+    }
+
+    [Fact]
+    public async Task SetStatusAsync_UnAdminIntentaCambiarSuPropioEstado_DevuelveForbidden()
+    {
+        var accounts = new InMemoryAccountRepository();
+        var account = AccountTestData.Create("admin@uni.edu");
+        await accounts.AddAsync(account);
+        var service = new SetAccountStatusService(
+            accounts, new FakeRefreshSessionRepository(), new InMemorySessionDenylist(), new FixedAuthTokenSettings(), new FixedClock(Now));
+
+        var result = await service.SetStatusAsync(account.Id, account.Id, suspender: true);
+
+        Assert.Equal(OperationStatus.Forbidden, result.Status);
+        Assert.Equal(AccountStatus.Active, (await accounts.FindByIdAsync(account.Id))!.Status);
     }
 
     private static UniHome.Application.Identity.Sessions.RefreshSession CreateSession(Guid accountId) =>
