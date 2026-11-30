@@ -259,6 +259,23 @@ digest idéntico antes/después; detalle también en
 `docs/azure-infraestructura.md` ("Hallazgos de seguridad notados al
 escribir el Bicep").
 
+**Cierre (Bloque 4):** se agregaron a los candados `deny` de
+`.claude/settings.local.json` las reglas `az acr repository delete`,
+`az acr manifest delete`, `az acr repository untag` y `az acr update`
+para que una operación de escritura contra el ACR real nunca vuelva a
+ejecutarse sin que la usuaria lo apruebe explícitamente caso por caso (se
+retira el candado solo el tiempo de una operación puntual, aprobada, y se
+repone de inmediato). Con esa aprobación se quitó temporalmente el
+candado de `az containerapp secret`, se ejecutó `az containerapp secret
+remove --name unihome-api --secret-names acrunihomedevazurecrio-acrunihomedev`
+(el secreto huérfano ya señalado arriba, sin ninguna variable de entorno
+que lo referenciara) y se repuso el candado. Verificado después: la
+revisión activa sigue siendo `unihome-api--sprint08-20261125`
+(`Running`/`Succeeded`), `/health/live` y `/health/ready` responden `200`,
+y `registries[0]` de la Container App sigue con `identity: "system"` y
+`passwordSecretRef: ""` — nada cambió salvo la eliminación del secreto sin
+uso.
+
 ## Dónde mirar para más contexto
 
 - Decisiones de producto/seguridad abiertas: `DEC-09`, `DEC-10`, `ADR-005`
