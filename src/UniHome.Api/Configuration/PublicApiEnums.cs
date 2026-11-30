@@ -1,7 +1,9 @@
 using UniHome.Application.Profiles.GetProfile;
 using UniHome.Domain.Accounts;
+using UniHome.Domain.Notifications;
 using UniHome.Domain.OccupancyLinks;
 using UniHome.Domain.Properties;
+using UniHome.Domain.Rentals;
 using UniHome.Domain.Units;
 using UniHome.Domain.Verification;
 
@@ -34,6 +36,10 @@ internal static class PublicApiEnums
             ["TipoDocumentoVerificacion"] = typeof(TipoDocumentoVerificacion),
             ["ResultadoComparacionNombres"] = typeof(ResultadoComparacionNombres),
             ["UnitAvailability"] = typeof(UnitAvailability),
-            ["OccupancyStatus"] = typeof(OccupancyStatus)
+            ["OccupancyStatus"] = typeof(OccupancyStatus),
+            ["RentConceptName"] = typeof(RentConceptName),
+            ["RentSplitMethod"] = typeof(RentSplitMethod),
+            ["RentPaymentState"] = typeof(RentPaymentState),
+            ["NotificationType"] = typeof(NotificationType)
         };
 }

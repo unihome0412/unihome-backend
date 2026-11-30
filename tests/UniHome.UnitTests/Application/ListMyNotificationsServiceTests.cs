@@ -147,4 +147,28 @@ public sealed class ListMyNotificationsServiceTests
         Assert.Single(result);
         Assert.Single(sut.Notifications.Items);
     }
+
+    [Fact]
+    public async Task ListAsync_PagoRegistradoDespuesDeGenerarElRecordatorio_LoRetracta()
+    {
+        var sut = CreateSut();
+        var tenant = Guid.NewGuid();
+        var unitId = Guid.NewGuid();
+        sut.Links.Items.Add(OccupancyLink.CreateActive(tenant, unitId, Now));
+        var period = RentPeriod.Configure(unitId, "2026-11", 1000m, 15, AllConcepts(), Now);
+        period.ApplyEqualSplit([tenant], Now);
+        sut.RentPeriods.Items.Add(period);
+
+        var firstCall = await sut.Service.ListAsync(tenant);
+        Assert.Single(firstCall);
+        Assert.Single(sut.Notifications.Items);
+
+        sut.Payments.Items.Add(InformativePayment.Register(
+            period.Id, tenant, 1000m, DateOnly.FromDateTime(Now.UtcDateTime), Now));
+
+        var afterPayment = await sut.Service.ListAsync(tenant);
+
+        Assert.Empty(afterPayment);
+        Assert.Empty(sut.Notifications.Items);
+    }
 }

@@ -10,4 +10,11 @@ public interface INotificationRepository
     Task<IReadOnlyList<Notification>> ListByRecipientAsync(
         Guid recipientAccountId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Retracta un recordatorio ya generado (p. ej. cuando el pago se registra
+    /// después de haberlo generado en una consulta anterior). No falla si el
+    /// id no existe.
+    /// </summary>
+    Task DeleteByIdAsync(Guid notificationId, CancellationToken cancellationToken = default);
 }

@@ -32,4 +32,14 @@ public sealed class InMemoryNotificationRepository : INotificationRepository
             return Task.FromResult(items);
         }
     }
+
+    public Task DeleteByIdAsync(Guid notificationId, CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+        {
+            _notifications.RemoveAll(item => item.Id == notificationId);
+        }
+
+        return Task.CompletedTask;
+    }
 }
