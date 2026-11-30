@@ -1,4 +1,5 @@
 using UniHome.Application.Identity.Abstractions;
+using UniHome.Application.Identity.Exceptions;
 using UniHome.Application.OccupancyLinks.Abstractions;
 using UniHome.Application.Units.Abstractions;
 using UniHome.Domain.Accounts;
@@ -110,7 +111,15 @@ public sealed class DeleteAccountService
         var now = _clock.UtcNow;
         account.Delete(now);
 
-        await _accounts.UpdateAsync(account, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await _accounts.UpdateAsync(account, cancellationToken).ConfigureAwait(false);
+        }
+        catch (AccountConcurrencyException)
+        {
+            return DeleteAccountResult.Conflict();
+        }
+
         var revokedSessionIds = await _sessions
             .RevokeAllForAccountAsync(account.Id, now, DeletionReason, cancellationToken)
             .ConfigureAwait(false);

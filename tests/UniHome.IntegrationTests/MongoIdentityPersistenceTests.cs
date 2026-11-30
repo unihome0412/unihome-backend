@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using UniHome.Application.Identity.Abstractions;
+using UniHome.Application.Identity.Exceptions;
 using UniHome.Domain.Accounts;
 using UniHome.Infrastructure.Persistence.Mongo;
 using UniHome.Infrastructure.Persistence.Mongo.Migrations;
@@ -23,6 +24,49 @@ namespace UniHome.IntegrationTests;
 public sealed class MongoIdentityPersistenceTests
 {
     private const string Password = "ClaveSegura1";
+
+    [MongoIntegrationFact]
+    public async Task ActualizacionObsoleta_TrasSuspension_NoDebeResucitarLaCuentaEnMongo()
+    {
+        using var client = MongoIntegrationEnvironment.CreateClient();
+        var database = MongoIntegrationEnvironment.GetDatabase(client);
+        var accounts = database.GetCollection<BsonDocument>(
+            MongoIdentitySchema.AccountsCollection);
+
+        using var factory = new MongoBackedApiFactory();
+        var repository = factory.Services.GetRequiredService<IAccountRepository>();
+        var account = TestAccountFactory.Create($"mongo.stale.{Guid.NewGuid():N}@example.invalid");
+
+        try
+        {
+            await repository.AddAsync(account);
+            var stale = TestAccountFactory.WithStatus(account, AccountStatus.Active);
+
+            // Simula un documento anterior al campo version: se lee como 1 y
+            // la primera actualización lo migra a 2 sin perder el estado.
+            await accounts.UpdateOneAsync(
+                new BsonDocument("_id", account.Id.ToString("N")),
+                new BsonDocument("$unset", new BsonDocument("version", string.Empty)));
+
+            var loaded = await repository.FindByIdAsync(account.Id);
+            Assert.NotNull(loaded);
+            Assert.Equal(1, loaded.Version);
+            loaded.Suspend();
+            await repository.UpdateAsync(loaded);
+
+            await Assert.ThrowsAsync<AccountConcurrencyException>(
+                () => repository.UpdateAsync(stale));
+
+            var current = await repository.FindByIdAsync(account.Id);
+            Assert.NotNull(current);
+            Assert.Equal(AccountStatus.Suspended, current.Status);
+            Assert.True(current.Version > stale.Version);
+        }
+        finally
+        {
+            await accounts.DeleteOneAsync(new BsonDocument("_id", account.Id.ToString("N")));
+        }
+    }
 
     [MongoIntegrationFact]
     public async Task RegistroLoginRefreshConcurrenteYLogout_DebeFuncionarContraMongoReal()

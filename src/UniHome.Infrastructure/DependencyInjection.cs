@@ -81,6 +81,7 @@ public static class DependencyInjection
         services
             .AddOptions<PasswordRecoveryOptions>()
             .Bind(configuration.GetSection(PasswordRecoveryOptions.SectionName))
+            .Configure(options => options.AllowLoopback = isDevelopment)
             .Validate(
                 options => options.IsValid(),
                 $"{PasswordRecoveryOptions.SectionName}:ResetLinkBaseUrl o AndroidAppScheme no son válidos.")

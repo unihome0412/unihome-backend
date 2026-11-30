@@ -1,5 +1,6 @@
 using UniHome.Application.Common;
 using UniHome.Application.Identity.Abstractions;
+using UniHome.Application.Identity.Exceptions;
 using UniHome.Application.Universities.Abstractions;
 using UniHome.Domain.Accounts;
 
@@ -55,7 +56,14 @@ public sealed class ChangeMyUniversityService
             return OperationResult<Account>.ValidationFailed("universidadId", exception.Message);
         }
 
-        await _accounts.UpdateAsync(account, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await _accounts.UpdateAsync(account, cancellationToken).ConfigureAwait(false);
+        }
+        catch (AccountConcurrencyException)
+        {
+            return OperationResult<Account>.Conflict();
+        }
 
         return OperationResult<Account>.Success(account);
     }

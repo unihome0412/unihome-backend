@@ -36,6 +36,31 @@ public sealed class SetAccountStatusServiceTests
     }
 
     [Fact]
+    public async Task ActualizacionObsoleta_TrasSuspension_NoResucitaLaCuenta()
+    {
+        var accounts = new InMemoryAccountRepository();
+        var account = AccountTestData.Create("ana@uni.edu");
+        await accounts.AddAsync(account);
+        var stale = AccountTestData.WithStatus(account, AccountStatus.Active);
+        var service = new SetAccountStatusService(
+            accounts,
+            new FakeRefreshSessionRepository(),
+            new InMemorySessionDenylist(),
+            new FixedAuthTokenSettings(),
+            new FixedClock(Now));
+
+        var suspended = await service.SetStatusAsync(account.Id, suspender: true);
+
+        Assert.Equal(OperationStatus.Success, suspended.Status);
+        Assert.Equal(AccountStatus.Suspended, (await accounts.FindByIdAsync(account.Id))!.Status);
+
+        await Assert.ThrowsAsync<AccountConcurrencyException>(
+            () => accounts.UpdateAsync(stale));
+
+        Assert.Equal(AccountStatus.Suspended, (await accounts.FindByIdAsync(account.Id))!.Status);
+    }
+
+    [Fact]
     public async Task SetStatusAsync_ReactivarSinSesionesResiduales_CambiaEstado()
     {
         var accounts = new InMemoryAccountRepository();

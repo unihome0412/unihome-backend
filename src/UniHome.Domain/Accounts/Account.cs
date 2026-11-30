@@ -26,8 +26,14 @@ public sealed class Account
         VerificationCode? emailVerification,
         IEnumerable<DateTimeOffset> verificationResendAttempts,
         DateTimeOffset? deletedAt,
-        Guid? currentUniversityId)
+        Guid? currentUniversityId,
+        long version)
     {
+        if (version < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(version));
+        }
+
         Id = id;
         FullName = fullName;
         Email = email;
@@ -43,9 +49,17 @@ public sealed class Account
         _verificationResendAttempts = [.. verificationResendAttempts];
         DeletedAt = deletedAt;
         CurrentUniversityId = currentUniversityId;
+        Version = version;
     }
 
     public Guid Id { get; }
+
+    /// <summary>
+    /// Versión optimista del documento. Las actualizaciones de cuenta compiten
+    /// por esta versión para que una lectura obsoleta no pueda sobrescribir un
+    /// cambio de estado, contraseña o verificación hecho por otra operación.
+    /// </summary>
+    public long Version { get; private set; }
 
     public string FullName { get; private set; }
 
@@ -138,7 +152,8 @@ public sealed class Account
             emailVerification: null,
             verificationResendAttempts: [],
             deletedAt: null,
-            currentUniversityId: null);
+            currentUniversityId: null,
+            version: 1);
     }
 
     public static Account Restore(
@@ -156,7 +171,8 @@ public sealed class Account
         VerificationCode? emailVerification,
         IEnumerable<DateTimeOffset> verificationResendAttempts,
         DateTimeOffset? deletedAt = null,
-        Guid? currentUniversityId = null)
+        Guid? currentUniversityId = null,
+        long version = 1)
     {
         if (id == Guid.Empty)
         {
@@ -203,7 +219,22 @@ public sealed class Account
             emailVerification,
             verificationResendAttempts,
             deletedAt,
-            currentUniversityId);
+            currentUniversityId,
+            version);
+    }
+
+    /// <summary>
+    /// Marca la versión confirmada por persistencia tras una actualización
+    /// exitosa. Solo Infrastructure debe invocarlo.
+    /// </summary>
+    internal void MarkPersisted(long version)
+    {
+        if (version <= Version)
+        {
+            throw new ArgumentOutOfRangeException(nameof(version));
+        }
+
+        Version = version;
     }
 
     /// <summary>

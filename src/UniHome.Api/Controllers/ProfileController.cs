@@ -81,6 +81,7 @@ public sealed class ProfileController : ControllerBase
     [ProducesResponseType(typeof(PerfilResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status413PayloadTooLarge)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> ChangeMyUniversity(
@@ -123,6 +124,13 @@ public sealed class ProfileController : ControllerBase
             {
                 ContentTypes = { ApiProblemDetailsWriter.ContentType }
             };
+        }
+
+        if (result.Status == OperationStatus.Conflict)
+        {
+            return CreateProblemResult(
+                StatusCodes.Status409Conflict,
+                "La cuenta cambió durante la operación. Vuelva a intentarlo.");
         }
 
         if (result.Status != OperationStatus.Success)

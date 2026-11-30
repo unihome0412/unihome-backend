@@ -23,6 +23,13 @@ public sealed partial class PasswordRecoveryOptions
     public string? ResetLinkBaseUrl { get; set; }
 
     /// <summary>
+    /// Solo lo establece la composición del host en Development. Nunca se enlaza
+    /// desde configuración para que un despliegue no pueda habilitar loopback
+    /// HTTP/HTTPS en Production.
+    /// </summary>
+    internal bool AllowLoopback { get; set; }
+
+    /// <summary>
     /// Esquema Android opcional (por ejemplo <c>unihome</c>) que se acepta en
     /// <see cref="ResetLinkBaseUrl"/> además de HTTPS. No se hardcodea: debe
     /// coincidir exactamente con el intent-filter de la app. Un App Link HTTPS
@@ -82,8 +89,17 @@ public sealed partial class PasswordRecoveryOptions
             return false;
         }
 
+        // Loopback solo es válido en Development. En Production un enlace
+        // http(s)://localhost no puede alcanzar al cliente y no debe aceptarse.
+        if (parsed.IsLoopback && !AllowLoopback)
+        {
+            return false;
+        }
+
         var isHttps = parsed.Scheme == Uri.UriSchemeHttps;
-        var isDevelopmentLoopback = parsed.Scheme == Uri.UriSchemeHttp && parsed.IsLoopback;
+        var isDevelopmentLoopback = AllowLoopback &&
+                                    parsed.Scheme == Uri.UriSchemeHttp &&
+                                    parsed.IsLoopback;
         var isConfiguredAndroidScheme = IsConfiguredAndroidScheme(parsed.Scheme);
 
         if (!isHttps && !isDevelopmentLoopback && !isConfiguredAndroidScheme)

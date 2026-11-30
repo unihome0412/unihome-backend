@@ -125,9 +125,10 @@ imagen. Nombres verificados contra las clases de opciones correspondientes en
 Si no existe ninguna clave bajo `Smtp`, el registro funciona sin enviar correo
 real (`correoConfirmacionEnviado: false`); si existe alguna, todas las
 obligatorias de esa sección se validan al arrancar. Para recuperación de contraseña,
-`PasswordRecovery__ResetLinkBaseUrl` debe ser una URL HTTPS (o HTTP loopback en
-desarrollo) sin query ni fragmento; si falta, el endpoint responde igual pero no se
-simula el envío del enlace. Para un deep link Android se declara además
+`PasswordRecovery__ResetLinkBaseUrl` debe ser una URL HTTPS sin query ni fragmento
+fuera de Development; loopback HTTP/HTTPS solo se acepta en Development y se rechaza
+al arrancar en cualquier otro entorno. Si falta, el endpoint responde igual pero no
+se simula el envío del enlace. Para un deep link Android se declara además
 `PasswordRecovery__AndroidAppScheme` con el esquema exacto de la app; un App Link
 HTTPS sigue siendo preferible. El token se agrega como `?token=...` y nunca se
 registra.

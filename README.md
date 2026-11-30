@@ -705,6 +705,8 @@ La documentación interna se habilita explícitamente con
 - `PasswordRecovery__ResetLinkBaseUrl` (o `PasswordRecovery:ResetLinkBaseUrl`) es la
   URL HTTPS del cliente a la que se agrega `?token=...`. Es necesaria para que el
   correo de recuperación se envíe; si falta o no es válida, no se simula el enlace.
+  Loopback (`http://localhost`, `https://localhost`, `127.0.0.1`, `[::1]`) solo se
+  acepta en Development; se rechaza al arrancar fuera de ese entorno.
   `PasswordRecovery__AndroidAppScheme` permite declarar un esquema Android
   (por ejemplo `unihome`) para deep links; se valida contra una lista de esquemas
   peligrosos y un App Link HTTPS sigue siendo la opción recomendada.
@@ -1157,6 +1159,11 @@ declara listo para el primer despliegue hasta completar esos pasos.
   pendiente de cierre.
 - Definir proxy/`ForwardedHeaders` confiables para que el rate limit por IP no agrupe
   clientes detrás de un balanceador; la implementación actual no confía en cabeceras.
+- Las actualizaciones de `cuentas` usan una versión optimista (`version`). Una
+  lectura obsoleta no puede sobrescribir un cambio de estado, contraseña o
+  verificación concurrente; la API responde `409` y exige reintentar. Esto evita
+  que una confirmación de correo o edición de perfil resucite una cuenta
+  suspendida/eliminada. Los documentos anteriores al campo se leen como versión 1.
 - Logout, recuperación de contraseña, suspensión/eliminación de cuenta y reuso de
   refresh token revocan la sesión durable en MongoDB y denylistean el `sid` en Redis
   como mecanismo complementario. En suspensión/eliminación, el estado de cuenta se

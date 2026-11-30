@@ -224,7 +224,7 @@ opt-in no sustituye esta comprobación.
 | `Auth__RateLimit__IpHashSalt` | **Faltante** |
 | Cloudinary env refs | **Faltantes** |
 | `Cloudinary__PublicBaseUrl` | **Faltante** |
-| `PasswordRecovery__ResetLinkBaseUrl` | Faltante; necesario para recuperación |
+| `PasswordRecovery__ResetLinkBaseUrl` | Faltante; requiere URL HTTPS real del cliente o deep link aprobado (sin query/fragmento). Loopback solo Development. |
 | `Admin__AccountIds` | Faltante; M06 ya existe, provisión formal pendiente de M13 |
 | `DocumentationAccess__AccountIds` | Opcional; lectores de documentación sin privilegios administrativos |
 

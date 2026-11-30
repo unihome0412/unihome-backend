@@ -51,6 +51,13 @@ public sealed class AccountDocument
     [BsonElement("eliminadaEnUtc")]
     public DateTime? DeletedAtUtc { get; set; }
 
+    /// <summary>
+    /// Token de concurrencia optimista. Los documentos anteriores a la
+    /// incorporación del campo se leen como versión 1.
+    /// </summary>
+    [BsonElement(MongoIdentitySchema.AccountsVersionField)]
+    public long? Version { get; set; }
+
     /// <summary>HU-087: universidad actual elegida desde el perfil o el mapa; null hasta fijarla.</summary>
     [BsonElement("universidadActualId")]
     public string? CurrentUniversityId { get; set; }

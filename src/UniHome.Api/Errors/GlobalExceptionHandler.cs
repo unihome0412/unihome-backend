@@ -31,6 +31,7 @@ public sealed class GlobalExceptionHandler : IExceptionHandler
         var statusCode = exception switch
         {
             BadHttpRequestException badRequest => badRequest.StatusCode,
+            AccountConcurrencyException => StatusCodes.Status409Conflict,
             StorageUnavailableException => StatusCodes.Status503ServiceUnavailable,
             _ => StatusCodes.Status500InternalServerError
         };
@@ -55,9 +56,14 @@ public sealed class GlobalExceptionHandler : IExceptionHandler
         var problem = ApiProblemDetails.Create(
             httpContext,
             statusCode,
-            detail: statusCode >= StatusCodes.Status500InternalServerError
-                ? "Se produjo un error inesperado. Use el traceId para reportarlo."
-                : null);
+            detail: statusCode switch
+            {
+                >= StatusCodes.Status500InternalServerError =>
+                    "Se produjo un error inesperado. Use el traceId para reportarlo.",
+                StatusCodes.Status409Conflict =>
+                    "La cuenta cambió durante la operación. Vuelva a intentarlo.",
+                _ => null
+            });
 
         await ApiProblemDetailsWriter
             .WriteAsync(httpContext, problem, cancellationToken)

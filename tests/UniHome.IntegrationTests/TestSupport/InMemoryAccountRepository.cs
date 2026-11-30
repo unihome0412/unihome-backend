@@ -89,9 +89,14 @@ public sealed class InMemoryAccountRepository : IAccountRepository
 
         lock (_gate)
         {
-            if (!_accounts.ContainsKey(account.Id))
+            if (!_accounts.TryGetValue(account.Id, out var stored))
             {
                 throw new AccountNotFoundException();
+            }
+
+            if (stored.Version != account.Version)
+            {
+                throw new AccountConcurrencyException();
             }
 
             if (_accounts.Values.Any(existing =>
@@ -100,6 +105,7 @@ public sealed class InMemoryAccountRepository : IAccountRepository
                 throw new DuplicateEmailException();
             }
 
+            account.MarkPersisted(account.Version + 1);
             _accounts[account.Id] = account;
         }
 
@@ -126,6 +132,7 @@ public sealed class InMemoryAccountRepository : IAccountRepository
             }
 
             account.ChangePassword(newPasswordHash);
+            account.MarkPersisted(account.Version + 1);
             return Task.FromResult(true);
         }
     }

@@ -46,7 +46,10 @@ internal static class AccountTestData
             account.CreatedAt,
             account.EmailConfirmedAt,
             account.EmailVerification,
-            account.VerificationResendAttempts);
+            account.VerificationResendAttempts,
+            account.DeletedAt,
+            account.CurrentUniversityId,
+            account.Version);
 
     public static Account WithEmailConfirmed(Account account, bool confirmed) =>
         Account.Restore(
@@ -62,7 +65,10 @@ internal static class AccountTestData
             account.CreatedAt,
             confirmed ? account.CreatedAt : null,
             account.EmailVerification,
-            account.VerificationResendAttempts);
+            account.VerificationResendAttempts,
+            account.DeletedAt,
+            account.CurrentUniversityId,
+            account.Version);
 }
 
 internal sealed class FixedAuthTokenSettings : IAuthTokenSettings

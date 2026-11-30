@@ -34,16 +34,34 @@ public sealed class PasswordRecoveryOptionsTests
     }
 
     [Fact]
-    public void HasValidResetLinkBaseUrl_AdmiteHttpLoopbackSoloParaDesarrollo()
+    public void HasValidResetLinkBaseUrl_AdmiteHttpLoopbackSoloConFlagDeDesarrollo()
     {
         var options = new PasswordRecoveryOptions
         {
-            ResetLinkBaseUrl = "http://localhost:3000/recuperacion"
+            ResetLinkBaseUrl = "http://localhost:3000/recuperacion",
+            AllowLoopback = true
         };
 
         Assert.True(options.HasValidResetLinkBaseUrl);
         Assert.True(options.TryBuildResetUrl("token", out var url));
         Assert.StartsWith("http://localhost:3000/recuperacion?token=", url, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("http://localhost:3000/recuperacion")]
+    [InlineData("https://localhost:3000/recuperacion")]
+    [InlineData("http://127.0.0.1:5088/restablecer")]
+    [InlineData("https://[::1]:5088/restablecer")]
+    public void HasValidResetLinkBaseUrl_RechazaLoopbackFueraDeDesarrollo(string value)
+    {
+        var options = new PasswordRecoveryOptions
+        {
+            ResetLinkBaseUrl = value
+        };
+
+        Assert.False(options.HasValidResetLinkBaseUrl);
+        Assert.False(options.TryBuildResetUrl("token", out _));
+        Assert.False(options.IsValid());
     }
 
     [Fact]

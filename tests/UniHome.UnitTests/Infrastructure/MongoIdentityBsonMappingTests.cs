@@ -41,7 +41,8 @@ public sealed class MongoIdentityBsonMappingTests
             ("verificacionCorreo", BsonType.Document),
             ("intentosReenvioUtc", BsonType.Array),
             ("eliminadaEnUtc", BsonType.Null),
-            ("universidadActualId", BsonType.Null));
+            ("universidadActualId", BsonType.Null),
+            ("version", BsonType.Null));
         AssertTypes(document["aceptacionPrivacidad"].AsBsonDocument,
             ("version", BsonType.String), ("aceptadaEnUtc", BsonType.DateTime));
         AssertTypes(document["verificacionCorreo"].AsBsonDocument,

@@ -14,7 +14,10 @@ public enum DeleteAccountStatus
     PropertiesWithTenants,
 
     /// <summary>HU-096: un administrador no puede eliminar su propia cuenta.</summary>
-    AdminCannotSelfDelete
+    AdminCannotSelfDelete,
+
+    /// <summary>La cuenta cambió entre la lectura y la escritura; se rechaza la escritura obsoleta.</summary>
+    Conflict
 }
 
 public sealed class DeleteAccountResult
@@ -47,4 +50,7 @@ public sealed class DeleteAccountResult
 
     public static DeleteAccountResult AdminCannotSelfDelete() =>
         new(DeleteAccountStatus.AdminCannotSelfDelete);
+
+    public static DeleteAccountResult Conflict() =>
+        new(DeleteAccountStatus.Conflict);
 }

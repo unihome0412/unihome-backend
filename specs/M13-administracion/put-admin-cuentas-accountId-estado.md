@@ -45,6 +45,7 @@ Parámetro de ruta `accountId` (`Guid`). Body JSON
 | 401 | Sin sesión válida. |
 | 403 | La cuenta no tiene privilegio administrativo. |
 | 404 | La cuenta objetivo no existe. |
+| 409 | La cuenta cambió entre la lectura y la escritura (versión optimista obsoleta); la escritura se rechaza. |
 | 413 | Solicitud excede 8 KB. |
 | 503 | Preflight de esquema Mongo fallido. |
 
@@ -61,7 +62,10 @@ Parámetro de ruta `accountId` (`Guid`). Body JSON
   la suspensión falló (razón `"account_reactivation_cleanup"`). Si esa
   limpieza falla, la cuenta permanece `Suspended` y la operación puede
   reintentarse; nunca se activa con sesiones residuales vivas.
-- Reutiliza `cuentas` (`M01-001`); sin migración nueva.
+- Reutiliza `cuentas` (`M01-001`); sin migración nueva. Cada escritura de
+  cuenta comprueba la versión optimista leída; una confirmación de correo,
+  edición de perfil o reset concurrente no puede sobrescribir el estado
+  `Suspended`/`Deleted` con una instantánea obsoleta.
 
 ## Controles de seguridad aplicados
 
@@ -84,7 +88,8 @@ Parámetro de ruta `accountId` (`Guid`). Body JSON
   `SetStatusAsync_SuspenderUnaCuentaYaSuspendida_DevuelveValidationFailed`,
   `SetStatusAsync_ReactivarUnaCuentaEliminada_DevuelveValidationFailed`,
   `SetStatusAsync_ReactivarConSesionResidual_RevocaAntesDeActivar`,
-  `SetStatusAsync_ReactivarSiFallaLaRevocacion_MantieneCuentaSuspendida`).
+  `SetStatusAsync_ReactivarSiFallaLaRevocacion_MantieneCuentaSuspendida`,
+  `ActualizacionObsoleta_TrasSuspension_NoResucitaLaCuenta`).
 - Integración: `tests/UniHome.IntegrationTests/AdminCuentasEndpointTests.cs`
   (`Suspender_ComoAdmin_DebeResponder200YRevocarSesionesDelUsuario`,
   `Reactivar_SobreCuentaSuspendida_DebeResponder200YVolverActiva`,

@@ -153,22 +153,56 @@ internal sealed class MongoAccountRepository : IAccountRepository
         try
         {
             var collection = await GetCollectionAsync(cancellationToken).ConfigureAwait(false);
-            var filter = Builders<AccountDocument>.Filter.Eq(
+            var idFilter = Builders<AccountDocument>.Filter.Eq(
                 document => document.Id,
                 account.Id.ToString("N", CultureInfo.InvariantCulture));
 
+            // Concurrencia optimista: la escritura solo gana si el documento
+            // sigue en la versión leída. Los documentos anteriores al campo
+            // version se tratan como versión 1.
+            var expectedVersion = account.Version;
+            var nextVersion = expectedVersion + 1;
+            var versionFilter = expectedVersion == 1
+                ? Builders<AccountDocument>.Filter.Or(
+                    Builders<AccountDocument>.Filter.Eq(
+                        document => document.Version,
+                        (long?)expectedVersion),
+                    Builders<AccountDocument>.Filter.Eq(
+                        document => document.Version,
+                        (long?)null))
+                : Builders<AccountDocument>.Filter.Eq(
+                    document => document.Version,
+                    (long?)expectedVersion);
+
+            var document = ToDocument(account);
+            document.Version = nextVersion;
+
             var result = await collection
                 .ReplaceOneAsync(
-                    filter,
-                    ToDocument(account),
+                    Builders<AccountDocument>.Filter.And(idFilter, versionFilter),
+                    document,
                     options: new ReplaceOptions { IsUpsert = false },
                     cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
 
             if (result.MatchedCount == 0)
             {
-                throw new AccountNotFoundException();
+                var exists = await collection
+                    .CountDocumentsAsync(
+                        idFilter,
+                        new CountOptions { Limit = 1 },
+                        cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (exists == 0)
+                {
+                    throw new AccountNotFoundException();
+                }
+
+                throw new AccountConcurrencyException();
             }
+
+            account.MarkPersisted(nextVersion);
         }
         catch (MongoWriteException exception) when (IsDuplicateKey(exception))
         {
@@ -207,8 +241,32 @@ internal sealed class MongoAccountRepository : IAccountRepository
                     document => document.EmailConfirmed,
                     true));
 
-            var update = Builders<AccountDocument>.Update
-                .Set(document => document.PasswordHash, newPasswordHash);
+            // El cambio de contraseña también incrementa la versión para que
+            // una actualización de perfil leída antes del reset no pueda
+            // restaurar el hash anterior ni un estado obsoleto.
+            var update = new BsonDocumentStagePipelineDefinition<AccountDocument, AccountDocument>(
+                new[]
+                {
+                    new BsonDocument(
+                        "$set",
+                        new BsonDocument
+                        {
+                            ["hashContrasena"] = newPasswordHash,
+                            [MongoIdentitySchema.AccountsVersionField] = new BsonDocument(
+                                "$add",
+                                new BsonArray
+                                {
+                                    new BsonDocument(
+                                        "$ifNull",
+                                        new BsonArray
+                                        {
+                                            $"${MongoIdentitySchema.AccountsVersionField}",
+                                            1
+                                        }),
+                                    1
+                                })
+                        })
+                });
 
             var result = await collection
                 .UpdateOneAsync(filter, update, cancellationToken: cancellationToken)
@@ -317,7 +375,8 @@ internal sealed class MongoAccountRepository : IAccountRepository
                 .Select(attempt => attempt.UtcDateTime)
                 .ToList(),
             DeletedAtUtc = account.DeletedAt?.UtcDateTime,
-            CurrentUniversityId = account.CurrentUniversityId?.ToString("N", CultureInfo.InvariantCulture)
+            CurrentUniversityId = account.CurrentUniversityId?.ToString("N", CultureInfo.InvariantCulture),
+            Version = account.Version
         };
 
     private static Account ToDomain(AccountDocument document)
@@ -357,7 +416,8 @@ internal sealed class MongoAccountRepository : IAccountRepository
                 : ToDateTimeOffset(document.DeletedAtUtc.Value),
             document.CurrentUniversityId is null
                 ? null
-                : Guid.ParseExact(document.CurrentUniversityId, "N"));
+                : Guid.ParseExact(document.CurrentUniversityId, "N"),
+            version: document.Version is > 0 ? document.Version.Value : 1);
     }
 
     private static DateTimeOffset ToDateTimeOffset(DateTime value) =>
