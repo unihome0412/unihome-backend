@@ -157,4 +157,18 @@ internal sealed class InMemoryAccountRepository : IAccountRepository
             return Task.FromResult(results);
         }
     }
+
+    public Task<IReadOnlySet<Guid>> ListBlockedIdsAsync(
+        IReadOnlyCollection<Guid> accountIds,
+        CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+        {
+            IReadOnlySet<Guid> blocked = accountIds
+                .Where(id => _accounts.TryGetValue(id, out var account) &&
+                             account.Status != AccountStatus.Active)
+                .ToHashSet();
+            return Task.FromResult(blocked);
+        }
+    }
 }

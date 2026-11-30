@@ -28,6 +28,7 @@ Ninguna de entrada más allá del formato de `unitId` y de la sesión.
 
 ## Reglas de negocio
 - Misma regla de visibilidad pública que `tarjeta` (`ExplorationProjection.IsPublic`).
+- **Bloque 4:** también responde `404` si el propietario está `Suspended`/`Deleted` (`IAccountRepository.FindAccessStateAsync`), aunque la unidad siga `Aprobada`/`Disponible`.
 - `GetUnitDetailService` separa servicios `Incluido` vs `Aparte` y nunca proyecta correo/teléfono del propietario (allowlist de campos en `UnidadFichaResponse`).
 
 ## Controles de seguridad aplicados

@@ -47,6 +47,26 @@ internal sealed class MongoNotificationRepository : INotificationRepository
         }
     }
 
+    public async Task DeleteByIdAsync(Guid notificationId, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var collection = await GetCollectionAsync(cancellationToken).ConfigureAwait(false);
+            await collection
+                .DeleteOneAsync(
+                    Builders<NotificationDocument>.Filter.Eq(
+                        item => item.Id,
+                        notificationId.ToString("N", CultureInfo.InvariantCulture)),
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (MongoException exception)
+        {
+            LogStorageFailure(exception);
+            throw new StorageUnavailableException();
+        }
+    }
+
     public async Task<IReadOnlyList<Notification>> ListByRecipientAsync(
         Guid recipientAccountId,
         CancellationToken cancellationToken = default)

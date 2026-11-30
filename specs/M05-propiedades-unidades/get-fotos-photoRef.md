@@ -10,8 +10,10 @@
 ## Autenticación y autorización
 Pública (`[AllowAnonymous]`) para fotos de unidades aprobadas y disponibles. Para cualquier otro estado (Borrador, En revisión, etc.) exige Bearer y que la cuenta sea el propietario de la unidad.
 
+**Bloque 4:** esta misma ruta también resuelve fotos de reportes de reparación (M11, `ReparacionFoto.StorageKey`), ya que ambas comparten el mismo `IUnitPhotoStorage` (Cloudinary, DEC-04). Antes de este cierre, el endpoint solo buscaba el `storageKey` en `units`; una foto de reparación nunca se podía descargar aunque el reporte la expusiera (gap detectado por Jessui: faltaba el endpoint). Una foto de reparación **nunca es pública**: solo el titular de la unidad o un inquilino con vínculo activo (mismo criterio que crear el reporte, `CreateReparacionService.HasUnitAccessAsync`) pueden descargarla; siempre `Cache-Control: private, no-store`.
+
 ## Request
-Parámetro de ruta `photoRef` (string): referencia opaca (no la clave real de almacenamiento) decodificada por `PhotoReference.TryDecode`.
+Parámetro de ruta `photoRef` (string): referencia opaca (no la clave real de almacenamiento) decodificada por `PhotoReference.TryDecode`. Para fotos de reparación, `photoRef` se obtiene de `ReparacionFotoResponse.PhotoRef` (antes del Bloque 4 ese campo no existía: la respuesta solo exponía `contentType`/`sizeBytes`, sin forma de construir una URL de descarga).
 
 ## Response
 `200 OK` con el binario de la foto (`File(...)`), `Content-Type` real detectado por firma binaria. `Cache-Control: public, max-age=300` si la unidad es pública; `private, no-store` en otro caso. Siempre `X-Content-Type-Options: nosniff`.
@@ -38,5 +40,6 @@ Parámetro de ruta `photoRef` (string): referencia opaca (no la clave real de al
 
 ## Pruebas que la cubren
 - Integración: `tests/UniHome.IntegrationTests/UnitPhotoEndpointTests.cs::FotoPublica_DebeEntregarseSinSesionSinExponerCloudinary`, `::FotoBorrador_SoloDebeEntregarseAlPropietario`, `::FotoOcupada_SoloDebeEntregarseAlPropietario`, `::FotoInexistente_DebeResponder404`; `tests/UniHome.IntegrationTests/ConfiguredCloudinaryPhotoEndpointTests.cs` (integración real con Cloudinary, opt-in).
+- Fotos de reparación (Bloque 4): `tests/UniHome.IntegrationTests/ReparacionesEndpointTests.cs::DescargarFoto_ComoPropietarioOInquilinoActivo_DebeEntregarlaPrivada`.
 - Unitarias: no aplica por diseño — `tests/UniHome.UnitTests/UniHome.UnitTests.csproj` no referencia `UniHome.Api` (ningún controlador de este repo tiene prueba unitaria directa; todos se prueban vía `tests/UniHome.IntegrationTests` con `WebApplicationFactory`). Se intentó agregar una prueba de controlador aislada para esta operación y se descartó explícitamente por romper esa convención sin necesidad: la lógica de autorización ya está cubierta de punta a punta por integración (ver arriba). `tests/UniHome.UnitTests/Infrastructure/CloudinaryUnitPhotoStorageTests.cs` cubre el adaptador de almacenamiento que sí vive en `Application`/`Infrastructure`.
 - Seguridad: cobertura general de ZAP/RESTler sobre el documento OpenAPI real.

@@ -47,6 +47,8 @@ public sealed class MongoBackedApiFactory : WebApplicationFactory<Program>
                 ["DocumentSecurity:UrlSigningKey"] =
                     "unihome-mongo-integration-document-url-key-0123456789",
                 ["Admin:AccountIds:0"] = UniHomeApiFactory.TestAdminAccountId.ToString("N"),
+                ["Auth:RateLimit:RegisterPermitLimit"] = "1000",
+                ["Auth:RateLimit:RegisterWindowSeconds"] = "60",
                 ["Auth:RateLimit:LoginPermitLimit"] = "1000",
                 ["Auth:RateLimit:LoginWindowSeconds"] = "60",
                 ["Auth:RateLimit:RefreshPermitLimit"] = "1000",

@@ -1,7 +1,10 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using UniHome.Application.OccupancyLinks.Abstractions;
+using UniHome.Application.Reparaciones.Abstractions;
 using UniHome.Application.Units.Abstractions;
 using UniHome.Application.Units.Photos;
+using UniHome.Domain.OccupancyLinks;
 using UniHome.Domain.Properties;
 using UniHome.Domain.Units;
 
@@ -13,11 +16,19 @@ public sealed class UnitPhotosController : AuthenticatedControllerBase
 {
     private readonly IUnitRepository _units;
     private readonly IUnitPhotoStorage _storage;
+    private readonly IReparacionRepository _reparaciones;
+    private readonly IOccupancyLinkRepository _links;
 
-    public UnitPhotosController(IUnitRepository units, IUnitPhotoStorage storage)
+    public UnitPhotosController(
+        IUnitRepository units,
+        IUnitPhotoStorage storage,
+        IReparacionRepository reparaciones,
+        IOccupancyLinkRepository links)
     {
         _units = units;
         _storage = storage;
+        _reparaciones = reparaciones;
+        _links = links;
     }
 
     /// <summary>
@@ -46,13 +57,31 @@ public sealed class UnitPhotosController : AuthenticatedControllerBase
             .FindByPhotoStorageKeyAsync(storageKey, cancellationToken)
             .ConfigureAwait(false);
 
-        if (unit is null)
+        if (unit is not null)
         {
-            return CreateProblemResult(
-                StatusCodes.Status404NotFound,
-                "La fotografía no existe.");
+            return await ReadUnitPhotoAsync(unit, storageKey, cancellationToken).ConfigureAwait(false);
         }
 
+        var reparacion = await _reparaciones
+            .FindByPhotoStorageKeyAsync(storageKey, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (reparacion is not null)
+        {
+            return await ReadReparacionPhotoAsync(reparacion.UnitId, storageKey, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        return CreateProblemResult(
+            StatusCodes.Status404NotFound,
+            "La fotografía no existe.");
+    }
+
+    private async Task<IActionResult> ReadUnitPhotoAsync(
+        Unit unit,
+        string storageKey,
+        CancellationToken cancellationToken)
+    {
         var isPublic = unit.PublicationState == PublicationState.Aprobada &&
                        unit.Availability == UnitAvailability.Disponible;
 
@@ -87,6 +116,61 @@ public sealed class UnitPhotosController : AuthenticatedControllerBase
         Response.Headers.CacheControl = isPublic
             ? "public, max-age=300"
             : "private, no-store";
+        Response.Headers.XContentTypeOptions = "nosniff";
+
+        return File(photo.Content, photo.ContentType, enableRangeProcessing: false);
+    }
+
+    /// <summary>
+    /// Las fotos de reparaciones nunca son públicas: solo el titular de la
+    /// unidad o un inquilino con vínculo activo pueden descargarlas, igual que
+    /// crear el reporte (<c>CreateReparacionService.HasUnitAccessAsync</c>).
+    /// </summary>
+    private async Task<IActionResult> ReadReparacionPhotoAsync(
+        Guid unitId,
+        string storageKey,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetAccountId(out var accountId))
+        {
+            return CreateProblemResult(
+                StatusCodes.Status401Unauthorized,
+                "La sesión no es válida.");
+        }
+
+        var unit = await _units.FindByIdAsync(unitId, cancellationToken).ConfigureAwait(false);
+
+        if (unit is null)
+        {
+            return CreateProblemResult(
+                StatusCodes.Status404NotFound,
+                "La fotografía no existe.");
+        }
+
+        var isOwner = unit.OwnerAccountId == accountId;
+        var hasActiveLink = !isOwner && await _links
+            .FindAsync(accountId, unitId, cancellationToken)
+            .ConfigureAwait(false) is { Status: OccupancyStatus.Activo };
+
+        if (!isOwner && !hasActiveLink)
+        {
+            return CreateProblemResult(
+                StatusCodes.Status404NotFound,
+                "La fotografía no existe.");
+        }
+
+        var photo = await _storage
+            .ReadAsync(storageKey, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (photo is null)
+        {
+            return CreateProblemResult(
+                StatusCodes.Status404NotFound,
+                "La fotografía no existe.");
+        }
+
+        Response.Headers.CacheControl = "private, no-store";
         Response.Headers.XContentTypeOptions = "nosniff";
 
         return File(photo.Content, photo.ContentType, enableRangeProcessing: false);

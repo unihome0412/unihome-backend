@@ -96,6 +96,38 @@ internal sealed class MongoUnitInvitationRepository : IUnitInvitationRepository
         }
     }
 
+    public async Task ExpireActiveByUnitIdsAsync(
+        IReadOnlyCollection<Guid> unitIds,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(unitIds);
+
+        if (unitIds.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            var collection = await GetCollectionAsync(cancellationToken).ConfigureAwait(false);
+            var ids = unitIds.Select(id => id.ToString("N", CultureInfo.InvariantCulture)).ToArray();
+            var filter = Builders<UnitInvitationDocument>.Filter.And(
+                Builders<UnitInvitationDocument>.Filter.In(item => item.UnitId, ids),
+                Builders<UnitInvitationDocument>.Filter.Gt(item => item.ExpiresAt, now.UtcDateTime));
+            var update = Builders<UnitInvitationDocument>.Update.Set(item => item.ExpiresAt, now.UtcDateTime);
+
+            await collection
+                .UpdateManyAsync(filter, update, cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (MongoException exception)
+        {
+            LogStorageFailure(exception);
+            throw new StorageUnavailableException();
+        }
+    }
+
     private async Task<IMongoCollection<UnitInvitationDocument>> GetCollectionAsync(
         CancellationToken cancellationToken)
     {

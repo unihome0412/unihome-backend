@@ -1,5 +1,6 @@
 using UniHome.Application.Common;
 using UniHome.Application.Favorites.Abstractions;
+using UniHome.Application.Identity.Abstractions;
 using UniHome.Application.Properties.Abstractions;
 using UniHome.Application.Units.Abstractions;
 using UniHome.Application.Universities.Abstractions;
@@ -13,6 +14,8 @@ namespace UniHome.Application.Exploration;
 /// EP-M04-01/02 (HU-037..043, HU-047, HU-084): mapa y lista públicos. Solo
 /// unidades Aprobadas y Disponibles; la distancia es Haversine y el modo de
 /// traslado se deriva del umbral de 1.5 km, sin inventar minutos ni rutas.
+/// Bloque 4: tampoco se muestran unidades cuyo propietario esté suspendido o
+/// eliminado, aunque sigan Aprobadas y Disponibles.
 /// </summary>
 public sealed class ExploreUnitsService
 {
@@ -25,6 +28,7 @@ public sealed class ExploreUnitsService
     private readonly IUnitFavoriteRepository _favorites;
     private readonly UnitPhotoUrlResolver _photos;
     private readonly IVerificationRepository _verification;
+    private readonly IAccountRepository _accounts;
 
     public ExploreUnitsService(
         IUniversityRepository universities,
@@ -32,7 +36,8 @@ public sealed class ExploreUnitsService
         IPropertyRepository properties,
         IUnitFavoriteRepository favorites,
         UnitPhotoUrlResolver photos,
-        IVerificationRepository verification)
+        IVerificationRepository verification,
+        IAccountRepository accounts)
     {
         _universities = universities;
         _units = units;
@@ -40,6 +45,7 @@ public sealed class ExploreUnitsService
         _favorites = favorites;
         _photos = photos;
         _verification = verification;
+        _accounts = accounts;
     }
 
     public async Task<OperationResult<IReadOnlyList<UnitMapView>>> MapAsync(
@@ -194,10 +200,20 @@ public sealed class ExploreUnitsService
         var properties = await ExplorationProjection
             .LoadPropertiesAsync(_properties, units, cancellationToken)
             .ConfigureAwait(false);
+        var blockedOwnerIds = await _accounts
+            .ListBlockedIdsAsync(
+                units.Select(unit => unit.OwnerAccountId).Distinct().ToArray(),
+                cancellationToken)
+            .ConfigureAwait(false);
         var candidates = new List<Candidate>(units.Count);
 
         foreach (var unit in units)
         {
+            if (blockedOwnerIds.Contains(unit.OwnerAccountId))
+            {
+                continue;
+            }
+
             if (!properties.TryGetValue(unit.PropertyId, out var property))
             {
                 continue;

@@ -273,6 +273,11 @@ internal sealed class FlakyAccountRepository : IAccountRepository
         string? query,
         CancellationToken cancellationToken = default) =>
         _inner.SearchAsync(query, cancellationToken);
+
+    public Task<IReadOnlySet<Guid>> ListBlockedIdsAsync(
+        IReadOnlyCollection<Guid> accountIds,
+        CancellationToken cancellationToken = default) =>
+        _inner.ListBlockedIdsAsync(accountIds, cancellationToken);
 }
 
 internal sealed class FailingSessionRevocationRepository : IRefreshSessionRepository

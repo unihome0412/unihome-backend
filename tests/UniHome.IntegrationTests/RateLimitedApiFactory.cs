@@ -17,6 +17,8 @@ public sealed class RateLimitedApiFactory : UniHomeApiFactory
         {
             configurationBuilder.AddInMemoryCollection(new Dictionary<string, string?>
             {
+                ["Auth:RateLimit:RegisterPermitLimit"] = "2",
+                ["Auth:RateLimit:RegisterWindowSeconds"] = "60",
                 ["Auth:RateLimit:LoginPermitLimit"] = "2",
                 ["Auth:RateLimit:LoginWindowSeconds"] = "60",
                 ["Auth:RateLimit:RefreshPermitLimit"] = "2",

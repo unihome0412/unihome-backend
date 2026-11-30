@@ -95,6 +95,37 @@ public sealed class OpenApiTests : IClassFixture<SwaggerEnabledApiFactory>
 
         Assert.True(paths.TryGetProperty("/api/v1/notificaciones", out var notifications));
         Assert.True(notifications.TryGetProperty("get", out _));
+
+        var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+        foreach (var enumName in new[]
+                 {
+                     "RentConceptName", "RentSplitMethod", "RentPaymentState", "NotificationType"
+                 })
+        {
+            var schema = schemas.GetProperty(enumName);
+            Assert.Equal("string", schema.GetProperty("type").GetString());
+            Assert.NotEmpty(schema.GetProperty("enum").EnumerateArray());
+        }
+    }
+
+    [Fact]
+    public async Task OpenApi_DebeDescribirLosEnumsDeM11YM13ComoString()
+    {
+        using var response = await _client.GetAsync("/openapi/v1.json");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+        foreach (var enumName in new[]
+                 {
+                     "ReparacionEstado", "AccountSearchFilter", "AccountStatus"
+                 })
+        {
+            var schema = schemas.GetProperty(enumName);
+            Assert.Equal("string", schema.GetProperty("type").GetString());
+            Assert.NotEmpty(schema.GetProperty("enum").EnumerateArray());
+        }
     }
 
     [Fact]
