@@ -276,6 +276,69 @@ y `registries[0]` de la Container App sigue con `identity: "system"` y
 `passwordSecretRef: ""` — nada cambió salvo la eliminación del secreto sin
 uso.
 
+### 7. El orden de inicialización estática que vació el validador de la bitácora
+
+**Qué pasó:** al escribir la migración `M13-001` (bitácora de auditoría
+administrativa, Bloque 4), el código declaraba `Definition` (una propiedad
+estática que referencia `Validator`, otra propiedad estática) *antes* que
+la propia `Validator` en el archivo fuente. `dotnet build` no marcó nada:
+el tipo es correcto, solo el *valor en tiempo de ejecución* está mal.
+
+**Causa raíz:** la inicialización de propiedades/campos estáticos en C#
+corre en el orden textual en que aparecen en el archivo. Como
+`Definition`'s initializer leía `Validator` antes de que el initializer de
+`Validator` se hubiera ejecutado, capturaba el valor por defecto
+(`null`) en vez del validador real. El compilador no avisa porque la
+referencia es válida — el problema es puramente de orden de ejecución.
+
+**Detección:** aplicando la migración contra un MongoDB local real
+(`unihome_modelo_pruebas`, el mismo mongod de desarrollo que ya corría en
+el equipo) con `dotnet run --project tools/UniHome.MongoMigrator --
+apply`, y verificando después con `mongosh` que `db.getCollectionInfos()`
+mostraba `options: {}` — sin `validator` — a pesar de que el código
+declaraba uno. Las pruebas unitarias con dobles no lo habrían detectado
+nunca: construyen el repositorio directamente, sin pasar por
+`CreateCollectionAsync`.
+
+**Resolución:** se reordenaron los miembros (`Validator` antes que
+`Definition`) y se repitió `apply` contra la misma base de prueba: el
+validador quedó attached correctamente (confirmado con `mongosh`,
+incluyendo que rechaza un valor de `accion` fuera del enum y un documento
+sin `cuentaObjetivoId`, y acepta uno válido). Se agregó
+`M13_DebeDeclararElValidadorJsonSchema` en
+`MongoMigrationRegistryTests.cs` para que una migración futura con el
+mismo error de orden falle en la suite unitaria en vez de esperar a una
+prueba real contra Mongo. No se ejecutó `promote` ni se escribió en
+`unihome_desarrollo`; la base de prueba local quedó limpia al terminar
+(colecciones eliminadas).
+
+**Hallazgo adicional, no un bug:** `MongoValidatorDefinition` y el soporte
+de validadores en `MongoMigrationRunner`/`MongoPromotionPreflightEvaluator`
+ya existían completos desde antes (comentario XML: "se incorpora para que
+las futuras migraciones puedan materializar y verificar los validadores
+aprobados"), pero **ningún módulo anterior (M01-M12) lo había usado
+nunca** — `M13-001` es la primera migración real que declara un
+validador. El 503 cuando una migración no está aplicada lo sigue dando la
+verificación de índices de `MongoIdentitySchemaGuard` (que no revisa
+validadores); el validador aporta integridad de escritura, no el guard de
+disponibilidad.
+
+**Aprendizaje:** un initializer de propiedad estática que referencia otra
+propiedad estática del mismo tipo es frágil al reordenamiento del archivo
+fuente; declarar primero toda dependencia y después quien la consume
+evita que el compilador acepte en silencio una referencia a `null`. Y en
+general: una funcionalidad "preparada pero nunca ejercida" (como este
+validador) es exactamente el tipo de código que más vale la pena probar
+contra una base real la primera vez que se usa, no solo con dobles de
+prueba.
+
+**Evidencia:** sesión de este bloque — `dotnet run -- apply/verify` contra
+`unihome_modelo_pruebas` con `MongoDb__ConnectionString` apuntando al
+mongod local (nunca Atlas), diagnóstico temporal con `Console.Error.WriteLine`
+revertido de inmediato tras confirmar la causa (mismo patrón que el
+incidente 3), verificación manual con `mongosh` de inserciones válidas e
+inválidas, y limpieza final de la base de prueba.
+
 ## Dónde mirar para más contexto
 
 - Decisiones de producto/seguridad abiertas: `DEC-09`, `DEC-10`, `ADR-005`
