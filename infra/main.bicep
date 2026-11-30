@@ -4,16 +4,19 @@
 // por sí solo: describe lo que ya existe para poder validarlo (`az bicep
 // build`, `az deployment group what-if`, ambos de solo lectura) antes de que
 // cualquier cambio futuro pase por este archivo. Ningún valor de secreto vive
-// aquí: los 15 secretos del Container App se reciben como parámetros @secure()
+// aquí: los 16 secretos del Container App se reciben como parámetros @secure()
 // sin valor por defecto (ver main.parameters.example.json, con placeholders,
 // nunca secretos reales).
 //
-// Application Insights NO se declara en este archivo: el entorno de Container
-// Apps real todavía no tiene `appInsightsConfiguration` (confirmado con
-// `az containerapp env show`). Ver docs/azure-infraestructura.md y el Bloque 3
-// del PR — la observabilidad con OpenTelemetry se activa en el código de la
-// API solo si existe una cadena de conexión, y el recurso de Application
-// Insights se crea en una ventana separada, con aprobación explícita.
+// Application Insights (Bloque 4, 2026-11-30): recurso real `appi-unihome-dev`
+// creado con `az monitor app-insights component create` (no con
+// `az deployment group create` contra este Bicep, a propósito: aplicar el
+// archivo completo habría re-evaluado también ACR y Container App, ya
+// corregidos fuera de banda — ver Memoria.md). Este archivo se actualiza
+// solo como documentación del estado real; `appInsights` abajo describe el
+// recurso workspace-based ya existente para que un `what-if` futuro lo
+// reconozca en vez de proponer crearlo de nuevo. Ver
+// docs/azure-infraestructura.md.
 
 targetScope = 'resourceGroup'
 
@@ -38,6 +41,9 @@ param containerAppsEnvironmentName string = 'cae-unihome-dev'
 
 @description('Nombre de la Container App existente (unihome-api).')
 param containerAppName string = 'unihome-api'
+
+@description('Nombre del recurso de Application Insights existente (appi-unihome-dev), workspace-based sobre logAnalyticsWorkspaceName.')
+param applicationInsightsName string = 'appi-unihome-dev'
 
 @description('Imagen completa (registro/repositorio:tag) a desplegar. Debe ser un SHA de commit, nunca "latest" (ver docs/despliegue-azure.md). Real en producción al redactar este archivo: ver docs/sprint-08-cierre.md.')
 param containerImage string = 'acrunihomedev.azurecr.io/unihome-api:6af478e9f2b5d7857db35f41d994221637c1823d'
@@ -80,7 +86,7 @@ param plainEnvironmentVariables array = [
   { name: 'Proxy__KnownNetworks__0', value: '100.64.0.0/10' }
 ]
 
-@description('Valores de los 15 secretos reales del Container App. Sin valor por defecto a propósito: quien aplique este archivo debe suministrarlos desde un almacén seguro (nunca desde un archivo versionado). Ver main.parameters.example.json para los nombres, con placeholders.')
+@description('Valores de los 16 secretos reales del Container App. Sin valor por defecto a propósito: quien aplique este archivo debe suministrarlos desde un almacén seguro (nunca desde un archivo versionado). Ver main.parameters.example.json para los nombres, con placeholders.')
 @secure()
 param containerAppSecretValues object
 
@@ -109,6 +115,11 @@ var secretDefinitions = [
   { name: 'cloudinary-api-secret', envName: 'Cloudinary__ApiSecret', value: containerAppSecretValues.cloudinaryApiSecret }
   { name: 'cloudinary-api-key', envName: 'Cloudinary__ApiKey', value: containerAppSecretValues.cloudinaryApiKey }
   { name: 'document-url-signing-key', envName: 'DocumentSecurity__UrlSigningKey', value: containerAppSecretValues.documentUrlSigningKey }
+  // Bloque 4: secreto creado el 2026-11-30 (`az containerapp secret set`),
+  // todavía sin esta variable de entorno en la revisión activa real al
+  // escribir este archivo — se agrega en la misma `az containerapp update`
+  // que despliega v1.9.0 (una sola revisión nueva, ver docs/sprint-0X-cierre.md).
+  { name: 'appinsights-connection-string', envName: 'Observability__ApplicationInsightsConnectionString', value: containerAppSecretValues.applicationInsightsConnectionString }
 ]
 
 var secretsWithEnvironmentVariable = filter(secretDefinitions, secret => secret.envName != '')
@@ -160,6 +171,17 @@ resource containerRegistry 'Microsoft.ContainerRegistry/registries@2023-11-01-pr
     encryption: {
       status: 'disabled'
     }
+  }
+}
+
+resource appInsights 'Microsoft.Insights/components@2020-02-02-preview' = {
+  name: applicationInsightsName
+  location: location
+  kind: 'web'
+  properties: {
+    Application_Type: 'web'
+    WorkspaceResourceId: logAnalyticsWorkspace.id
+    IngestionMode: 'LogAnalytics'
   }
 }
 

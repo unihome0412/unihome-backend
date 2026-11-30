@@ -357,6 +357,71 @@ revertido de inmediato tras confirmar la causa (mismo patrón que el
 incidente 3), verificación manual con `mongosh` de inserciones válidas e
 inválidas, y limpieza final de la base de prueba.
 
+### 8. El despliegue de v1.9.0: `PartiallyApplied` no es "migración a medias", y el secreto en dos pasos
+
+**Qué pasó:** al promover `M13-001` (bitácora de auditoría administrativa)
+contra `unihome_verificacion` como parte del despliegue de v1.9.0, el comando
+`promote` imprimió `Estado inicial: PartiallyApplied` *antes* de aplicar
+ninguna escritura, lo que parecía sugerir que parte de la migración ya
+existía. No era el caso: un `audit` de solo lectura antes y después del
+`promote` confirmó que `bitacora_admin` no existía (20 → 21 colecciones,
+`migraciones` 11 → 12 documentos) — las 4 escrituras pendientes (la
+colección, sus 2 índices y el registro en el ledger) se aplicaron completas
+en esa sola operación.
+
+**Causa (no es un bug):** `MongoPromotionPreflightEvaluator.cs:251-259`
+define `PartiallyApplied` como un estado de **la base**, no de la migración
+objetivo: se marca en cuanto *cualquier* colección de *cualquier* migración
+anterior del registro ya existe (aquí, M01-001…M12-001, aplicadas en sprints
+previos), independientemente de si la migración que se está promoviendo
+tiene algo escrito. Solo `Empty` (0 colecciones) y `Applied` (la migración
+objetivo ya en el ledger con índices completos) describen casos sin
+ambigüedad; cualquier base de producción real con historial cae en
+`PartiallyApplied` para la siguiente migración pendiente.
+
+**Aprendizaje:** antes de interpretar el estado inicial de un `promote` como
+señal de un problema, comparar `audit` antes/después es más confiable que
+el nombre del estado — la máquina de estados prioriza distinguir "divergente,
+hay que auditar" de "vacía"/"ya aplicada" y agrupa todo lo demás (incluido
+"no tiene nada propio pero la base ya tiene otras migraciones") bajo el
+mismo nombre.
+
+**Application Insights (recurso nuevo, mismo bloque):** se creó
+`appi-unihome-dev` con `az monitor app-insights component create` apuntando
+al workspace existente `log-unihome-dev`, deliberadamente sin aplicar
+`infra/main.bicep` completo vía `az deployment group create` — hacerlo habría
+re-evaluado también el ACR y la Container App, ya corregidos fuera de banda
+en el Bloque 3 (incidentes 6 y la nota de `adminUserEnabled` en
+`docs/azure-infraestructura.md`), con riesgo de que `what-if`/`create`
+propusiera revertir algo ya corregido. El Bicep se actualizó solo como
+documentación del estado real (recurso `appInsights`, secreto #16), no se
+aplicó.
+
+Guardar la cadena de conexión como secreto de la Container App
+(`appinsights-connection-string`) y agregar la variable de entorno que lo
+referencia (`Observability__ApplicationInsightsConnectionString`, por
+`secretRef`) se hicieron en dos operaciones separadas a propósito: guardar
+un secreto por sí solo no reinicia la Container App ni crea una revisión
+nueva (confirmado leyendo `latestRevisionName` antes/después del `secret
+set`: sin cambio; Azure lo advierte explícitamente — *"must be restarted in
+order for secret changes to take effect"*). La variable de entorno se
+agregó en la misma `az containerapp update --set-env-vars` que desplegó la
+imagen de v1.9.0, para que ambos cambios (imagen nueva + observabilidad)
+llegaran en una sola revisión (`unihome-api--v190-20261130`), nunca con
+`--replace-env-vars` (que habría borrado las ~30 variables existentes de
+Mongo/Redis/Cloudinary/SMTP/JWT en vez de solo añadir la nueva).
+
+**Evidencia:** sesión de este bloque — `audit`/`plan`/`promote`/`verify`
+contra `unihome_verificacion` con `--migration-credential` (nunca se imprimió
+la cadena de conexión), `az monitor app-insights component create`,
+`az containerapp secret set` seguido de verificación de `latestRevisionName`
+sin cambio, `az containerapp update --set-env-vars` con `--revision-suffix
+v190-20261130`, y verificación posterior: `/health/live`/`/health/ready`
+`200`, header `X-UniHome-Version: 1.9.0`, rutas protegidas `401` (no
+`404`/`503`), `POST /auth/registro` en `429` al superar el límite, logs de la
+revisión nueva sin errores, y una consulta Kusto confirmando telemetría real
+en Application Insights.
+
 ## Dónde mirar para más contexto
 
 - Decisiones de producto/seguridad abiertas: `DEC-09`, `DEC-10`, `ADR-005`
