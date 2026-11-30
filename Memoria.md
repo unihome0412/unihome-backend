@@ -195,11 +195,29 @@ ancestro de `main` (confirmado con
 `git merge-base --is-ancestor 0d7ba2a main`) y la cadena de conexión sigue
 presente en el historial de git tal cual se subió. Rotar la credencial quita
 el riesgo de uso indebido, pero el texto del secreto (ya inválido) sigue
-siendo recuperable por quien clone el repositorio completo. El Bloque 4 de
-esta auditoría (seguridad) añade a `.gitleaks.toml` una regla para URIs
-`mongodb(+srv)://usuario:contraseña@` y, si la rotación ya ocurrió, registra
-esta huella en `.gitleaksignore` con su justificación — nunca se oculta el
-hallazgo, se documenta como mitigado.
+siendo recuperable por quien clone el repositorio completo.
+
+**Cierre (Bloque 4):** se agregó a `.gitleaks.toml` la regla
+`mongodb-connection-string-credential` (URIs `mongodb(+srv)://usuario:contraseña@host`)
+con un allowlist acotado por el *host* de la URI (`localhost`/`127.0.0.1`/
+dominios reservados `.invalid`/`.example`, RFC 2606), no por ruta de
+archivo — así una credencial sintética de prueba contra un host reservado
+se descarta, pero una credencial real (que siempre apunta a un host real)
+nunca puede coincidir con ese patrón, sin importar qué tan "de prueba" se
+vea el usuario o la contraseña (verificado con un caso adversario:
+`synthetic-user:synthetic-secret@` contra un host real sigue marcándose).
+Probado con el mismo binario fijado en CI (gitleaks 8.30.1) contra el
+historial completo: 0 hallazgos antes y después de agregar la regla (los
+6 que la regla nueva encontró en pruebas legítimas de
+`MongoPromotionSecurityTests`/`MongoTestConfigurationSafetyTests`/
+`MongoWriteConcernGuardTests` quedan cubiertos por el allowlist).
+**Limitación conocida, no corregida:** la regla es de una sola línea,
+como todas las de gitleaks; el secreto original de este incidente estaba
+partido en dos literales de Python consecutivos
+(`"mongodb+srv://...:contraseña"` + `"@host/"` en la línea siguiente), así
+que ni esta regla nueva ni ninguna regla por defecto lo habría detectado
+en el momento exacto en que se habría necesitado. La credencial ya fue
+rotada (es inválida); este residuo queda documentado, no oculto.
 
 **Aprendizaje:** `scratch/`, por definición, no debería existir en `main`.
 Cualquier script de diagnóstico o seed con una credencial real debe vivir
