@@ -28,6 +28,7 @@ Ninguna de entrada más allá del formato `Guid` de la ruta (lo valida el framew
 ## Reglas de negocio
 - `ExplorationProjection.IsPublic(unit)` exige `PublicationState.Aprobada` y `UnitAvailability.Disponible`; cualquier otro estado responde `404`, sin distinguir "no existe" de "no visible".
 - `arrendadorVerificado` refleja el expediente M06 aprobado del propietario.
+- **Bloque 4:** también responde `404` si el propietario está `Suspended`/`Deleted` (`IAccountRepository.FindAccessStateAsync`), aunque la unidad siga `Aprobada`/`Disponible`.
 
 ## Controles de seguridad aplicados
 - No expone datos del propietario distintos a los de la tarjeta pública.

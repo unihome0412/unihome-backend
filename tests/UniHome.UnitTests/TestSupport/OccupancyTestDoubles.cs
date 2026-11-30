@@ -159,6 +159,25 @@ internal sealed class FakeUnitInvitationRepository : IUnitInvitationRepository
         Items.Add(invitation);
         return Task.CompletedTask;
     }
+
+    public Task ExpireActiveByUnitIdsAsync(
+        IReadOnlyCollection<Guid> unitIds,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        for (var i = 0; i < Items.Count; i++)
+        {
+            var invitation = Items[i];
+
+            if (unitIds.Contains(invitation.UnitId) && invitation.ExpiresAt > now)
+            {
+                Items[i] = UnitInvitation.Restore(
+                    invitation.UnitId, invitation.Code, invitation.CreatedAt, now);
+            }
+        }
+
+        return Task.CompletedTask;
+    }
 }
 
 internal sealed class SequentialUnitInvitationCodeGenerator : IUnitInvitationCodeGenerator

@@ -12,6 +12,23 @@ public sealed class SetAccountStatusServiceTests
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 13, 10, 0, 0, TimeSpan.Zero);
 
+    private static SetAccountStatusService CreateService(
+        InMemoryAccountRepository accounts,
+        FakeRefreshSessionRepository? sessions = null,
+        InMemorySessionDenylist? denylist = null,
+        FakeUnitRepository? units = null,
+        FakeUnitInvitationRepository? invitations = null,
+        FakePublicCacheInvalidator? publicCache = null) =>
+        new(
+            accounts,
+            sessions ?? new FakeRefreshSessionRepository(),
+            denylist ?? new InMemorySessionDenylist(),
+            new FixedAuthTokenSettings(),
+            units ?? new FakeUnitRepository(),
+            invitations ?? new FakeUnitInvitationRepository(),
+            publicCache ?? new FakePublicCacheInvalidator(),
+            new FixedClock(Now));
+
     [Fact]
     public async Task SetStatusAsync_Suspender_CambiaEstadoYRevocaTodasLasSesiones()
     {
@@ -22,8 +39,7 @@ public sealed class SetAccountStatusServiceTests
         var session = CreateSession(account.Id);
         await sessions.CreateAsync(session);
         var denylist = new InMemorySessionDenylist();
-        var service = new SetAccountStatusService(
-            accounts, sessions, denylist, new FixedAuthTokenSettings(), new FixedClock(Now));
+        var service = CreateService(accounts, sessions, denylist);
 
         var result = await service.SetStatusAsync(Guid.NewGuid(), account.Id, suspender: true);
 
@@ -36,19 +52,60 @@ public sealed class SetAccountStatusServiceTests
     }
 
     [Fact]
+    public async Task SetStatusAsync_Suspender_VenceLasInvitacionesVigentesYEvictaElCachePublico()
+    {
+        var accounts = new InMemoryAccountRepository();
+        var account = AccountTestData.Create("duena@uni.edu");
+        await accounts.AddAsync(account);
+        var unit = ExplorationTestData.CreateUnit(account.Id, Guid.NewGuid(), 1000);
+        var units = new FakeUnitRepository();
+        units.Items.Add(unit);
+        var invitations = new FakeUnitInvitationRepository();
+        var invitation = UniHome.Domain.OccupancyLinks.UnitInvitation.Create(unit.Id, "ABCD1234", Now);
+        await invitations.AddAsync(invitation);
+        var publicCache = new FakePublicCacheInvalidator();
+        var service = CreateService(accounts, units: units, invitations: invitations, publicCache: publicCache);
+
+        var result = await service.SetStatusAsync(Guid.NewGuid(), account.Id, suspender: true);
+
+        Assert.Equal(OperationStatus.Success, result.Status);
+        var stored = await invitations.FindByCodeAsync("ABCD1234");
+        Assert.True(stored!.IsExpired(Now));
+        Assert.Contains(
+            UniHome.Application.Abstractions.Caching.PublicCacheTags.Exploration,
+            publicCache.EvictedTags);
+    }
+
+    [Fact]
     public async Task SetStatusAsync_ReactivarSinSesionesResiduales_CambiaEstado()
     {
         var accounts = new InMemoryAccountRepository();
         var account = AccountTestData.Create("suspendida@uni.edu", status: AccountStatus.Suspended);
         await accounts.AddAsync(account);
         var sessions = new FakeRefreshSessionRepository();
-        var service = new SetAccountStatusService(
-            accounts, sessions, new InMemorySessionDenylist(), new FixedAuthTokenSettings(), new FixedClock(Now));
+        var service = CreateService(accounts, sessions);
 
         var result = await service.SetStatusAsync(Guid.NewGuid(), account.Id, suspender: false);
 
         Assert.Equal(OperationStatus.Success, result.Status);
         Assert.Equal(AccountStatus.Active, result.Value!.Status);
+    }
+
+    [Fact]
+    public async Task SetStatusAsync_Reactivar_EvictaElCachePublicoParaQueLasPropiedadesReaparezcan()
+    {
+        var accounts = new InMemoryAccountRepository();
+        var account = AccountTestData.Create("suspendida2@uni.edu", status: AccountStatus.Suspended);
+        await accounts.AddAsync(account);
+        var publicCache = new FakePublicCacheInvalidator();
+        var service = CreateService(accounts, publicCache: publicCache);
+
+        var result = await service.SetStatusAsync(Guid.NewGuid(), account.Id, suspender: false);
+
+        Assert.Equal(OperationStatus.Success, result.Status);
+        Assert.Contains(
+            UniHome.Application.Abstractions.Caching.PublicCacheTags.Exploration,
+            publicCache.EvictedTags);
     }
 
     [Fact]
@@ -65,12 +122,7 @@ public sealed class SetAccountStatusServiceTests
         await sessions.CreateAsync(residualSession);
 
         var denylist = new InMemorySessionDenylist();
-        var service = new SetAccountStatusService(
-            accounts,
-            sessions,
-            denylist,
-            new FixedAuthTokenSettings(),
-            new FixedClock(Now));
+        var service = CreateService(accounts, sessions, denylist);
 
         var result = await service.SetStatusAsync(Guid.NewGuid(), account.Id, suspender: false);
 
@@ -100,12 +152,7 @@ public sealed class SetAccountStatusServiceTests
         };
         await sessions.CreateAsync(CreateSession(account.Id));
 
-        var service = new SetAccountStatusService(
-            accounts,
-            sessions,
-            new InMemorySessionDenylist(),
-            new FixedAuthTokenSettings(),
-            new FixedClock(Now));
+        var service = CreateService(accounts, sessions);
 
         await Assert.ThrowsAsync<StorageUnavailableException>(
             () => service.SetStatusAsync(Guid.NewGuid(), account.Id, suspender: false));
@@ -118,8 +165,7 @@ public sealed class SetAccountStatusServiceTests
     [Fact]
     public async Task SetStatusAsync_CuentaInexistente_DevuelveNotFound()
     {
-        var service = new SetAccountStatusService(
-            new InMemoryAccountRepository(), new FakeRefreshSessionRepository(), new InMemorySessionDenylist(), new FixedAuthTokenSettings(), new FixedClock(Now));
+        var service = CreateService(new InMemoryAccountRepository());
 
         var result = await service.SetStatusAsync(Guid.NewGuid(), Guid.NewGuid(), suspender: true);
 
@@ -132,8 +178,7 @@ public sealed class SetAccountStatusServiceTests
         var accounts = new InMemoryAccountRepository();
         var account = AccountTestData.Create("ana@uni.edu", status: AccountStatus.Suspended);
         await accounts.AddAsync(account);
-        var service = new SetAccountStatusService(
-            accounts, new FakeRefreshSessionRepository(), new InMemorySessionDenylist(), new FixedAuthTokenSettings(), new FixedClock(Now));
+        var service = CreateService(accounts);
 
         var result = await service.SetStatusAsync(Guid.NewGuid(), account.Id, suspender: true);
 
@@ -147,8 +192,7 @@ public sealed class SetAccountStatusServiceTests
         var account = AccountTestData.Create("ana@uni.edu");
         account.Delete(Now);
         await accounts.AddAsync(account);
-        var service = new SetAccountStatusService(
-            accounts, new FakeRefreshSessionRepository(), new InMemorySessionDenylist(), new FixedAuthTokenSettings(), new FixedClock(Now));
+        var service = CreateService(accounts);
 
         var result = await service.SetStatusAsync(Guid.NewGuid(), account.Id, suspender: false);
 
@@ -161,8 +205,7 @@ public sealed class SetAccountStatusServiceTests
         var accounts = new InMemoryAccountRepository();
         var account = AccountTestData.Create("admin@uni.edu");
         await accounts.AddAsync(account);
-        var service = new SetAccountStatusService(
-            accounts, new FakeRefreshSessionRepository(), new InMemorySessionDenylist(), new FixedAuthTokenSettings(), new FixedClock(Now));
+        var service = CreateService(accounts);
 
         var result = await service.SetStatusAsync(account.Id, account.Id, suspender: true);
 

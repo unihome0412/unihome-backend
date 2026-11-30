@@ -2,6 +2,7 @@ using UniHome.Application.Common;
 using UniHome.Application.Exploration;
 using UniHome.Application.Favorites;
 using UniHome.Application.Units.Abstractions;
+using UniHome.Domain.Accounts;
 using UniHome.Domain.Properties;
 using UniHome.Domain.Units;
 using UniHome.UnitTests.TestSupport;
@@ -19,7 +20,7 @@ public sealed class ExplorationAndFavoritesServiceTests
             context.Units,
             context.Properties,
             context.Favorites,
-            new UnitPhotoUrlResolver(context.Storage), new FakeVerificationRepository());
+            new UnitPhotoUrlResolver(context.Storage), new FakeVerificationRepository(), context.Accounts);
 
         var result = await service.ListAsync(
             new ExplorationQuery(
@@ -47,7 +48,7 @@ public sealed class ExplorationAndFavoritesServiceTests
             context.Units,
             context.Properties,
             context.Favorites,
-            new UnitPhotoUrlResolver(context.Storage), new FakeVerificationRepository());
+            new UnitPhotoUrlResolver(context.Storage), new FakeVerificationRepository(), context.Accounts);
 
         var list = await service.ListAsync(
             new ExplorationQuery(
@@ -82,7 +83,7 @@ public sealed class ExplorationAndFavoritesServiceTests
             context.Units,
             context.Properties,
             context.Favorites,
-            new UnitPhotoUrlResolver(context.Storage), new FakeVerificationRepository());
+            new UnitPhotoUrlResolver(context.Storage), new FakeVerificationRepository(), context.Accounts);
 
         var result = await service.MapAsync(new ExplorationQuery(
             ExplorationTestData.UniversityId,
@@ -98,6 +99,32 @@ public sealed class ExplorationAndFavoritesServiceTests
     }
 
     [Fact]
+    public async Task Lista_ExcluyeUnidadesDeOwnerSuspendidoOEliminado()
+    {
+        var context = BuildContext();
+        var service = new ExploreUnitsService(
+            context.Universities,
+            context.Units,
+            context.Properties,
+            context.Favorites,
+            new UnitPhotoUrlResolver(context.Storage), new FakeVerificationRepository(), context.Accounts);
+        await context.Accounts.UpdateAsync(
+            ExplorationTestData.CreateOwnerAccount(context.AccountId, AccountStatus.Suspended));
+
+        var result = await service.ListAsync(
+            new ExplorationQuery(
+                ExplorationTestData.UniversityId,
+                DistanciaMaxKm: null,
+                PrecioMaxMxn: null,
+                SoloIndividual: null,
+                ParaQuien: null),
+            accountId: null);
+
+        Assert.Equal(OperationStatus.Success, result.Status);
+        Assert.Empty(result.Value!.Items);
+    }
+
+    [Fact]
     public async Task Tarjeta_ConSesion_DebeIncluirFavoritoYSinPii()
     {
         var context = BuildContext();
@@ -106,7 +133,7 @@ public sealed class ExplorationAndFavoritesServiceTests
             context.Properties,
             context.Universities,
             context.Favorites,
-            new UnitPhotoUrlResolver(context.Storage), new FakeVerificationRepository());
+            new UnitPhotoUrlResolver(context.Storage), new FakeVerificationRepository(), context.Accounts);
         await context.Favorites.AddAsync(
             context.AccountId,
             context.Available.Id,
@@ -130,13 +157,49 @@ public sealed class ExplorationAndFavoritesServiceTests
             context.Properties,
             context.Universities,
             context.Favorites,
-            new UnitPhotoUrlResolver(context.Storage), new FakeVerificationRepository());
+            new UnitPhotoUrlResolver(context.Storage), new FakeVerificationRepository(), context.Accounts);
 
         var result = await service.GetAsync(context.InReview.Id, null);
         var occupied = await service.GetAsync(context.Occupied.Id, null);
 
         Assert.Equal(OperationStatus.NotFound, result.Status);
         Assert.Equal(OperationStatus.NotFound, occupied.Status);
+    }
+
+    [Fact]
+    public async Task Tarjeta_OwnerSuspendido_DebeDevolver404()
+    {
+        var context = BuildContext();
+        var service = new GetUnitCardService(
+            context.Units,
+            context.Properties,
+            context.Universities,
+            context.Favorites,
+            new UnitPhotoUrlResolver(context.Storage), new FakeVerificationRepository(), context.Accounts);
+        await context.Accounts.UpdateAsync(
+            ExplorationTestData.CreateOwnerAccount(context.AccountId, AccountStatus.Suspended));
+
+        var result = await service.GetAsync(context.Available.Id, null);
+
+        Assert.Equal(OperationStatus.NotFound, result.Status);
+    }
+
+    [Fact]
+    public async Task Ficha_OwnerEliminado_DebeDevolver404()
+    {
+        var context = BuildContext();
+        var service = new GetUnitDetailService(
+            context.Units,
+            context.Properties,
+            context.Universities,
+            context.Favorites,
+            new UnitPhotoUrlResolver(context.Storage), new FakeVerificationRepository(), context.Accounts);
+        await context.Accounts.UpdateAsync(
+            ExplorationTestData.CreateOwnerAccount(context.AccountId, AccountStatus.Deleted));
+
+        var result = await service.GetAsync(context.Available.Id, context.AccountId);
+
+        Assert.Equal(OperationStatus.NotFound, result.Status);
     }
 
     [Fact]
@@ -148,7 +211,7 @@ public sealed class ExplorationAndFavoritesServiceTests
             context.Properties,
             context.Universities,
             context.Favorites,
-            new UnitPhotoUrlResolver(context.Storage), new FakeVerificationRepository());
+            new UnitPhotoUrlResolver(context.Storage), new FakeVerificationRepository(), context.Accounts);
 
         var result = await service.GetAsync(context.Available.Id, context.AccountId);
 
@@ -215,6 +278,8 @@ public sealed class ExplorationAndFavoritesServiceTests
         var universities = ExplorationTestData.UniversityRepository();
         var favorites = new FakeUnitFavoriteRepository();
         var storage = new FakeUnitPhotoStorage();
+        var accounts = new InMemoryAccountRepository();
+        accounts.AddAsync(ExplorationTestData.CreateActiveOwnerAccount(accountId)).GetAwaiter().GetResult();
 
         var nearProperty = ExplorationTestData.CreateProperty(
             accountId,
@@ -255,6 +320,7 @@ public sealed class ExplorationAndFavoritesServiceTests
             universities,
             favorites,
             storage,
+            accounts,
             available,
             occupied,
             inReview);
@@ -267,6 +333,7 @@ public sealed class ExplorationAndFavoritesServiceTests
         FakeUniversityRepository Universities,
         FakeUnitFavoriteRepository Favorites,
         FakeUnitPhotoStorage Storage,
+        InMemoryAccountRepository Accounts,
         Unit Available,
         Unit Occupied,
         Unit InReview);

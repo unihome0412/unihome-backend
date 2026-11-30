@@ -1,3 +1,4 @@
+using UniHome.Application.Abstractions.Caching;
 using UniHome.Application.Identity.Abstractions;
 using UniHome.Application.OccupancyLinks.Abstractions;
 using UniHome.Application.Units.Abstractions;
@@ -15,6 +16,9 @@ namespace UniHome.Application.Identity.DeleteAccount;
 /// activos: en ambos casos hay otra persona cuya ocupación depende de esta
 /// cuenta, y borrarla dejaría ese vínculo colgado. Un administrador (ARQ-004)
 /// no puede eliminar su propia cuenta por esta vía.
+/// Bloque 4: al eliminarse (ya sin inquilinos activos, por el rechazo
+/// anterior), vence de inmediato las invitaciones vigentes de sus unidades y
+/// saca sus propiedades del contenido público, igual que una suspensión.
 /// </summary>
 public sealed class DeleteAccountService
 {
@@ -27,6 +31,8 @@ public sealed class DeleteAccountService
     private readonly IAuthTokenSettings _tokenSettings;
     private readonly IOccupancyLinkRepository _occupancyLinks;
     private readonly IUnitRepository _units;
+    private readonly IUnitInvitationRepository _invitations;
+    private readonly IPublicCacheInvalidator _publicCache;
     private readonly IAdminAccessChecker _adminAccess;
     private readonly ISystemClock _clock;
 
@@ -38,6 +44,8 @@ public sealed class DeleteAccountService
         IAuthTokenSettings tokenSettings,
         IOccupancyLinkRepository occupancyLinks,
         IUnitRepository units,
+        IUnitInvitationRepository invitations,
+        IPublicCacheInvalidator publicCache,
         IAdminAccessChecker adminAccess,
         ISystemClock clock)
     {
@@ -48,6 +56,8 @@ public sealed class DeleteAccountService
         _tokenSettings = tokenSettings;
         _occupancyLinks = occupancyLinks;
         _units = units;
+        _invitations = invitations;
+        _publicCache = publicCache;
         _adminAccess = adminAccess;
         _clock = clock;
     }
@@ -116,6 +126,20 @@ public sealed class DeleteAccountService
             .ConfigureAwait(false);
 
         await DenylistSessionsAsync(revokedSessionIds, cancellationToken).ConfigureAwait(false);
+
+        if (ownedUnits.Count > 0)
+        {
+            await _invitations
+                .ExpireActiveByUnitIdsAsync(
+                    ownedUnits.Select(unit => unit.Id).ToArray(),
+                    now,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        await _publicCache
+            .EvictAsync(PublicCacheTags.Exploration, CancellationToken.None)
+            .ConfigureAwait(false);
 
         return DeleteAccountResult.Deleted();
     }

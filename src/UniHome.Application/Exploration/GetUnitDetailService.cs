@@ -1,9 +1,11 @@
 using UniHome.Application.Common;
 using UniHome.Application.Favorites.Abstractions;
+using UniHome.Application.Identity.Abstractions;
 using UniHome.Application.Properties.Abstractions;
 using UniHome.Application.Units.Abstractions;
 using UniHome.Application.Universities.Abstractions;
 using UniHome.Application.Verification.Abstractions;
+using UniHome.Domain.Accounts;
 using UniHome.Domain.Units;
 using UniHome.Domain.Verification;
 
@@ -11,7 +13,8 @@ namespace UniHome.Application.Exploration;
 
 /// <summary>
 /// EP-M04-04 (HU-044/HU-045): ficha completa autenticada, con allowlist de
-/// campos y sin correo/teléfono del arrendador (HU-071).
+/// campos y sin correo/teléfono del arrendador (HU-071). Bloque 4: tampoco se
+/// muestra si el propietario está suspendido o eliminado.
 /// </summary>
 public sealed class GetUnitDetailService
 {
@@ -21,6 +24,7 @@ public sealed class GetUnitDetailService
     private readonly IUnitFavoriteRepository _favorites;
     private readonly UnitPhotoUrlResolver _photos;
     private readonly IVerificationRepository _verification;
+    private readonly IAccountRepository _accounts;
 
     public GetUnitDetailService(
         IUnitRepository units,
@@ -28,7 +32,8 @@ public sealed class GetUnitDetailService
         IUniversityRepository universities,
         IUnitFavoriteRepository favorites,
         UnitPhotoUrlResolver photos,
-        IVerificationRepository verification)
+        IVerificationRepository verification,
+        IAccountRepository accounts)
     {
         _units = units;
         _properties = properties;
@@ -36,6 +41,7 @@ public sealed class GetUnitDetailService
         _favorites = favorites;
         _photos = photos;
         _verification = verification;
+        _accounts = accounts;
     }
 
     public async Task<OperationResult<UnitDetailView>> GetAsync(
@@ -46,6 +52,15 @@ public sealed class GetUnitDetailService
         var unit = await _units.FindByIdAsync(unitId, cancellationToken).ConfigureAwait(false);
 
         if (unit is null || !ExplorationProjection.IsPublic(unit))
+        {
+            return OperationResult<UnitDetailView>.NotFound();
+        }
+
+        var owner = await _accounts
+            .FindAccessStateAsync(unit.OwnerAccountId, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (owner is null || owner.Status != AccountStatus.Active)
         {
             return OperationResult<UnitDetailView>.NotFound();
         }

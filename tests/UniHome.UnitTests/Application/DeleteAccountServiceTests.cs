@@ -57,6 +57,36 @@ public sealed class DeleteAccountServiceTests
     }
 
     [Fact]
+    public async Task Delete_SinInquilinosActivos_VenceInvitacionesVigentesYEvictaElCachePublico()
+    {
+        var repository = new InMemoryAccountRepository();
+        var sessions = new FakeRefreshSessionRepository();
+        var account = CreateActiveAccount("duena@uni.edu");
+        await repository.AddAsync(account);
+
+        var unit = UniHome.UnitTests.Application.ExplorationTestData.CreateUnit(
+            account.Id, Guid.NewGuid(), 1000);
+        var units = new FakeUnitRepository();
+        units.Items.Add(unit);
+        var invitations = new FakeUnitInvitationRepository();
+        var invitation = UnitInvitation.Create(unit.Id, "ABCD1234", Now);
+        await invitations.AddAsync(invitation);
+        var publicCache = new FakePublicCacheInvalidator();
+
+        var service = CreateService(
+            repository, sessions, units: units, invitations: invitations, publicCache: publicCache);
+        var result = await service.DeleteAsync(
+            new DeleteAccountCommand(account.Id, Password, ConfirmedDataLoss: true));
+
+        Assert.Equal(DeleteAccountStatus.Deleted, result.Status);
+        var stored = await invitations.FindByCodeAsync("ABCD1234");
+        Assert.True(stored!.IsExpired(Now));
+        Assert.Contains(
+            UniHome.Application.Abstractions.Caching.PublicCacheTags.Exploration,
+            publicCache.EvictedTags);
+    }
+
+    [Fact]
     public async Task Delete_ConContrasenaIncorrecta_DevuelveIncorrectPasswordSinMutarNada()
     {
         var repository = new InMemoryAccountRepository();
@@ -94,6 +124,8 @@ public sealed class DeleteAccountServiceTests
             new FixedAuthTokenSettings(),
             new FakeOccupancyLinkRepository(),
             new FakeUnitRepository(),
+            new FakeUnitInvitationRepository(),
+            new FakePublicCacheInvalidator(),
             new FakeAdminAccessChecker(),
             new FixedClock(Now));
 
@@ -233,7 +265,9 @@ public sealed class DeleteAccountServiceTests
         FakeOccupancyLinkRepository? occupancyLinks = null,
         FakeUnitRepository? units = null,
         FakeAdminAccessChecker? adminAccess = null,
-        InMemorySessionDenylist? denylist = null) =>
+        InMemorySessionDenylist? denylist = null,
+        FakeUnitInvitationRepository? invitations = null,
+        FakePublicCacheInvalidator? publicCache = null) =>
         new(
             repository,
             new RecordingPasswordHasher(),
@@ -242,6 +276,8 @@ public sealed class DeleteAccountServiceTests
             new FixedAuthTokenSettings(),
             occupancyLinks ?? new FakeOccupancyLinkRepository(),
             units ?? new FakeUnitRepository(),
+            invitations ?? new FakeUnitInvitationRepository(),
+            publicCache ?? new FakePublicCacheInvalidator(),
             adminAccess ?? new FakeAdminAccessChecker(),
             new FixedClock(Now));
 

@@ -60,7 +60,24 @@ Parámetro de ruta `accountId` (`Guid`). Body JSON
   la suspensión falló (razón `"account_reactivation_cleanup"`). Si esa
   limpieza falla, la cuenta permanece `Suspended` y la operación puede
   reintentarse; nunca se activa con sesiones residuales vivas.
-- Reutiliza `cuentas` (`M01-001`); sin migración nueva.
+- **Cascada sobre unidades y propiedades (Bloque 4):** al suspender, se
+  vencen de inmediato (`expiresAt = ahora`) las invitaciones vigentes de
+  todas las unidades del propietario (`IUnitInvitationRepository.ExpireActiveByUnitIdsAsync`)
+  y se evicta por tag el output cache público (`IPublicCacheInvalidator`,
+  `PublicCacheTags.Exploration`), así que sus unidades/propiedades
+  desaparecen de inmediato de exploración (mapa, lista, tarjeta) y de la
+  ficha autenticada (`GetUnitCardService`/`GetUnitDetailService`/
+  `ExploreUnitsService` filtran por `IAccountRepository.ListBlockedIdsAsync`/
+  `FindAccessStateAsync`), sin esperar el TTL del cache. Al reactivar
+  también se evicta el mismo tag para que las propiedades reaparezcan de
+  inmediato, pero las invitaciones que ya vencieron **no se reviven**:
+  quien tenía un código antes de la suspensión debe pedir uno nuevo al
+  propietario. **Decisión deliberada:** los inquilinos ya activos (con
+  `OccupancyLink` vigente) no se expulsan ni se tocan al suspender o
+  reactivar; solo se bloquea la unión de inquilinos *nuevos* y la
+  visibilidad pública. Ver Memoria.md, incidente del Bloque 4.
+- Reutiliza `cuentas` (`M01-001`), `unidades` (`M05-001`) e
+  `invitaciones_unidad` (`M09-001`); sin migración nueva.
 
 ## Controles de seguridad aplicados
 
@@ -73,6 +90,12 @@ Parámetro de ruta `accountId` (`Guid`). Body JSON
   devuelve `403` antes de leer o modificar la cuenta; cubierto por
   `SetStatusAsync_UnAdminIntentaCambiarSuPropioEstado_DevuelveForbidden` y
   `CambiarEstado_UnAdminSobreSuPropiaCuenta_DebeResponder403`.
+- **Cascada de suspensión (Bloque 4):** invitaciones vencidas de inmediato
+  y contenido público invalidado; cubierto por
+  `SetStatusAsync_Suspender_VenceLasInvitacionesVigentesYEvictaElCachePublico`,
+  `SetStatusAsync_Reactivar_EvictaElCachePublicoParaQueLasPropiedadesReaparezcan`
+  y, de punta a punta vía HTTP,
+  `tests/UniHome.IntegrationTests/AccountStatusCascadeEndpointTests.cs::Suspender_OcultaDeInmediatoYRechazaUnirse_Reactivar_Restaura_SinRevivirElCodigo`.
 
 ## Pruebas que la cubren
 

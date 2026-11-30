@@ -48,4 +48,13 @@ public interface IAccountRepository
     Task<IReadOnlyList<Account>> SearchAsync(
         string? query,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Bloque 4: de la lista dada, los ids que están <c>Suspended</c> o
+    /// <c>Deleted</c>, para excluir del contenido público las unidades y
+    /// propiedades de esas cuentas sin consultar una por una.
+    /// </summary>
+    Task<IReadOnlySet<Guid>> ListBlockedIdsAsync(
+        IReadOnlyCollection<Guid> accountIds,
+        CancellationToken cancellationToken = default);
 }

@@ -52,4 +52,26 @@ public sealed class InMemoryUnitInvitationRepository : IUnitInvitationRepository
 
         return Task.CompletedTask;
     }
+
+    public Task ExpireActiveByUnitIdsAsync(
+        IReadOnlyCollection<Guid> unitIds,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+        {
+            for (var i = 0; i < _invitations.Count; i++)
+            {
+                var invitation = _invitations[i];
+
+                if (unitIds.Contains(invitation.UnitId) && invitation.ExpiresAt > now)
+                {
+                    _invitations[i] = UnitInvitation.Restore(
+                        invitation.UnitId, invitation.Code, invitation.CreatedAt, now);
+                }
+            }
+        }
+
+        return Task.CompletedTask;
+    }
 }
