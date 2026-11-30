@@ -38,6 +38,7 @@ En `ExploreUnitsService.ValidateFilters` (`src/UniHome.Application/Exploration/E
 
 ## Reglas de negocio
 - Solo unidades en `PublicationState.Aprobada` y `UnitAvailability.Disponible` (`ExploreUnitsService.LoadCandidatesAsync`).
+- **Bloque 4:** `LoadCandidatesAsync` también excluye unidades cuyo propietario esté `Suspended`/`Deleted` (`IAccountRepository.ListBlockedIdsAsync`), aunque sigan `Aprobada`/`Disponible`.
 - La distancia usa Haversine (`ExplorationProjection`), nunca un motor de rutas externo; sin ubicación de universidad no hay distancia.
 - No expone datos del propietario (correo, teléfono).
 

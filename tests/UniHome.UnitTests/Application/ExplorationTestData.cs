@@ -1,4 +1,5 @@
 using UniHome.Application.Universities.Abstractions;
+using UniHome.Domain.Accounts;
 using UniHome.Domain.Properties;
 using UniHome.Domain.Units;
 using UniHome.Domain.Universities;
@@ -10,6 +11,25 @@ internal static class ExplorationTestData
 {
     public static readonly DateTimeOffset Now = new(2026, 11, 13, 10, 0, 0, TimeSpan.Zero);
     public static readonly Guid UniversityId = Guid.Parse("11111111-1111-1111-1111-111111111111");
+
+    /// <summary>Cuenta con este id, para los servicios que desde el Bloque 4 verifican el estado del propietario.</summary>
+    public static Account CreateOwnerAccount(Guid ownerId, AccountStatus status = AccountStatus.Active) =>
+        Account.Restore(
+            ownerId,
+            "Propietario de prueba",
+            EmailAddress.Create($"{ownerId:N}@uni.edu"),
+            new DateOnly(2000, 1, 1),
+            Gender.Mujer,
+            "hash:x",
+            new PrivacyAcceptance("2026-01", Now),
+            status,
+            isEmailConfirmed: true,
+            Now,
+            Now,
+            emailVerification: null,
+            verificationResendAttempts: []);
+
+    public static Account CreateActiveOwnerAccount(Guid ownerId) => CreateOwnerAccount(ownerId);
 
     public static FakeUniversityRepository UniversityRepository()
     {

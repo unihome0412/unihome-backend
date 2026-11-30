@@ -5,6 +5,37 @@ title = "UniHome gitleaks config"
 [extend]
 useDefault = true
 
+# Bloque 4 de la auditoría: regla dedicada para una URI de MongoDB con
+# usuario y contraseña en texto plano (mongodb:// o mongodb+srv://). Motivada
+# por el incidente real de Memoria.md ("La credencial expuesta en scratch/"),
+# donde una cadena de conexión completa con credenciales llegó a main sin que
+# ninguna regla por defecto la marcara. Exige el segmento "usuario:contraseña@"
+# explícito, así que nunca marca las URIs de loopback sin credenciales que usa
+# este proyecto en CI (mongodb://127.0.0.1:27017/?directConnection=true...).
+[[rules]]
+id = "mongodb-connection-string-credential"
+description = "URI de MongoDB con usuario y contraseña en texto plano"
+regex = '''mongodb(?:\+srv)?://[A-Za-z0-9._%+-]+:[^@\s"'<>]+@[A-Za-z0-9.\-]+'''
+tags = ["secret", "mongodb"]
+
+# Falso positivo verificado (escaneo del historial completo tras agregar la
+# regla anterior): tests/UniHome.UnitTests/Infrastructure/MongoWriteConcernGuardTests.cs,
+# tests/UniHome.IntegrationTests/MongoTestConfigurationSafetyTests.cs y
+# tests/UniHome.UnitTests/Infrastructure/MongoPromotionSecurityTests.cs prueban
+# a propósito que el código rechaza/no filtra URIs con credenciales — no se
+# puede probar eso sin una URI con credenciales de ejemplo en el propio test.
+# El allowlist no se acota por ruta (eso ocultaría un secreto real pegado por
+# error en un test): se acota por el host de la URI, exigiendo que sea
+# localhost/127.0.0.1 o un dominio reservado por RFC 2606 (.invalid/.example,
+# nunca resoluble en Internet). Una credencial real siempre apunta a un host
+# real (p. ej. *.mongodb.net), así que nunca puede coincidir con este patrón.
+[[allowlists]]
+description = "Credenciales sintéticas de prueba hacia localhost o dominios reservados RFC 2606"
+targetRules = ["mongodb-connection-string-credential"]
+regexes = [
+  '''mongodb(?:\+srv)?://[A-Za-z0-9._%+-]+:[^@\s"'<>]+@(?:localhost|127\.0\.0\.1|[A-Za-z0-9.\-]*\.(?:invalid|example))(?:[:/]|$)''',
+]
+
 # Falso positivo verificado: la regla "generic-api-key" marca las etiquetas
 # de imagen de ACR (acrunihomedev.azurecr.io/unihome-api:<SHA de 40 hex>) y
 # los digests sha256:<64 hex> que documentamos en docs/*.md y Memoria.md

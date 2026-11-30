@@ -37,4 +37,9 @@ internal sealed class FakeReparacionRepository : IReparacionRepository
         Items.Add(reparacion);
         return Task.CompletedTask;
     }
+
+    public Task<Reparacion?> FindByPhotoStorageKeyAsync(
+        string storageKey,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Items.SingleOrDefault(item => item.Photo?.StorageKey == storageKey));
 }

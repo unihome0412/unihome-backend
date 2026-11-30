@@ -110,6 +110,31 @@ internal sealed class MongoReparacionRepository : IReparacionRepository
         }
     }
 
+    public async Task<Reparacion?> FindByPhotoStorageKeyAsync(
+        string storageKey,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(storageKey);
+
+        try
+        {
+            var collection = await GetCollectionAsync(cancellationToken).ConfigureAwait(false);
+            var document = await collection
+                .Find(Builders<ReparacionDocument>.Filter.Eq(
+                    $"{MongoReparacionesSchema.PhotoField}.{MongoReparacionesSchema.PhotoStorageKeyField}",
+                    storageKey))
+                .FirstOrDefaultAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            return document is null ? null : ToDomain(document);
+        }
+        catch (MongoException exception)
+        {
+            LogStorageFailure(exception);
+            throw new StorageUnavailableException();
+        }
+    }
+
     private async Task<IMongoCollection<ReparacionDocument>> GetCollectionAsync(
         CancellationToken cancellationToken)
     {

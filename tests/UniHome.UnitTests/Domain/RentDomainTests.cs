@@ -35,6 +35,7 @@ public sealed class RentDomainTests
     [InlineData("2026-00")]
     [InlineData("26-11")]
     [InlineData("2026/11")]
+    [InlineData("0000-01")]
     [InlineData("")]
     public void Configure_PeriodoInvalido_DebeRechazarse(string periodo)
     {
