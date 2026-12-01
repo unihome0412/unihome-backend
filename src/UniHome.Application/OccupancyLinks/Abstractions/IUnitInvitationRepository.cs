@@ -14,4 +14,15 @@ public interface IUnitInvitationRepository
         CancellationToken cancellationToken = default);
 
     Task AddAsync(UnitInvitation invitation, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Bloque 4: vence de inmediato las invitaciones vigentes de estas unidades
+    /// (p. ej. al suspender/eliminar al propietario), sin reescribir las que ya
+    /// estaban vencidas. No reactiva nada al revertir: solo avanza
+    /// <c>expiresAt</c>, nunca lo retrocede.
+    /// </summary>
+    Task ExpireActiveByUnitIdsAsync(
+        IReadOnlyCollection<Guid> unitIds,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default);
 }

@@ -50,4 +50,15 @@ public sealed class InMemoryReparacionRepository : IReparacionRepository
 
         return Task.CompletedTask;
     }
+
+    public Task<Reparacion?> FindByPhotoStorageKeyAsync(
+        string storageKey,
+        CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+        {
+            var reparacion = _items.Values.SingleOrDefault(item => item.Photo?.StorageKey == storageKey);
+            return Task.FromResult(reparacion);
+        }
+    }
 }

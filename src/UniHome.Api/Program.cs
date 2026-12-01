@@ -28,6 +28,7 @@ using UniHome.Api.Errors;
 using UniHome.Api.HealthChecks;
 using UniHome.Api.Security;
 using UniHome.Application.Abstractions.RateLimiting;
+using UniHome.Application.AdminAudit;
 using UniHome.Application.Chat.Abstractions;
 using UniHome.Application.Chat.ListConversations;
 using UniHome.Application.Chat.ListMessages;
@@ -323,6 +324,7 @@ builder.Services.AddScoped<GetMySummaryService>();
 builder.Services.AddScoped<SearchAccountsService>();
 builder.Services.AddScoped<SetAccountStatusService>();
 builder.Services.AddScoped<EditAccountService>();
+builder.Services.AddScoped<AdminAuditRecorder>();
 builder.Services.AddScoped<ChangeMyUniversityService>();
 
 builder.Services
@@ -551,6 +553,27 @@ builder.Services.AddRateLimiter(options =>
             .WriteAsync(context.HttpContext, problem, cancellationToken)
             .ConfigureAwait(false);
     };
+
+    options.AddPolicy(
+        AuthRateLimitPolicies.Register,
+        httpContext =>
+        {
+            var limits = httpContext.RequestServices
+                .GetRequiredService<IOptions<AuthRateLimitOptions>>()
+                .Value;
+            var distributedLimiter = httpContext.RequestServices
+                .GetRequiredService<IDistributedRateLimiter>();
+            var partitionKey = GetClientPartitionKey(httpContext, limits.IpHashSalt);
+            var redisKey = $"unihome:rl:{AuthRateLimitPolicies.Register}:{partitionKey}";
+
+            return RateLimitPartition.Get(
+                redisKey,
+                key => new DistributedRateLimiterBridge(
+                    distributedLimiter,
+                    key,
+                    Math.Max(1, limits.RegisterPermitLimit),
+                    TimeSpan.FromSeconds(Math.Max(1, limits.RegisterWindowSeconds))));
+        });
 
     options.AddPolicy(
         AuthRateLimitPolicies.Login,

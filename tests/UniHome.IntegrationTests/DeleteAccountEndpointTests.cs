@@ -46,6 +46,11 @@ public sealed class DeleteAccountEndpointTests : IClassFixture<UniHomeApiFactory
         using var secondRefresh = await RefreshAsync(second.RefreshToken);
         Assert.Equal(HttpStatusCode.Unauthorized, firstRefresh.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, secondRefresh.StatusCode);
+
+        var entry = Assert.Single(
+            _factory.AdminAudit.Items, item => item.TargetAccountId == account.Id);
+        Assert.Equal(account.Id, entry.ActorAccountId);
+        Assert.Equal(UniHome.Domain.AdminAudit.AdminAuditAction.CuentaEliminada, entry.Action);
     }
 
     [Fact]
@@ -159,7 +164,7 @@ public sealed class DeleteAccountEndpointTests : IClassFixture<UniHomeApiFactory
         using var login = await AuthTestHelpers.LoginAsync(_client, email);
         var tokens = await AuthTestHelpers.ReadTokensAsync(login);
 
-        await _factory.OccupancyLinks.SaveAsync(
+        await _factory.OccupancyLinks.TryActivateAsync(
             OccupancyLink.CreateActive(account.Id, Guid.NewGuid(), DateTimeOffset.UtcNow));
 
         using var response = await DeleteAsync(
@@ -197,7 +202,7 @@ public sealed class DeleteAccountEndpointTests : IClassFixture<UniHomeApiFactory
             template: null,
             DateTimeOffset.UtcNow);
         await _factory.Units.AddAsync(unit);
-        await _factory.OccupancyLinks.SaveAsync(
+        await _factory.OccupancyLinks.TryActivateAsync(
             OccupancyLink.CreateActive(Guid.NewGuid(), unit.Id, DateTimeOffset.UtcNow));
 
         using var response = await DeleteAsync(

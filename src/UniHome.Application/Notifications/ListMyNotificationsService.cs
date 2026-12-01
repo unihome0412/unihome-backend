@@ -83,6 +83,11 @@ public sealed class ListMyNotificationsService
 
             if (RentPeriod.ComputePaymentState(share.AmountMxn, paid) == RentPaymentState.Registrado)
             {
+                // El pago se registró después de una consulta anterior que ya
+                // había generado el recordatorio: se retracta en vez de dejarlo
+                // visible con un periodo que ya está cubierto.
+                var reminderId = Notification.ComputeRentReminderId(accountId, link.UnitId, currentPeriodo);
+                await _notifications.DeleteByIdAsync(reminderId, cancellationToken).ConfigureAwait(false);
                 continue;
             }
 

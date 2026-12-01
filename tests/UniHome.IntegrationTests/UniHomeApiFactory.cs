@@ -5,6 +5,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using UniHome.Application.AdminAudit.Abstractions;
 using UniHome.Application.Chat.Abstractions;
 using UniHome.Application.Favorites.Abstractions;
 using UniHome.Application.Identity.Abstractions;
@@ -81,6 +82,8 @@ public class UniHomeApiFactory : WebApplicationFactory<Program>
 
     public InMemoryReparacionRepository Reparaciones { get; } = new();
 
+    public InMemoryAdminAuditRepository AdminAudit { get; } = new();
+
     public InMemoryConversationRepository Conversations { get; } = new();
 
     public InMemoryMessageRepository Messages { get; } = new();
@@ -153,6 +156,8 @@ public class UniHomeApiFactory : WebApplicationFactory<Program>
                 ["Admin:AccountIds:0"] = TestAdminAccountId.ToString("N"),
                 ["Redis:Enabled"] = "false",
                 ["Auth:RateLimit:IpHashSalt"] = "unihome-dev-test-salt-0123456789-abcdef",
+                ["Auth:RateLimit:RegisterPermitLimit"] = "1000",
+                ["Auth:RateLimit:RegisterWindowSeconds"] = "60",
                 ["Auth:RateLimit:LoginPermitLimit"] = "1000",
                 ["Auth:RateLimit:LoginWindowSeconds"] = "60",
                 ["Auth:RateLimit:RefreshPermitLimit"] = "1000",
@@ -236,6 +241,9 @@ public class UniHomeApiFactory : WebApplicationFactory<Program>
 
                 services.RemoveAll<IReparacionRepository>();
                 services.AddSingleton<IReparacionRepository>(Reparaciones);
+
+                services.RemoveAll<IAdminAuditRepository>();
+                services.AddSingleton<IAdminAuditRepository>(AdminAudit);
 
                 services.RemoveAll<IConversationRepository>();
                 services.AddSingleton<IConversationRepository>(Conversations);

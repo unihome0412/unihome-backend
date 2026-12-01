@@ -1,7 +1,10 @@
+using UniHome.Application.Abstractions.Caching;
+using UniHome.Application.AdminAudit;
 using UniHome.Application.Identity.Abstractions;
 using UniHome.Application.Identity.Exceptions;
 using UniHome.Application.OccupancyLinks.Abstractions;
 using UniHome.Application.Units.Abstractions;
+using UniHome.Domain.AdminAudit;
 using UniHome.Domain.Accounts;
 
 namespace UniHome.Application.Identity.DeleteAccount;
@@ -16,6 +19,9 @@ namespace UniHome.Application.Identity.DeleteAccount;
 /// activos: en ambos casos hay otra persona cuya ocupación depende de esta
 /// cuenta, y borrarla dejaría ese vínculo colgado. Un administrador (ARQ-004)
 /// no puede eliminar su propia cuenta por esta vía.
+/// Bloque 4: al eliminarse (ya sin inquilinos activos, por el rechazo
+/// anterior), vence de inmediato las invitaciones vigentes de sus unidades y
+/// saca sus propiedades del contenido público, igual que una suspensión.
 /// </summary>
 public sealed class DeleteAccountService
 {
@@ -28,6 +34,9 @@ public sealed class DeleteAccountService
     private readonly IAuthTokenSettings _tokenSettings;
     private readonly IOccupancyLinkRepository _occupancyLinks;
     private readonly IUnitRepository _units;
+    private readonly IUnitInvitationRepository _invitations;
+    private readonly IPublicCacheInvalidator _publicCache;
+    private readonly AdminAuditRecorder _audit;
     private readonly IAdminAccessChecker _adminAccess;
     private readonly ISystemClock _clock;
 
@@ -39,6 +48,9 @@ public sealed class DeleteAccountService
         IAuthTokenSettings tokenSettings,
         IOccupancyLinkRepository occupancyLinks,
         IUnitRepository units,
+        IUnitInvitationRepository invitations,
+        IPublicCacheInvalidator publicCache,
+        AdminAuditRecorder audit,
         IAdminAccessChecker adminAccess,
         ISystemClock clock)
     {
@@ -49,6 +61,9 @@ public sealed class DeleteAccountService
         _tokenSettings = tokenSettings;
         _occupancyLinks = occupancyLinks;
         _units = units;
+        _invitations = invitations;
+        _publicCache = publicCache;
+        _audit = audit;
         _adminAccess = adminAccess;
         _clock = clock;
     }
@@ -125,6 +140,24 @@ public sealed class DeleteAccountService
             .ConfigureAwait(false);
 
         await DenylistSessionsAsync(revokedSessionIds, cancellationToken).ConfigureAwait(false);
+
+        if (ownedUnits.Count > 0)
+        {
+            await _invitations
+                .ExpireActiveByUnitIdsAsync(
+                    ownedUnits.Select(unit => unit.Id).ToArray(),
+                    now,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        await _publicCache
+            .EvictAsync(PublicCacheTags.Exploration, CancellationToken.None)
+            .ConfigureAwait(false);
+
+        await _audit
+            .RecordAsync(account.Id, AdminAuditAction.CuentaEliminada, account.Id, cancellationToken: cancellationToken)
+            .ConfigureAwait(false);
 
         return DeleteAccountResult.Deleted();
     }

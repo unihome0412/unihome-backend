@@ -1,5 +1,6 @@
 using MongoDB.Bson;
 using UniHome.Infrastructure.Persistence.Mongo;
+using UniHome.Infrastructure.Persistence.Mongo.AdminAudit;
 using UniHome.Infrastructure.Persistence.Mongo.Chat;
 using UniHome.Infrastructure.Persistence.Mongo.Migrations;
 using UniHome.Infrastructure.Persistence.Mongo.Exploration;
@@ -33,7 +34,8 @@ public sealed class MongoMigrationRegistryTests
                 MongoOccupancyMigration.Version,
                 MongoRentalsMigration.Version,
                 MongoReparacionesMigration.Version,
-                MongoNotificationsMigration.Version
+                MongoNotificationsMigration.Version,
+                MongoAdminAuditMigration.Version
             ],
             registry.Migrations.Select(migration => migration.Version));
         Assert.Equal(MongoIdentityMigration.Definition.Checksum, registry.Migrations[0].Checksum);
@@ -47,6 +49,7 @@ public sealed class MongoMigrationRegistryTests
         Assert.Equal(MongoRentalsMigration.Definition.Checksum, registry.Migrations[8].Checksum);
         Assert.Equal(MongoReparacionesMigration.Definition.Checksum, registry.Migrations[9].Checksum);
         Assert.Equal(MongoNotificationsMigration.Definition.Checksum, registry.Migrations[10].Checksum);
+        Assert.Equal(MongoAdminAuditMigration.Definition.Checksum, registry.Migrations[11].Checksum);
         Assert.Contains(MongoIdentitySchema.AccountsCollection, registry.ManagedCollections);
         Assert.Contains(MongoIdentitySchema.AccountRecoveryCollection, registry.ManagedCollections);
         Assert.Contains(MongoUniversitySchema.Collection, registry.ManagedCollections);
@@ -65,6 +68,22 @@ public sealed class MongoMigrationRegistryTests
         Assert.Contains(MongoRentalsSchema.PaymentsCollection, registry.ManagedCollections);
         Assert.Contains(MongoNotificationsSchema.NotificationsCollection, registry.ManagedCollections);
         Assert.Contains(MongoReparacionesSchema.ReparacionesCollection, registry.ManagedCollections);
+        Assert.Contains(MongoAdminAuditSchema.Collection, registry.ManagedCollections);
+    }
+
+    [Fact]
+    public void M13_DebeDeclararElValidadorJsonSchema()
+    {
+        // Regresión del bug real detectado al correr esta migración contra un
+        // Mongo local: Definition se declaraba antes que Validator en el
+        // archivo fuente, y la inicialización estática de C# en orden textual
+        // capturaba null. Se corrigió reordenando los miembros; esta prueba
+        // evita que alguien vuelva a introducir el mismo orden por accidente.
+        var collection = Assert.Single(MongoAdminAuditMigration.Definition.Collections);
+
+        Assert.NotNull(collection.Validator);
+        Assert.Equal(MongoValidatorDefinition.StrictLevel, collection.Validator!.ValidationLevel);
+        Assert.Equal(MongoValidatorDefinition.ErrorAction, collection.Validator.ValidationAction);
     }
 
     [Fact]
@@ -90,7 +109,10 @@ public sealed class MongoMigrationRegistryTests
             // publicada en ningún entorno, así que se referencia en vivo en
             // vez de fijar un literal (igual que M08-001...M12-001 en el
             // commit que las introdujo).
-            [MongoReparacionesMigration.Version] = MongoReparacionesMigration.Definition.Checksum
+            [MongoReparacionesMigration.Version] = MongoReparacionesMigration.Definition.Checksum,
+            // M13-001 (bitácora de auditoría, Bloque 4): misma situación,
+            // tampoco está publicada aún.
+            [MongoAdminAuditMigration.Version] = MongoAdminAuditMigration.Definition.Checksum
         };
 
         Assert.Equal(

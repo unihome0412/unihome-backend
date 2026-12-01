@@ -1,12 +1,13 @@
 using UniHome.Application.Reparaciones;
+using UniHome.Application.Units.Photos;
 using UniHome.Domain.Reparaciones;
 
 namespace UniHome.Api.Contracts.Reparaciones;
 
-public sealed record ReparacionFotoResponse(string ContentType, long SizeBytes)
+public sealed record ReparacionFotoResponse(string PhotoRef, string ContentType, long SizeBytes)
 {
     public static ReparacionFotoResponse FromDomain(ReparacionFoto photo) =>
-        new(photo.ContentType, photo.SizeBytes);
+        new(PhotoReference.Encode(photo.StorageKey), photo.ContentType, photo.SizeBytes);
 }
 
 public sealed record ReparacionResponse(

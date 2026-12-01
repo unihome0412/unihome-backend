@@ -11,13 +11,15 @@ humana, con los hechos que `az` devolvió y las decisiones detrás.
 | Recurso | Nombre | Tipo | Notas |
 |---|---|---|---|
 | Log Analytics | `log-unihome-dev` | `Microsoft.OperationalInsights/workspaces` | SKU `PerGB2018`, retención 30 días. |
-| Container Registry | `acrunihomedev` | `Microsoft.ContainerRegistry/registries` | SKU `Basic`, `adminUserEnabled: true` (ver nota de seguridad abajo). |
+| Container Registry | `acrunihomedev` | `Microsoft.ContainerRegistry/registries` | SKU `Basic`, `adminUserEnabled: false` (corregido, ver nota de seguridad abajo). |
 | Entorno de Container Apps | `cae-unihome-dev` | `Microsoft.App/managedEnvironments` | Perfil de carga `Consumption`, IP estática `20.81.111.105`, dominio por defecto `agreeablesky-4cd63e24.eastus.azurecontainerapps.io`. |
 | Container App | `unihome-api` | `Microsoft.App/containerApps` | Identidad administrada asignada por el sistema; única réplica en este momento. |
+| Application Insights | `appi-unihome-dev` | `Microsoft.Insights/components` | Workspace-based sobre `log-unihome-dev`, `kind: web`, East US. Creado el 2026-11-30 (Bloque 4) con `az monitor app-insights component create`, no con el Bicep completo (ver más abajo). |
 
-No hay ningún otro recurso en el grupo (confirmado con `az resource list
---resource-group rg-unihome-dev`): ni Application Insights, ni un Application
-Gateway/Front Door independiente, ni una cuenta de CDN de Azure.
+No hay ningún otro recurso en el grupo que no esté en esta tabla (confirmado
+con `az resource list --resource-group rg-unihome-dev` el 2026-11-27, y
+reconfirmado tras agregar Application Insights el 2026-11-30): ni un
+Application Gateway/Front Door independiente, ni una cuenta de CDN de Azure.
 
 ## Balanceador de carga: el ingress de Container Apps
 
@@ -107,22 +109,39 @@ deliberada: **nunca se entrega la URL de Cloudinary al cliente.**
 Ver [`docs/dec-04-cloudinary.md`](dec-04-cloudinary.md) para la decisión
 completa y los límites del plan Free.
 
-## Observabilidad hoy (antes de este bloque)
+## Observabilidad
 
 - **Logs de la app:** van del Container App al entorno
   (`appLogsConfiguration.destination: log-analytics`) y de ahí a
-  `log-unihome-dev`. No hay métricas ni trazas distribuidas: no hay
-  Application Insights configurado (`appInsightsConfiguration: null` en
-  `az containerapp env show`).
+  `log-unihome-dev`.
 - **Salud:** las sondas `liveness`/`readiness` del Container App llaman a
   `/health/live` y `/health/ready` cada 10 s (ver `HealthResponseWriter`, que
   desde el Bloque 2 también incluye la versión desplegada).
+- **Métricas y trazas (Bloque 4, 2026-11-30):** `appi-unihome-dev`
+  (`Microsoft.Insights/components`, workspace-based sobre `log-unihome-dev`,
+  East US) es el primer y único recurso de Application Insights del grupo.
+  Se creó con `az monitor app-insights component create --workspace
+  <id de log-unihome-dev>`, **no** aplicando `infra/main.bicep` completo con
+  `az deployment group create` — decisión explícita para no re-evaluar en la
+  misma operación el ACR y la Container App, ya corregidos fuera de banda en
+  el Bloque 3 (ver incidentes en `Memoria.md`). El Bicep se actualizó solo
+  como documentación del estado real (recurso `appInsights` nuevo en
+  `infra/main.bicep`), sin aplicarse contra Azure.
 
-La adición de OpenTelemetry con exportador a Azure Monitor (este mismo
-bloque) añade trazas/métricas **solo si se configura una cadena de conexión
-de Application Insights**; sin ella, queda desactivado por diseño — ningún
-recurso de Application Insights se crea todavía (ver sección siguiente y
-`Memoria.md`/el PR de este bloque para la aprobación pendiente).
+  La cadena de conexión se guardó como secreto de la Container App
+  (`appinsights-connection-string`, `az containerapp secret set`) en una
+  operación separada de solo-secreto: guardar un secreto no reinicia la
+  Container App ni crea una revisión nueva por sí solo (confirmado leyendo
+  `latestRevisionName` antes/después — sin cambio; Azure además lo advierte
+  explícitamente: *"must be restarted in order for secret changes to take
+  effect"*). La variable de entorno que lo referencia
+  (`Observability__ApplicationInsightsConnectionString`, vía `secretRef`) se
+  agrega en la misma `az containerapp update` que despliega la imagen nueva,
+  para que ambos cambios lleguen en una sola revisión. OpenTelemetry con
+  exportador a Azure Monitor (código del Bloque 3,
+  `src/UniHome.Api/Program.cs`) se activa automáticamente en cuanto esa
+  variable está presente — `ObservabilityOptions.IsEnabled` depende solo de
+  que la cadena de conexión no esté vacía.
 
 ## Hallazgos de seguridad notados al escribir el Bicep
 

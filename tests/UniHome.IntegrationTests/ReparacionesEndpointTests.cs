@@ -65,6 +65,46 @@ public sealed class ReparacionesEndpointTests : IClassFixture<UniHomeApiFactory>
         var foto = document.RootElement.GetProperty("foto");
         Assert.Equal("image/png", foto.GetProperty("contentType").GetString());
         Assert.True(foto.GetProperty("sizeBytes").GetInt64() > 0);
+        Assert.False(string.IsNullOrWhiteSpace(foto.GetProperty("photoRef").GetString()));
+    }
+
+    [Fact]
+    public async Task DescargarFoto_ComoPropietarioOInquilinoActivo_DebeEntregarlaPrivada()
+    {
+        var ownerToken = await AuthenticateAsync($"reparaciones.fotoowner.{Guid.NewGuid():N}@uni.edu");
+        var tenantToken = await AuthenticateAsync($"reparaciones.fototenant.{Guid.NewGuid():N}@uni.edu");
+        var otherToken = await AuthenticateAsync($"reparaciones.fotootro.{Guid.NewGuid():N}@uni.edu");
+        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ownerToken);
+        var universityId = await SeedUniversityAsync();
+        var propertyId = await CreatePropertyAsync(universityId);
+        var unitId = await CreateUnitAsync(propertyId);
+        var code = await GetInvitationCodeAsync(unitId);
+
+        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tenantToken);
+        await JoinUnitAsync(code);
+        using var create = await CreateReparacionAsync(
+            unitId, "Chapa", "No cierra", withPhoto: true);
+        using var createDocument = JsonDocument.Parse(await create.Content.ReadAsStringAsync());
+        var photoRef = createDocument.RootElement.GetProperty("foto").GetProperty("photoRef").GetString();
+
+        _client.DefaultRequestHeaders.Authorization = null;
+        using var withoutSession = await _client.GetAsync($"/api/v1/fotos/{photoRef}");
+        Assert.Equal(HttpStatusCode.Unauthorized, withoutSession.StatusCode);
+
+        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", otherToken);
+        using var foreign = await _client.GetAsync($"/api/v1/fotos/{photoRef}");
+        Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+
+        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ownerToken);
+        using var asOwner = await _client.GetAsync($"/api/v1/fotos/{photoRef}");
+        Assert.Equal(HttpStatusCode.OK, asOwner.StatusCode);
+        Assert.Equal(PngBytes, await asOwner.Content.ReadAsByteArrayAsync());
+        Assert.Contains("no-store", asOwner.Headers.CacheControl?.ToString());
+        Assert.Contains("private", asOwner.Headers.CacheControl?.ToString());
+
+        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tenantToken);
+        using var asTenant = await _client.GetAsync($"/api/v1/fotos/{photoRef}");
+        Assert.Equal(HttpStatusCode.OK, asTenant.StatusCode);
     }
 
     [Fact]

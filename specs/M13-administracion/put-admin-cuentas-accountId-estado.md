@@ -10,15 +10,14 @@
 ## Autenticación y autorización
 
 Policy **Admin** a nivel de clase (ver [`get-admin-cuentas.md`](get-admin-cuentas.md)).
-**Hallazgo de seguridad real (evidencia de código, no una suposición):**
-`SetAccountStatusService.SetStatusAsync(targetAccountId, suspender, ...)`
-no recibe el id del administrador que llama ni lo compara contra
-`targetAccountId`. **Hoy no existe en el código ninguna restricción que
-impida que un administrador se autosuspenda** a través de este endpoint
-(el README confirma esto como pendiente: "Pendiente" explícito está
-documentado para la autoeliminación de HU-096, pero la autosuspensión de
-M13 no tiene ni siquiera esa mención — este spec la deja constatada con
-evidencia de código para que el Bloque 4 la cierre).
+**Cerrado en el Bloque 4 de la auditoría:**
+`SetAccountStatusService.SetStatusAsync(callerAccountId, targetAccountId, suspender, ...)`
+ahora recibe el id del administrador autenticado (`AdminCuentasController.SetStatus`
+lo obtiene de `TryGetAccountId`, nunca del cuerpo de la petición) y rechaza
+con `403` si `callerAccountId == targetAccountId`, antes de tocar
+`IAccountRepository`. Un administrador ya no puede suspender, reactivar
+ni de cualquier otra forma cambiar el estado de su propia cuenta a través
+de este endpoint.
 
 ## Request
 
@@ -43,7 +42,7 @@ Parámetro de ruta `accountId` (`Guid`). Body JSON
 |---|---|
 | 400 | La cuenta ya está suspendida/activa, o está eliminada (no admite cambio de estado). |
 | 401 | Sin sesión válida. |
-| 403 | La cuenta no tiene privilegio administrativo. |
+| 403 | La cuenta no tiene privilegio administrativo, o el administrador intenta cambiar el estado de su propia cuenta. |
 | 404 | La cuenta objetivo no existe. |
 | 409 | La cuenta cambió entre la lectura y la escritura (versión optimista obsoleta); la escritura se rechaza. |
 | 413 | Solicitud excede 8 KB. |
@@ -62,10 +61,28 @@ Parámetro de ruta `accountId` (`Guid`). Body JSON
   la suspensión falló (razón `"account_reactivation_cleanup"`). Si esa
   limpieza falla, la cuenta permanece `Suspended` y la operación puede
   reintentarse; nunca se activa con sesiones residuales vivas.
-- Reutiliza `cuentas` (`M01-001`); sin migración nueva. Cada escritura de
-  cuenta comprueba la versión optimista leída; una confirmación de correo,
+- Cada escritura de cuenta comprueba la versión optimista leída; una confirmación de correo,
   edición de perfil o reset concurrente no puede sobrescribir el estado
-  `Suspended`/`Deleted` con una instantánea obsoleta.
+  `Suspended`/`Deleted` con una instantánea obsoleta. Un conflicto de versión
+  responde `409` y no ejecuta efectos secundarios de la suspensión/reactivación.
+- **Cascada sobre unidades y propiedades (Bloque 4):** al suspender, se
+  vencen de inmediato (`expiresAt = ahora`) las invitaciones vigentes de
+  todas las unidades del propietario (`IUnitInvitationRepository.ExpireActiveByUnitIdsAsync`)
+  y se evicta por tag el output cache público (`IPublicCacheInvalidator`,
+  `PublicCacheTags.Exploration`), así que sus unidades/propiedades
+  desaparecen de inmediato de exploración (mapa, lista, tarjeta) y de la
+  ficha autenticada (`GetUnitCardService`/`GetUnitDetailService`/
+  `ExploreUnitsService` filtran por `IAccountRepository.ListBlockedIdsAsync`/
+  `FindAccessStateAsync`), sin esperar el TTL del cache. Al reactivar
+  también se evicta el mismo tag para que las propiedades reaparezcan de
+  inmediato, pero las invitaciones que ya vencieron **no se reviven**:
+  quien tenía un código antes de la suspensión debe pedir uno nuevo al
+  propietario. **Decisión deliberada:** los inquilinos ya activos (con
+  `OccupancyLink` vigente) no se expulsan ni se tocan al suspender o
+  reactivar; solo se bloquea la unión de inquilinos *nuevos* y la
+  visibilidad pública. Ver Memoria.md, incidente del Bloque 4.
+- Reutiliza `cuentas` (`M01-001`), `unidades` (`M05-001`) e
+  `invitaciones_unidad` (`M09-001`); sin migración nueva.
 
 ## Controles de seguridad aplicados
 
@@ -74,10 +91,16 @@ Parámetro de ruta `accountId` (`Guid`). Body JSON
   uso de un token ya emitido.
 - Al reactivar, limpieza de sesiones residuales antes de escribir `Active`;
   un fallo de esa limpieza mantiene la cuenta suspendida.
-- **Gap de seguridad real detectado (a cerrar en Bloque 4):** no existe
-  restricción de autosuspensión administrativa; un administrador puede
-  suspender su propia cuenta a través de este endpoint sin ninguna
-  verificación adicional en el código actual.
+- **Autosuspensión bloqueada (Bloque 4):** `callerAccountId == targetAccountId`
+  devuelve `403` antes de leer o modificar la cuenta; cubierto por
+  `SetStatusAsync_UnAdminIntentaCambiarSuPropioEstado_DevuelveForbidden` y
+  `CambiarEstado_UnAdminSobreSuPropiaCuenta_DebeResponder403`.
+- **Cascada de suspensión (Bloque 4):** invitaciones vencidas de inmediato
+  y contenido público invalidado; cubierto por
+  `SetStatusAsync_Suspender_VenceLasInvitacionesVigentesYEvictaElCachePublico`,
+  `SetStatusAsync_Reactivar_EvictaElCachePublicoParaQueLasPropiedadesReaparezcan`
+  y, de punta a punta vía HTTP,
+  `tests/UniHome.IntegrationTests/AccountStatusCascadeEndpointTests.cs::Suspender_OcultaDeInmediatoYRechazaUnirse_Reactivar_Restaura_SinRevivirElCodigo`.
 
 ## Pruebas que la cubren
 
@@ -89,14 +112,18 @@ Parámetro de ruta `accountId` (`Guid`). Body JSON
   `SetStatusAsync_ReactivarUnaCuentaEliminada_DevuelveValidationFailed`,
   `SetStatusAsync_ReactivarConSesionResidual_RevocaAntesDeActivar`,
   `SetStatusAsync_ReactivarSiFallaLaRevocacion_MantieneCuentaSuspendida`,
-  `ActualizacionObsoleta_TrasSuspension_NoResucitaLaCuenta`).
+  `ActualizacionObsoleta_TrasSuspension_NoResucitaLaCuenta`,
+  `SetStatusAsync_SuspenderConConflictoCAS_NoEjecutaEfectosSecundarios`,
+  `SetStatusAsync_ReactivarConConflictoCAS_RevocaResidualesPeroNoEvictaNiAudita`,
+  `SetStatusAsync_UnAdminIntentaCambiarSuPropioEstado_DevuelveForbidden`).
 - Integración: `tests/UniHome.IntegrationTests/AdminCuentasEndpointTests.cs`
   (`Suspender_ComoAdmin_DebeResponder200YRevocarSesionesDelUsuario`,
   `Reactivar_SobreCuentaSuspendida_DebeResponder200YVolverActiva`,
   `CambiarEstado_CuentaInexistente_DebeResponder404`,
-  `CambiarEstado_SinPrivilegioAdministrativo_DebeResponder403`).
+  `CambiarEstado_SinPrivilegioAdministrativo_DebeResponder403`,
+  `CambiarEstado_UnAdminSobreSuPropiaCuenta_DebeResponder403`).
+- Conflictos CAS: `tests/UniHome.IntegrationTests/ConcurrencyConflictEndpointTests.cs`
+  (`SuspenderCuenta_ConflictoDeVersion_DebeResponder409`,
+  `ReactivarCuenta_ConflictoDeVersion_DebeResponder409`).
 - Seguridad: cubierto por el recorrido dinámico de ZAP y la gramática
-  RESTler sobre el documento OpenAPI. **No se encontró ninguna prueba que
-  verifique el bloqueo de autosuspensión administrativa**, porque esa
-  restricción no existe todavía en el código (ver "Controles de
-  seguridad aplicados"); queda como hallazgo abierto para el Bloque 4.
+  RESTler sobre el documento OpenAPI.

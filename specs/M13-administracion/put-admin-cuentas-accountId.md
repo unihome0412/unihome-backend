@@ -10,15 +10,17 @@
 ## Autenticación y autorización
 
 Policy **Admin** a nivel de clase (ver [`get-admin-cuentas.md`](get-admin-cuentas.md)).
-**Hallazgo de seguridad real (evidencia de código, no una suposición):**
-`EditAccountService.EditAsync` no recibe ni valida el id del administrador
-que realiza la llamada contra el `accountId` objetivo; **no existe hoy en
-el código ninguna restricción que impida que un administrador edite su
-propia cuenta** (no hay un caso análogo a "autoeliminación" aquí, pero
-tampoco hay registro de quién hizo el cambio en `Account`). Esto es
-relevante para el Bloque 4 (seguridad): a diferencia de
-`PUT .../estado` (ver spec siguiente), aquí ni siquiera se discute la
-restricción en el README actual.
+**Parcialmente cerrado en el Bloque 4:** `EditAccountService.EditAsync`
+ahora recibe `callerAccountId` (del claim `sub`, nunca del cuerpo) y lo usa
+para registrar en `bitacora_admin` (M13-001) quién hizo el cambio y qué
+campos tocó (nunca los valores reales de correo/nombre). **Sigue sin
+existir una restricción que impida que un administrador edite su propia
+cuenta** — a diferencia de `PUT .../estado` (autosuspensión, sí bloqueada)
+y de la autoeliminación (`DeleteAccountResult.AdminCannotSelfDelete`),
+editar el propio nombre/correo no tiene un efecto destructivo equivalente
+(no revoca sesiones, no saca nada del contenido público), así que no se
+incluyó en el alcance explícito de este bloque; queda como hallazgo menor
+documentado, no corregido.
 
 ## Request
 
@@ -57,20 +59,28 @@ con `NombreCompleto` y `Correo`. `RequestSizeLimit(8 * 1024)`.
 
 ## Reglas de negocio
 
-- Reutiliza `cuentas` (`M01-001`); sin migración nueva.
+- Reutiliza `cuentas` (`M01-001`) para el propio cambio; sin migración
+  nueva para esta operación en sí (la bitácora del Bloque 4 usa `M13-001`,
+  compartida con suspender/reactivar/eliminar).
 - No dispara revocación de sesiones (a diferencia de suspender): editar
   nombre/correo no invalida el token de acceso ya emitido en esta
   implementación actual.
+- **Bloque 4:** si el correo cambia, se resetea `IsEmailConfirmed` y se
+  emite/envía un verificador nuevo (ver HU-074 en Memoria.md); el correo
+  nuevo nunca heredaba la confirmación del anterior antes de este cierre.
 
 ## Controles de seguridad aplicados
 
 - Autorización por función en `/admin/*`.
 - Unicidad de correo verificada en escritura (`DuplicateEmailException`),
   no solo en el documento inicial.
-- **Gap de seguridad real detectado (a cerrar en Bloque 4):** no hay
-  restricción de que un administrador no pueda editarse a sí mismo ni
-  registro de auditoría (actor) del cambio; tampoco se registra qué
-  administrador hizo la edición.
+- **Bitácora de auditoría (Bloque 4):** cada edición exitosa registra en
+  `bitacora_admin` quién la hizo (`callerAccountId`) y qué campos cambiaron
+  (`"campos: correo, nombre"`), nunca los valores reales.
+- **Gap menor sin cerrar (documentado, no corregido):** no hay restricción
+  de que un administrador no pueda editarse a sí mismo; se evaluó y se
+  dejó fuera de alcance porque editar el propio nombre/correo no tiene un
+  efecto destructivo equivalente al de autosuspenderse o autoeliminarse.
 
 ## Pruebas que la cubren
 

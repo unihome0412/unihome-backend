@@ -33,6 +33,7 @@ Query (`ExploracionQuery`): igual que `mapa`, más `page` (≥1, por defecto 1) 
 - Mismo filtro de visibilidad pública (`Aprobada` + `Disponible`) que `mapa`.
 - Orden: sin distancia al final, luego por distancia, luego por precio, luego por `Id` (orden determinista para paginar).
 - `arrendadorVerificado` viene de `IVerificationRepository.ListApprovedOwnerIdsAsync` (expediente M06 aprobado).
+- **Bloque 4:** también se excluyen las unidades cuyo propietario esté `Suspended`/`Deleted` (`IAccountRepository.ListBlockedIdsAsync`), aunque la unidad siga `Aprobada`/`Disponible`.
 
 ## Controles de seguridad aplicados
 - `Cache-Control: no-store` cuando hay sesión, para no exponer `esFavorito` de una cuenta a otra vía caché compartida.

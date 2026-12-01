@@ -324,6 +324,47 @@ internal sealed class MongoAccountRepository : IAccountRepository
         }
     }
 
+    public async Task<IReadOnlySet<Guid>> ListBlockedIdsAsync(
+        IReadOnlyCollection<Guid> accountIds,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(accountIds);
+
+        if (accountIds.Count == 0)
+        {
+            return new HashSet<Guid>();
+        }
+
+        try
+        {
+            var collection = await GetCollectionAsync(cancellationToken).ConfigureAwait(false);
+            var ids = accountIds
+                .Select(id => id.ToString("N", CultureInfo.InvariantCulture))
+                .ToArray();
+            var filter = Builders<AccountDocument>.Filter.And(
+                Builders<AccountDocument>.Filter.In(document => document.Id, ids),
+                Builders<AccountDocument>.Filter.Ne(
+                    document => document.Status,
+                    AccountStatus.Active.ToString()));
+
+            var projection = Builders<AccountDocument>.Projection.Include(document => document.Id);
+            var documents = await collection
+                .Find(filter)
+                .Project<BsonDocument>(projection)
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            return documents
+                .Select(document => Guid.ParseExact(document["_id"].AsString, "N"))
+                .ToHashSet();
+        }
+        catch (MongoException exception)
+        {
+            LogStorageFailure(exception);
+            throw new StorageUnavailableException();
+        }
+    }
+
     private async Task<IMongoCollection<AccountDocument>> GetCollectionAsync(
         CancellationToken cancellationToken,
         bool validateIndexes = true)

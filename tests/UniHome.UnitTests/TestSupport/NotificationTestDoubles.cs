@@ -21,4 +21,10 @@ internal sealed class FakeNotificationRepository : INotificationRepository
             .Where(notification => notification.RecipientAccountId == recipientAccountId)
             .OrderByDescending(notification => notification.CreatedAt)
             .ToArray());
+
+    public Task DeleteByIdAsync(Guid notificationId, CancellationToken cancellationToken = default)
+    {
+        Items.RemoveAll(item => item.Id == notificationId);
+        return Task.CompletedTask;
+    }
 }

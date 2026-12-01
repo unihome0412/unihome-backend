@@ -34,6 +34,7 @@ Body JSON (`EliminarCuentaRequest`): `contrasena`, `confirmacionPerdidaInformaci
 - Borrado lógico (`AccountStatus.Deleted`); revoca **todas** las sesiones en todos los dispositivos (a diferencia de `logout`, que solo revoca la sesión actual).
 - Tras eliminar, la cuenta no puede iniciar sesión, renovar tokens ni seguir usando un access token emitido antes (BE-SEC-008: el estado se revisa en cada petición autenticada).
 - `409` si la cuenta tiene un vínculo de ocupación activo como inquilino, o si alguna de sus propiedades todavía tiene inquilinos activos (hay otra persona cuya ocupación depende de esta cuenta).
+- **Cascada tras eliminar (Bloque 4):** justo porque el `409` anterior ya garantiza que ninguna unidad propia tiene inquilinos activos, al eliminarse se vencen de inmediato las invitaciones vigentes de sus unidades (`IUnitInvitationRepository.ExpireActiveByUnitIdsAsync`) y se evicta el output cache público (`PublicCacheTags.Exploration`), igual que una suspensión administrativa (ver `put-admin-cuentas-accountId-estado.md`).
 - **Pendiente:** la política de retención/anonimización de datos (ADR-005) no está implementada — ver Bloque 4 de esta auditoría.
 
 ## Controles de seguridad aplicados
@@ -43,6 +44,8 @@ Body JSON (`EliminarCuentaRequest`): `contrasena`, `confirmacionPerdidaInformaci
 - Revocación total de sesiones al eliminar.
 
 ## Pruebas que la cubren
-- Unitarias: `tests/UniHome.UnitTests/Application/DeleteAccountServiceTests.cs`.
+- Unitarias: `tests/UniHome.UnitTests/Application/DeleteAccountServiceTests.cs`
+  (incluye `Delete_SinInquilinosActivos_VenceInvitacionesVigentesYEvictaElCachePublico`,
+  Bloque 4).
 - Integración: `tests/UniHome.IntegrationTests/DeleteAccountEndpointTests.cs`.
 - Seguridad: recorrido dinámico de ZAP sobre el catálogo OpenAPI real; esta ruta además está en el set `AUTHENTICATED_OPERATIONS` de `tools/ci/zap_dast.py` como caso explícito de operación autenticada; gramática RESTler generada del mismo documento.
