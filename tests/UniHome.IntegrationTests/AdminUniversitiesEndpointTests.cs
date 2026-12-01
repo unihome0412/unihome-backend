@@ -221,11 +221,11 @@ public sealed class AdminUniversitiesEndpointTests : IClassFixture<UniHomeApiFac
     public async Task Listar_ConAdminSuspendido_DebeResponder401AunqueElTokenSigaVigente()
     {
         var admin = await AuthenticateAsAdminAsync();
+        var suspended = TestAccountFactory.WithStatus(admin, AccountStatus.Suspended);
 
         try
         {
-            await _factory.Accounts.UpdateAsync(
-                TestAccountFactory.WithStatus(admin, AccountStatus.Suspended));
+            await _factory.Accounts.UpdateAsync(suspended);
 
             using var response = await _client.GetAsync("/api/v1/admin/universidades");
 
@@ -233,7 +233,8 @@ public sealed class AdminUniversitiesEndpointTests : IClassFixture<UniHomeApiFac
         }
         finally
         {
-            await _factory.Accounts.UpdateAsync(admin);
+            await _factory.Accounts.UpdateAsync(
+                TestAccountFactory.WithStatus(suspended, AccountStatus.Active));
         }
     }
 
@@ -241,11 +242,11 @@ public sealed class AdminUniversitiesEndpointTests : IClassFixture<UniHomeApiFac
     public async Task Listar_ConAdminEliminado_DebeResponder401AunqueElTokenSigaVigente()
     {
         var admin = await AuthenticateAsAdminAsync();
+        var deleted = TestAccountFactory.WithStatus(admin, AccountStatus.Deleted);
 
         try
         {
-            await _factory.Accounts.UpdateAsync(
-                TestAccountFactory.WithStatus(admin, AccountStatus.Deleted));
+            await _factory.Accounts.UpdateAsync(deleted);
 
             using var response = await _client.GetAsync("/api/v1/admin/universidades");
 
@@ -253,7 +254,8 @@ public sealed class AdminUniversitiesEndpointTests : IClassFixture<UniHomeApiFac
         }
         finally
         {
-            await _factory.Accounts.UpdateAsync(admin);
+            await _factory.Accounts.UpdateAsync(
+                TestAccountFactory.WithStatus(deleted, AccountStatus.Active));
         }
     }
 

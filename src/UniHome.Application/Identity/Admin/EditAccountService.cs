@@ -94,6 +94,10 @@ public sealed class EditAccountService
             return OperationResult<Account>.ValidationFailed(
                 "correo", "El correo ya está en uso por otra cuenta.");
         }
+        catch (AccountConcurrencyException)
+        {
+            return OperationResult<Account>.Conflict();
+        }
 
         if (emailChanged && rawCode is not null)
         {

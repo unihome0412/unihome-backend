@@ -2,6 +2,7 @@ using UniHome.Application.Abstractions.Caching;
 using UniHome.Application.AdminAudit;
 using UniHome.Application.Common;
 using UniHome.Application.Identity.Abstractions;
+using UniHome.Application.Identity.Exceptions;
 using UniHome.Application.OccupancyLinks.Abstractions;
 using UniHome.Application.Units.Abstractions;
 using UniHome.Domain.AdminAudit;
@@ -110,7 +111,14 @@ public sealed class SetAccountStatusService
 
             // La cuenta sigue Suspended hasta que la revocación termine; si falla,
             // el estado no se modifica y la operación puede reintentarse.
-            await _accounts.UpdateAsync(account, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await _accounts.UpdateAsync(account, cancellationToken).ConfigureAwait(false);
+            }
+            catch (AccountConcurrencyException)
+            {
+                return OperationResult<Account>.Conflict();
+            }
 
             // Las propiedades vuelven a aparecer en el contenido público de
             // inmediato; las invitaciones ya vencidas no se reviven.
@@ -128,7 +136,14 @@ public sealed class SetAccountStatusService
         // En suspensión se actualiza primero el estado: cualquier login concurrente
         // ya encontrará la cuenta bloqueada. Las sesiones existentes se revocan
         // después; si esa escritura falla, la reactivación limpia lo residual.
-        await _accounts.UpdateAsync(account, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await _accounts.UpdateAsync(account, cancellationToken).ConfigureAwait(false);
+        }
+        catch (AccountConcurrencyException)
+        {
+            return OperationResult<Account>.Conflict();
+        }
 
         var revokedSessionIds = await _sessions
             .RevokeAllForAccountAsync(account.Id, _clock.UtcNow, SuspensionReason, cancellationToken)

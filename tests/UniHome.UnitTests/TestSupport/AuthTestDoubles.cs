@@ -16,7 +16,8 @@ internal static class AccountTestData
         string password = Password,
         AccountStatus status = AccountStatus.Active,
         bool emailConfirmed = true,
-        DateOnly? birthDate = null) =>
+        DateOnly? birthDate = null,
+        long version = 1) =>
         Account.Restore(
             Guid.NewGuid(),
             "Ana López",
@@ -30,7 +31,8 @@ internal static class AccountTestData
             Now,
             emailConfirmed ? Now : null,
             emailVerification: null,
-            verificationResendAttempts: []);
+            verificationResendAttempts: [],
+            version: version);
 
     public static Account WithStatus(Account account, AccountStatus status) =>
         Account.Restore(
@@ -46,7 +48,10 @@ internal static class AccountTestData
             account.CreatedAt,
             account.EmailConfirmedAt,
             account.EmailVerification,
-            account.VerificationResendAttempts);
+            account.VerificationResendAttempts,
+            account.DeletedAt,
+            account.CurrentUniversityId,
+            account.Version);
 
     public static Account WithEmailConfirmed(Account account, bool confirmed) =>
         Account.Restore(
@@ -62,7 +67,10 @@ internal static class AccountTestData
             account.CreatedAt,
             confirmed ? account.CreatedAt : null,
             account.EmailVerification,
-            account.VerificationResendAttempts);
+            account.VerificationResendAttempts,
+            account.DeletedAt,
+            account.CurrentUniversityId,
+            account.Version);
 }
 
 internal sealed class FixedAuthTokenSettings : IAuthTokenSettings

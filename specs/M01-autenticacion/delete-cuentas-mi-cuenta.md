@@ -26,7 +26,7 @@ Body JSON (`EliminarCuentaRequest`): `contrasena`, `confirmacionPerdidaInformaci
 | 400 | Falta la confirmación explícita de pérdida de información. |
 | 401 | Sesión inválida o contraseña incorrecta. |
 | 403 | La cuenta es administrativa (`AdminCannotSelfDelete`): **un administrador no puede eliminar su propia cuenta por esta vía**. |
-| 409 | Vínculo de ocupación activo como inquilino (M09), o alguna propiedad propia todavía con inquilinos activos. |
+| 409 | Vínculo de ocupación activo como inquilino (M09), alguna propiedad propia todavía con inquilinos activos, o la cuenta cambió durante la operación. |
 | 413 | Cuerpo > 8 KB. |
 | 503 | Dependencia no disponible. |
 

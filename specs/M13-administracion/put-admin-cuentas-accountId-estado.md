@@ -44,6 +44,7 @@ Parámetro de ruta `accountId` (`Guid`). Body JSON
 | 401 | Sin sesión válida. |
 | 403 | La cuenta no tiene privilegio administrativo, o el administrador intenta cambiar el estado de su propia cuenta. |
 | 404 | La cuenta objetivo no existe. |
+| 409 | La cuenta cambió entre la lectura y la escritura (versión optimista obsoleta); la escritura se rechaza. |
 | 413 | Solicitud excede 8 KB. |
 | 503 | Preflight de esquema Mongo fallido. |
 
@@ -60,6 +61,10 @@ Parámetro de ruta `accountId` (`Guid`). Body JSON
   la suspensión falló (razón `"account_reactivation_cleanup"`). Si esa
   limpieza falla, la cuenta permanece `Suspended` y la operación puede
   reintentarse; nunca se activa con sesiones residuales vivas.
+- Cada escritura de cuenta comprueba la versión optimista leída; una confirmación de correo,
+  edición de perfil o reset concurrente no puede sobrescribir el estado
+  `Suspended`/`Deleted` con una instantánea obsoleta. Un conflicto de versión
+  responde `409` y no ejecuta efectos secundarios de la suspensión/reactivación.
 - **Cascada sobre unidades y propiedades (Bloque 4):** al suspender, se
   vencen de inmediato (`expiresAt = ahora`) las invitaciones vigentes de
   todas las unidades del propietario (`IUnitInvitationRepository.ExpireActiveByUnitIdsAsync`)
@@ -107,6 +112,9 @@ Parámetro de ruta `accountId` (`Guid`). Body JSON
   `SetStatusAsync_ReactivarUnaCuentaEliminada_DevuelveValidationFailed`,
   `SetStatusAsync_ReactivarConSesionResidual_RevocaAntesDeActivar`,
   `SetStatusAsync_ReactivarSiFallaLaRevocacion_MantieneCuentaSuspendida`,
+  `ActualizacionObsoleta_TrasSuspension_NoResucitaLaCuenta`,
+  `SetStatusAsync_SuspenderConConflictoCAS_NoEjecutaEfectosSecundarios`,
+  `SetStatusAsync_ReactivarConConflictoCAS_RevocaResidualesPeroNoEvictaNiAudita`,
   `SetStatusAsync_UnAdminIntentaCambiarSuPropioEstado_DevuelveForbidden`).
 - Integración: `tests/UniHome.IntegrationTests/AdminCuentasEndpointTests.cs`
   (`Suspender_ComoAdmin_DebeResponder200YRevocarSesionesDelUsuario`,
@@ -114,5 +122,8 @@ Parámetro de ruta `accountId` (`Guid`). Body JSON
   `CambiarEstado_CuentaInexistente_DebeResponder404`,
   `CambiarEstado_SinPrivilegioAdministrativo_DebeResponder403`,
   `CambiarEstado_UnAdminSobreSuPropiaCuenta_DebeResponder403`).
+- Conflictos CAS: `tests/UniHome.IntegrationTests/ConcurrencyConflictEndpointTests.cs`
+  (`SuspenderCuenta_ConflictoDeVersion_DebeResponder409`,
+  `ReactivarCuenta_ConflictoDeVersion_DebeResponder409`).
 - Seguridad: cubierto por el recorrido dinámico de ZAP y la gramática
   RESTler sobre el documento OpenAPI.

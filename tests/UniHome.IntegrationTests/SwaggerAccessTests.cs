@@ -204,8 +204,8 @@ public sealed class SwaggerAccessTests : IClassFixture<SwaggerEnabledApiFactory>
         using var created = await client.PostAsync("/api/v1/auth/swagger-session", content: null);
         Assert.Equal(HttpStatusCode.NoContent, created.StatusCode);
 
-        await _factory.Accounts.UpdateAsync(
-            TestAccountFactory.WithStatus(account, AccountStatus.Suspended));
+        var suspended = TestAccountFactory.WithStatus(account, AccountStatus.Suspended);
+        await _factory.Accounts.UpdateAsync(suspended);
 
         try
         {
@@ -215,7 +215,7 @@ public sealed class SwaggerAccessTests : IClassFixture<SwaggerEnabledApiFactory>
         finally
         {
             await _factory.Accounts.UpdateAsync(
-                TestAccountFactory.WithStatus(account, AccountStatus.Active));
+                TestAccountFactory.WithStatus(suspended, AccountStatus.Active));
         }
     }
 

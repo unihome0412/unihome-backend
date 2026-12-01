@@ -12,6 +12,7 @@ public static class MongoIdentitySchema
     public const string AccountRecoveryCollection = "restablecimientos_contrasena";
 
     public const string AccountsNormalizedEmailField = "correoNormalizado";
+    public const string AccountsVersionField = "version";
     public const string SessionsAccountIdField = "cuentaId";
     public const string SessionsCurrentTokenHashField = "hashRefreshActual";
     public const string SessionsExpiresAtUtcField = "expiraEnUtc";

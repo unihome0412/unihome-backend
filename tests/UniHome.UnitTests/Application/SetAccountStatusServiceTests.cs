@@ -15,7 +15,7 @@ public sealed class SetAccountStatusServiceTests
     private static readonly DateTimeOffset Now = new(2026, 11, 13, 10, 0, 0, TimeSpan.Zero);
 
     private static SetAccountStatusService CreateService(
-        InMemoryAccountRepository accounts,
+        IAccountRepository accounts,
         FakeRefreshSessionRepository? sessions = null,
         InMemorySessionDenylist? denylist = null,
         FakeUnitRepository? units = null,
@@ -115,6 +115,102 @@ public sealed class SetAccountStatusServiceTests
         Assert.Equal(OperationStatus.Success, result.Status);
         var entry = Assert.Single(auditRepository.Items);
         Assert.Equal(AdminAuditAction.CuentaReactivada, entry.Action);
+    }
+
+    [Fact]
+    public async Task ActualizacionObsoleta_TrasSuspension_NoResucitaLaCuenta()
+    {
+        var accounts = new InMemoryAccountRepository();
+        var account = AccountTestData.Create("obsoleta@uni.edu");
+        await accounts.AddAsync(account);
+        var stale = AccountTestData.WithStatus(account, AccountStatus.Active);
+        var service = CreateService(accounts);
+
+        var suspended = await service.SetStatusAsync(Guid.NewGuid(), account.Id, suspender: true);
+
+        Assert.Equal(OperationStatus.Success, suspended.Status);
+        Assert.Equal(AccountStatus.Suspended, (await accounts.FindByIdAsync(account.Id))!.Status);
+
+        await Assert.ThrowsAsync<AccountConcurrencyException>(
+            () => accounts.UpdateAsync(stale));
+
+        Assert.Equal(AccountStatus.Suspended, (await accounts.FindByIdAsync(account.Id))!.Status);
+    }
+
+    [Fact]
+    public async Task SetStatusAsync_SuspenderConConflictoCAS_NoEjecutaEfectosSecundarios()
+    {
+        var inner = new InMemoryAccountRepository();
+        var account = AccountTestData.Create("cas.suspender@uni.edu");
+        await inner.AddAsync(account);
+        var accounts = new ConflictOnUpdateAccountRepository(inner);
+
+        var sessions = new FakeRefreshSessionRepository();
+        var session = CreateSession(account.Id);
+        await sessions.CreateAsync(session);
+        var denylist = new InMemorySessionDenylist();
+
+        var unit = ExplorationTestData.CreateUnit(account.Id, Guid.NewGuid(), 1000);
+        var units = new FakeUnitRepository();
+        units.Items.Add(unit);
+        var invitations = new FakeUnitInvitationRepository();
+        await invitations.AddAsync(
+            UniHome.Domain.OccupancyLinks.UnitInvitation.Create(unit.Id, "CAS12345", Now));
+        var publicCache = new FakePublicCacheInvalidator();
+        var auditRepository = new FakeAdminAuditRepository();
+        var service = CreateService(
+            accounts,
+            sessions,
+            denylist,
+            units,
+            invitations,
+            publicCache,
+            auditRepository);
+
+        accounts.FailNextUpdate();
+
+        var result = await service.SetStatusAsync(Guid.NewGuid(), account.Id, suspender: true);
+
+        Assert.Equal(OperationStatus.Conflict, result.Status);
+        Assert.Null((await sessions.FindByIdAsync(session.Id))!.RevokedAt);
+        Assert.Equal(SessionDenialStatus.NotDenied, await denylist.CheckAsync(session.Id));
+        Assert.False((await invitations.FindByCodeAsync("CAS12345"))!.IsExpired(Now));
+        Assert.Empty(publicCache.EvictedTags);
+        Assert.Empty(auditRepository.Items);
+    }
+
+    [Fact]
+    public async Task SetStatusAsync_ReactivarConConflictoCAS_RevocaResidualesPeroNoEvictaNiAudita()
+    {
+        var inner = new InMemoryAccountRepository();
+        var account = AccountTestData.Create(
+            "cas.reactivar@uni.edu",
+            status: AccountStatus.Suspended);
+        await inner.AddAsync(account);
+        var accounts = new ConflictOnUpdateAccountRepository(inner);
+
+        var sessions = new FakeRefreshSessionRepository();
+        var residualSession = CreateSession(account.Id);
+        await sessions.CreateAsync(residualSession);
+        var denylist = new InMemorySessionDenylist();
+        var publicCache = new FakePublicCacheInvalidator();
+        var auditRepository = new FakeAdminAuditRepository();
+        var service = CreateService(
+            accounts,
+            sessions,
+            denylist,
+            publicCache: publicCache,
+            auditRepository: auditRepository);
+
+        accounts.FailNextUpdate();
+
+        var result = await service.SetStatusAsync(Guid.NewGuid(), account.Id, suspender: false);
+
+        Assert.Equal(OperationStatus.Conflict, result.Status);
+        Assert.NotNull((await sessions.FindByIdAsync(residualSession.Id))!.RevokedAt);
+        Assert.Equal(SessionDenialStatus.Blocked, await denylist.CheckAsync(residualSession.Id));
+        Assert.Empty(publicCache.EvictedTags);
+        Assert.Empty(auditRepository.Items);
     }
 
     [Fact]

@@ -53,5 +53,8 @@ public static class TestAccountFactory
             account.CreatedAt,
             account.EmailConfirmedAt,
             account.EmailVerification,
-            account.VerificationResendAttempts);
+            account.VerificationResendAttempts,
+            account.DeletedAt,
+            account.CurrentUniversityId,
+            account.Version);
 }

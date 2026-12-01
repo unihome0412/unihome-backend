@@ -24,6 +24,7 @@ Body JSON (`CambiarMiUniversidadRequest`): `universidadId` (`Guid`, `[JsonRequir
 |---|---|
 | 400 | `universidadId` inexistente o universidad inactiva. |
 | 401 | Sesión inválida. |
+| 409 | La cuenta cambió entre la lectura y la escritura (versión optimista obsoleta). |
 | 413 | Cuerpo > 8 KB. |
 | 503 | Dependencia no disponible. |
 

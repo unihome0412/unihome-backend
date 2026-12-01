@@ -6,6 +6,11 @@
 **SHA certificado por el CI previo:** `99549ff8d82615ea744d1c6c40af8524244fd4f9`  
 **Alcance:** backend exclusivamente. Esta ventana no realizó cambios en el repositorio móvil, PR #59, Sprint 2, Atlas, Redis, Azure ni CI/CD.
 
+> **Nota 2026-11-30:** la auditoría de infraestructura eliminó el secreto
+> huérfano `acrunihomedevazurecrio-acrunihomedev`; el estado actual tiene 14
+> secretos, no 15. El resto de este documento es evidencia histórica del
+> 2026-11-29.
+
 > Este documento separa tres estados que no son equivalentes: **merge técnico**,
 > **despliegue** y **operación en producción**. Un resultado PASS local o de CI
 > no demuestra por sí mismo que la versión esté desplegada.

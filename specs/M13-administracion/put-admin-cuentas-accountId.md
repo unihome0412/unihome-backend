@@ -53,6 +53,7 @@ con `NombreCompleto` y `Correo`. `RequestSizeLimit(8 * 1024)`.
 | 401 | Sin sesión válida. |
 | 403 | La cuenta no tiene privilegio administrativo. |
 | 404 | La cuenta objetivo no existe. |
+| 409 | La cuenta cambió entre la lectura y la escritura (versión optimista obsoleta). |
 | 413 | Solicitud excede 8 KB. |
 | 503 | Preflight de esquema Mongo fallido. |
 

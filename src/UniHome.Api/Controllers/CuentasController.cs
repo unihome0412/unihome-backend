@@ -85,6 +85,9 @@ public sealed class CuentasController : ControllerBase
             DeleteAccountStatus.AdminCannotSelfDelete => CreateProblemResult(
                 StatusCodes.Status403Forbidden,
                 "Un administrador no puede eliminar su propia cuenta."),
+            DeleteAccountStatus.Conflict => CreateProblemResult(
+                StatusCodes.Status409Conflict,
+                "La cuenta cambió durante la operación. Vuelva a intentarlo."),
             _ => CreateProblemResult(
                 StatusCodes.Status401Unauthorized,
                 "La sesión no es válida.")
