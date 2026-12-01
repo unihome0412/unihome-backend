@@ -2,8 +2,14 @@
 
 **Fecha de esta auditoría:** 2026-12-01 (evaluación de la materia: 2026-12-02).
 **Commit auditado:** `main`@`f3c9435922569475c4fd6bf2496e2ff2b1efacf3` (incluye
-el cierre definitivo del Sprint 1 / Bloque 4 de seguridad, PR #80), más el fix
-de CI de este mismo documento en la rama `docs/auditoria-backend`.
+el cierre definitivo del Sprint 1 / Bloque 4 de seguridad, PR #80) para los
+runs de DAST/RESTler y las cifras de pruebas citadas abajo. La rama
+`docs/auditoria-backend` se actualizó después contra `main`@`2434c05`
+(PR #83, que agregó de forma independiente el mismo fix de
+`Auth__RateLimit__RegisterPermitLimit` en `restler-fuzzing` — convergencia
+confirmada, sin cambios de app; las cifras de pruebas unitarias/integración
+se reverificaron contra `2434c05` y no cambiaron: 1188/1188 unitarias,
+433/450 integración).
 **Alcance:** solo backend (`unihome-backend`). No se escribió nada en Azure
 ni en MongoDB Atlas al redactar este documento; no se hizo merge ni push a
 `main`; no se muestra ningún secreto.
@@ -666,7 +672,13 @@ se actualizó al agregar esa política.
 `docs/auditoria-backend` y `fix/restler-register-rate-limit`):** se agregó
 `Auth__RateLimit__RegisterPermitLimit: '10000'` a los dos bloques de entorno
 del job `restler-fuzzing` (arranque inicial y reinicio con administrador
-sintético), igual que ya existía para los otros 6 límites.
+sintético), igual que ya existía para los otros 6 límites. **Nota de
+convergencia:** al abrir el PR, `main` ya había incorporado por otra vía
+(PR #83, `fix/sprint-01-mongo-session-fixtures`, commit `0e83ea8`) el mismo
+cambio exacto de forma independiente — mismo diagnóstico, misma línea de
+configuración. Al fusionar `main` en `docs/auditoria-backend` el conflicto
+textual se resolvió tomando la versión de `main`; el comportamiento es
+idéntico al verificado en la Corrida 2.
 
 **Corrida 2 (run `46588738711`, rama `fix/restler-register-rate-limit`, con
 el fix aplicado): Estado WARN** (no ERROR, no FAIL):
