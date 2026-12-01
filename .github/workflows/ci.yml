@@ -713,7 +713,7 @@ jobs:
         run: >-
           dotnet test tests/UniHome.IntegrationTests/UniHome.IntegrationTests.csproj
           --configuration Release --no-build --no-restore
-          --filter "FullyQualifiedName~MongoIdentityPersistenceTests|FullyQualifiedName~MongoPromotionLockPersistenceTests|FullyQualifiedName~MongoPasswordResetPersistenceTests|FullyQualifiedName~MongoUniversityPersistenceTests|FullyQualifiedName~MongoPublicationPersistenceTests|FullyQualifiedName~MongoVerificationPersistenceTests|FullyQualifiedName~MongoExplorationPersistenceTests|FullyQualifiedName~MongoChatPersistenceTests|FullyQualifiedName~MongoOccupancyPersistenceTests"
+          --filter "FullyQualifiedName~MongoIdentityPersistenceTests|FullyQualifiedName~MongoPromotionLockPersistenceTests|FullyQualifiedName~MongoPasswordResetPersistenceTests|FullyQualifiedName~MongoUniversityPersistenceTests|FullyQualifiedName~MongoPublicationPersistenceTests|FullyQualifiedName~MongoVerificationPersistenceTests|FullyQualifiedName~MongoExplorationPersistenceTests|FullyQualifiedName~MongoChatPersistenceTests|FullyQualifiedName~MongoOccupancyPersistenceTests|FullyQualifiedName~MongoOccupancyConcurrencyPersistenceTests"
           --logger "trx;LogFileName=mongo-ci.trx"
           --results-directory TestResults/mongo
       - name: Validar evidencias y resumir MongoDB
@@ -2077,6 +2077,8 @@ jobs:
           MongoDb__ServerSelectionTimeoutSeconds: '5'
           Jwt__SigningKey: 'restler-synthetic-jwt-signing-key-not-a-production-secret-0123456789'
           VerificationCode__HmacSecret: 'restler-synthetic-hmac-secret-not-a-production-secret-0123456789'
+          # Solo el servidor efímero de RESTler: el fixture sintético registra
+          # siete cuentas en una ventana. Los límites productivos no cambian.
           Auth__RateLimit__RegisterPermitLimit: '10000'
           Auth__RateLimit__LoginPermitLimit: '10000'
           Auth__RateLimit__RefreshPermitLimit: '10000'
@@ -2161,6 +2163,8 @@ jobs:
           MongoDb__ServerSelectionTimeoutSeconds: '5'
           Jwt__SigningKey: 'restler-synthetic-jwt-signing-key-not-a-production-secret-0123456789'
           VerificationCode__HmacSecret: 'restler-synthetic-hmac-secret-not-a-production-secret-0123456789'
+          # Solo el servidor efímero de RESTler: el fixture sintético registra
+          # siete cuentas en una ventana. Los límites productivos no cambian.
           Auth__RateLimit__RegisterPermitLimit: '10000'
           Auth__RateLimit__LoginPermitLimit: '10000'
           Auth__RateLimit__RefreshPermitLimit: '10000'

@@ -146,8 +146,10 @@ en el runner. No se usa una imagen móvil ni un servicio remoto.
   fuzzing exhaustivo. Límites: `max_combinations=2..3`, `max_sequence_length=10`,
   `max_request_execution_time=20s`, timeout de shell por etapa, sin checkers
   desactivados. En la instancia efímera se elevan los rate limits de
-  autenticación para que el fuzzer no quede bloqueado por 429; la autenticación
-  y los endpoints siguen siendo los reales.
+  autenticación —incluido registro— para que el fixture sintético y el fuzzer
+  no queden bloqueados por 429; el servidor es loopback, se destruye al
+  terminar y los límites productivos de `appsettings.json` no cambian. La
+  autenticación y los endpoints siguen siendo los reales.
 - Los diccionarios por endpoint aportan valores válidos a registro, confirmación,
   reenvío, login, refresh y eliminación; la autenticación de rutas protegidas se
   realiza con tokens Bearer emitidos por la API real.
@@ -313,12 +315,14 @@ dotnet stryker --config-file stryker-config.json
 - `MongoIdentityPersistenceTests`, `MongoPasswordResetPersistenceTests`,
   `MongoUniversityPersistenceTests`, `MongoPublicationPersistenceTests`,
   `MongoExplorationPersistenceTests`, `MongoPromotionLockPersistenceTests`,
-  `MongoVerificationPersistenceTests`, `MongoChatPersistenceTests` y
-  `MongoOccupancyPersistenceTests` se ejecutan contra MongoDB real; el correo
-  se sustituye por un doble en memoria y las fotos usan el doble de DEC-04. No se
-  envían correos ni se escribe almacenamiento externo real.
-- Un script valida el TRX: exige las once pruebas (incluidas las dos de M06, la
-  de M08 y las dos de M09), rechaza `NotExecuted`, falla si hay cero resultados,
+  `MongoVerificationPersistenceTests`, `MongoChatPersistenceTests`,
+  `MongoOccupancyPersistenceTests` y `MongoOccupancyConcurrencyPersistenceTests`
+  se ejecutan contra MongoDB real; el correo se sustituye por un doble en memoria
+  y las fotos usan el doble de DEC-04. No se envían correos ni se escribe
+  almacenamiento externo real.
+- Un script valida el TRX: exige las quince pruebas (incluidas las dos de M06, la
+  de M08, las dos de M09 y las cuatro de concurrencia de ocupación), rechaza
+  `NotExecuted`, falla si hay cero resultados,
   si la inicialización no terminó o si el paso de pruebas no fue exitoso. El
   resumen incluye versión, base, conteos, duración, inicialización y resultado
   final.
@@ -330,11 +334,12 @@ dotnet stryker --config-file stryker-config.json
   commit de código `f51ac10`, job `mongo-db-test` en verde, TRX con 4 pruebas
   ejecutadas y aprobadas, 0 fallidas, 0 omitidas y limpieza confirmada.
 - **Sprint 4/5/6/8:** el job aplica `M01-001` a `M12-001` y exige las
-  pruebas M06 de documentos cifrados y decisión administrativa, la de M08 de chat
-  y las dos de M09 de ocupación. La siguiente ejecución real debe mostrar
-  **11/11 pruebas** (identidad, promoción, recuperación, universidades,
-  publicaciones, verificación documental, decisión, exploración/favoritos, chat
-  y ocupación); queda **PENDIENTE_CI**.
+  pruebas M06 de documentos cifrados y decisión administrativa, la de M08 de chat,
+  las dos de M09 de ocupación y las cuatro de concurrencia de ocupación. La
+  siguiente ejecución real debe mostrar **15/15 pruebas** (identidad, promoción,
+  recuperación, universidades, publicaciones, verificación documental, decisión,
+  exploración/favoritos, chat y ocupación, incluidas las cuatro de concurrencia);
+  queda **PENDIENTE_CI**.
 
 ## CD Azure preparado (sin despliegue)
 
