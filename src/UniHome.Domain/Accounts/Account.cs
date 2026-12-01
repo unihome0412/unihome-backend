@@ -29,10 +29,7 @@ public sealed class Account
         Guid? currentUniversityId,
         long version)
     {
-        if (version < 1)
-        {
-            throw new ArgumentOutOfRangeException(nameof(version));
-        }
+        ArgumentOutOfRangeException.ThrowIfLessThan(version, 1);
 
         Id = id;
         FullName = fullName;
@@ -229,11 +226,7 @@ public sealed class Account
     /// </summary>
     internal void MarkPersisted(long version)
     {
-        if (version <= Version)
-        {
-            throw new ArgumentOutOfRangeException(nameof(version));
-        }
-
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(version, Version);
         Version = version;
     }
 

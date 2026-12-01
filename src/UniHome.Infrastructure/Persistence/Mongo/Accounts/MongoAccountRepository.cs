@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
@@ -13,8 +14,12 @@ namespace UniHome.Infrastructure.Persistence.Mongo.Accounts;
 /// <summary>
 /// Adaptador MongoDB del puerto de cuentas. El índice único lo crea la migración
 /// versionada, no el proceso de la API; aquí solo se traduce el error de clave
-/// duplicada a un conflicto.
+/// duplicada a un conflicto. La cobertura real del adaptador se ejerce en
+/// <c>MongoIdentityPersistenceTests</c> (opt-in, MongoDB real); se excluye del
+/// reporte unitario para no declarar cobertura ficticia de MongoDB, igual que
+/// el resto de adaptadores Mongo.
 /// </summary>
+[ExcludeFromCodeCoverage]
 internal sealed class MongoAccountRepository : IAccountRepository
 {
     private const int DuplicateKeyCode = 11000;

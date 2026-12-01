@@ -28,4 +28,23 @@ public sealed class AccountConcurrencyTests
         Assert.Equal("hash:NuevaClave1", current.PasswordHash);
         Assert.True(current.Version > stale.Version);
     }
+
+    [Fact]
+    public void Restore_ConVersionInvalida_DebeRechazarse()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => AccountTestData.Create("version.invalida@uni.edu", version: 0));
+    }
+
+    [Fact]
+    public void MarkPersisted_NoDebeRetrocederLaVersion()
+    {
+        var account = AccountTestData.Create("version@uni.edu");
+
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => account.MarkPersisted(account.Version));
+
+        account.MarkPersisted(account.Version + 1);
+        Assert.Equal(2, account.Version);
+    }
 }

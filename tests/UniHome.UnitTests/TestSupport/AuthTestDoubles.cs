@@ -16,7 +16,8 @@ internal static class AccountTestData
         string password = Password,
         AccountStatus status = AccountStatus.Active,
         bool emailConfirmed = true,
-        DateOnly? birthDate = null) =>
+        DateOnly? birthDate = null,
+        long version = 1) =>
         Account.Restore(
             Guid.NewGuid(),
             "Ana López",
@@ -30,7 +31,8 @@ internal static class AccountTestData
             Now,
             emailConfirmed ? Now : null,
             emailVerification: null,
-            verificationResendAttempts: []);
+            verificationResendAttempts: [],
+            version: version);
 
     public static Account WithStatus(Account account, AccountStatus status) =>
         Account.Restore(
