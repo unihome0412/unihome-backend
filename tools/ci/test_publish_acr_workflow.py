@@ -8,8 +8,8 @@ from pathlib import Path
 WORKFLOW = Path(".github/workflows/publish-acr.yml")
 CHECKOUT_ACTION = "actions/checkout@11d5960a326750d5838078e36cf38b85af677262"
 AZURE_LOGIN_ACTION = "azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906"
-SOURCE_SHA = "52554130588705c1b2d7d2f9ccb129724dfbed15"
-SOURCE_TREE = "989a0712a646b10d4841ec61ed45c1b0cf996964"
+SOURCE_SHA = "33ed1b3fd770a5435302b54c01ee139ab65f8949"
+SOURCE_TREE = "4a58a5f27cddce459336fe235daed9ba5c94cc66"
 
 
 class PublishAcrWorkflowContractTests(unittest.TestCase):
@@ -40,7 +40,7 @@ class PublishAcrWorkflowContractTests(unittest.TestCase):
     def test_input_confirmacion_exacto_sin_default(self):
         self.assertIn("confirm_publish:", self.on_block)
         self.assertIn("required: true", self.on_block)
-        self.assertIn("PUBLISH_ACR_ONLY_5255413", self.on_block)
+        self.assertIn("PUBLISH_ACR_ONLY_33ED1B3", self.on_block)
         self.assertNotIn("default:", self.on_block)
 
         inputs = re.findall(r"^      ([a-z0-9_]+):$", self.on_block, re.M)
@@ -73,7 +73,7 @@ class PublishAcrWorkflowContractTests(unittest.TestCase):
             '[ "$REF" = "refs/heads/main" ]',
             '[ "$IS_FORK" = "false" ]',
             '[ "$RUNNER_ENVIRONMENT" = "github-hosted" ]',
-            '[ "$CONFIRM_PUBLISH" = "PUBLISH_ACR_ONLY_5255413" ]',
+            '[ "$CONFIRM_PUBLISH" = "PUBLISH_ACR_ONLY_33ED1B3" ]',
         ):
             self.assertIn(comparison, self.guard)
 
@@ -203,7 +203,7 @@ class PublishAcrWorkflowContractTests(unittest.TestCase):
 
     def test_tag_unico_y_precheck(self):
         self.assertIn(
-            'tag="5255413-gha${WORKFLOW_RUN_ID}-a${WORKFLOW_RUN_ATTEMPT}"',
+            'tag="33ed1b3-gha${WORKFLOW_RUN_ID}-a${WORKFLOW_RUN_ATTEMPT}"',
             self.text)
         self.assertIn("WORKFLOW_RUN_ID: ${{ github.run_id }}", self.text)
         self.assertIn("WORKFLOW_RUN_ATTEMPT: ${{ github.run_attempt }}", self.text)
@@ -250,7 +250,7 @@ class PublishAcrWorkflowContractTests(unittest.TestCase):
         self.assertIn("NO CERTIFICADA", self.text)
 
     def test_concurrencia_sin_cancelacion(self):
-        self.assertIn("group: acr-publish-5255413-", self.text)
+        self.assertIn("group: acr-publish-33ed1b3-", self.text)
         self.assertIn("cancel-in-progress: false", self.text)
         self.assertNotIn("cancel-in-progress: true", self.text)
 
@@ -270,7 +270,7 @@ class PublishAcrWorkflowContractTests(unittest.TestCase):
         self.assertIn(
             "name: UniHome — Publish Backend Image to ACR (Manual Only)",
             self.text)
-        self.assertIn("run-name: ACR publish 5255413", self.text)
+        self.assertIn("run-name: ACR publish 33ed1b3", self.text)
 
     def test_yaml_valido_y_solo_dos_jobs(self):
         try:
