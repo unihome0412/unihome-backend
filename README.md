@@ -1005,8 +1005,9 @@ commit de código `f51ac10`) dejó 4/4 pruebas reales aprobadas, 0 omitidas,
 `M01-001` y `M03-001` válidas y la limpieza temporal confirmada. **Sprint 4/5**
 añade `M06-001` y las dos pruebas de verificación documental (**8/8**).
 **Sprint 6** añade `M08-001`, `M09-001` y tres pruebas reales más (dos de
-ocupación, una de chat); la siguiente ejecución autorizada debe mostrar
-**11/11** y permanece **PENDIENTE_CI**.
+ocupación, una de chat). La corrección de fixtures de sesión incorpora las
+cuatro pruebas de concurrencia de ocupación; la siguiente ejecución autorizada
+debe mostrar **15/15** y permanece **PENDIENTE_CI**.
 
 El job manual `dast-zap` (variable `UNIHOME_ENABLE_ZAP=true`) ejecuta un
 **baseline pasivo real** de OWASP ZAP con la imagen oficial

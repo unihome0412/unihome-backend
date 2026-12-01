@@ -31,6 +31,10 @@ EXPECTED_TESTS = (
     "MongoChatPersistenceTests.FlujoM08_DebePersistirConversacionYMensajesConParticipantes",
     "MongoOccupancyPersistenceTests.TryReserveSlotAsync_DosSolicitudesSimultaneasConUnLugar_SoloUnaDebeReservar",
     "MongoOccupancyPersistenceTests.TryReserveSlotAsync_UnidadSinCampoLugaresOcupados_LoTrataComoCero",
+    "MongoOccupancyConcurrencyPersistenceTests.SalidaConcurrente_DelMismoInquilino_LiberaUnaSolaVez",
+    "MongoOccupancyConcurrencyPersistenceTests.BajaConcurrente_DelMismoInquilino_LiberaUnaSolaVez",
+    "MongoOccupancyConcurrencyPersistenceTests.SalidaYBajaConcurrentes_DelMismoInquilino_LiberanUnaSolaVez",
+    "MongoOccupancyConcurrencyPersistenceTests.ReactivacionConcurrente_DelMismoInquilino_ReservaUnaSolaVez",
 )
 
 
