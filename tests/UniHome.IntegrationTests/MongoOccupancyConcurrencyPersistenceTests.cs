@@ -121,6 +121,7 @@ public sealed class MongoOccupancyConcurrencyPersistenceTests
     {
         private readonly MongoClient _mongoClient;
         private readonly IMongoDatabase _database;
+        private readonly Dictionary<Guid, string> _accessTokens = [];
         private Guid? _propertyId;
         private Guid? _unitId;
         private string? _code;
@@ -139,6 +140,15 @@ public sealed class MongoOccupancyConcurrencyPersistenceTests
         public Guid TenantCId { get; } = Guid.NewGuid();
         public Guid TenantDId { get; } = Guid.NewGuid();
         public Guid UniversityId { get; } = Guid.NewGuid();
+
+        private Guid[] AccountIds =>
+        [
+            OwnerId,
+            TenantAId,
+            TenantBId,
+            TenantCId,
+            TenantDId
+        ];
 
         private Guid UnitId =>
             _unitId ?? throw new InvalidOperationException("La unidad aún no se creó.");
@@ -170,10 +180,15 @@ public sealed class MongoOccupancyConcurrencyPersistenceTests
 
         public HttpClient CreateClient(Guid accountId)
         {
+            if (!_accessTokens.TryGetValue(accountId, out var accessToken))
+            {
+                throw new InvalidOperationException(
+                    "La cuenta sintética no tiene una sesión durable creada.");
+            }
+
             var client = Factory.CreateClient();
-            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
-                "Bearer",
-                JwtTestTokenFactory.Create(accountId, Guid.NewGuid()));
+            client.DefaultRequestHeaders.Authorization =
+                new AuthenticationHeaderValue("Bearer", accessToken);
             return client;
         }
 
@@ -236,15 +251,9 @@ public sealed class MongoOccupancyConcurrencyPersistenceTests
         private async Task InitializeAsync(int places, int initialTenants)
         {
             var accounts = Factory.Services.GetRequiredService<IAccountRepository>();
+            var sessions = Factory.Services.GetRequiredService<IRefreshSessionRepository>();
             var universities = Factory.Services.GetRequiredService<IUniversityRepository>();
-            var accountIds = new[]
-            {
-                OwnerId,
-                TenantAId,
-                TenantBId,
-                TenantCId,
-                TenantDId
-            };
+            var accountIds = AccountIds;
             var accountEmails = new[]
             {
                 "owner",
@@ -261,6 +270,16 @@ public sealed class MongoOccupancyConcurrencyPersistenceTests
                 await accounts.AddAsync(TestAccountFactory.Create(
                     $"mongo.occupancy.{accountEmails[index]}.{Guid.NewGuid():N}@example.invalid",
                     id: accountIds[index]));
+            }
+
+            // El middleware exige una sesión durable por cada sid. Se usan
+            // sesiones sintéticas reales del repositorio Mongo, no tokens con
+            // un sid inventado.
+            foreach (var accountId in accountIds)
+            {
+                _accessTokens[accountId] = await AuthTestHelpers.CreateSessionTokenAsync(
+                    sessions,
+                    accountId);
             }
 
             await universities.AddAsync(University.Restore(
@@ -348,13 +367,15 @@ public sealed class MongoOccupancyConcurrencyPersistenceTests
             }
 
             await DeleteAsync(MongoUniversitySchema.Collection, [UniversityId]);
-            await DeleteAsync(MongoIdentitySchema.AccountsCollection, [
-                OwnerId,
-                TenantAId,
-                TenantBId,
-                TenantCId,
-                TenantDId
-            ]);
+            await _database
+                .GetCollection<BsonDocument>(MongoIdentitySchema.SessionsCollection)
+                .DeleteManyAsync(new BsonDocument(
+                    MongoIdentitySchema.SessionsAccountIdField,
+                    new BsonDocument(
+                        "$in",
+                        new BsonArray(AccountIds.Select(
+                            id => id.ToString("N"))))));
+            await DeleteAsync(MongoIdentitySchema.AccountsCollection, AccountIds);
         }
 
         public async ValueTask DisposeAsync()
