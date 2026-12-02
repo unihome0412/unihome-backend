@@ -24,7 +24,7 @@ public sealed class DeleteAccountEndpointTests : IClassFixture<UniHomeApiFactory
     public async Task Eliminar_ConContrasenaYConfirmacion_DebeResponder204YRevocarTodasLasSesiones()
     {
         var email = AuthTestHelpers.UniqueEmail();
-        await AuthTestHelpers.SeedAccountAsync(_factory, email);
+        var seeded = await AuthTestHelpers.SeedAccountAsync(_factory, email);
 
         using var firstLogin = await AuthTestHelpers.LoginAsync(_client, email);
         var first = await AuthTestHelpers.ReadTokensAsync(firstLogin);
@@ -38,8 +38,9 @@ public sealed class DeleteAccountEndpointTests : IClassFixture<UniHomeApiFactory
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
 
-        var account = await _factory.Accounts.FindByEmailAsync(EmailAddress.Create(email));
+        var account = await _factory.Accounts.FindByIdAsync(seeded.Id);
         Assert.Equal(AccountStatus.Deleted, account!.Status);
+        Assert.Null(await _factory.Accounts.FindByEmailAsync(EmailAddress.Create(email)));
 
         // Todos los dispositivos quedan sin sesión, no solo el actual (a diferencia de logout).
         using var firstRefresh = await RefreshAsync(first.RefreshToken);
@@ -157,36 +158,68 @@ public sealed class DeleteAccountEndpointTests : IClassFixture<UniHomeApiFactory
     }
 
     [Fact]
-    public async Task Eliminar_ConVinculoDeOcupacionActivo_DebeResponder409SinEliminar()
+    public async Task Eliminar_ConVinculoDeOcupacionActivo_DebeResponder204DesvincularYLiberarCorreo()
     {
         var email = AuthTestHelpers.UniqueEmail();
         var account = await AuthTestHelpers.SeedAccountAsync(_factory, email);
+        var owner = await AuthTestHelpers.SeedAccountAsync(_factory, AuthTestHelpers.UniqueEmail());
         using var login = await AuthTestHelpers.LoginAsync(_client, email);
         var tokens = await AuthTestHelpers.ReadTokensAsync(login);
 
+        var unit = Unit.Restore(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            owner.Id,
+            Guid.NewGuid(),
+            UnitType.Habitacion,
+            Occupancy.Individual,
+            1,
+            3000m,
+            12m,
+            ForWhom.Mixto,
+            BathroomType.Privado,
+            FurnitureType.Amueblado,
+            furnitureItems: null,
+            template: null,
+            zoneInfo: null,
+            rules: null,
+            services: null,
+            photos: null,
+            PublicationState.Aprobada,
+            DateTimeOffset.UtcNow,
+            availability: UnitAvailability.Ocupado,
+            occupiedPlaces: 1);
+        await _factory.Units.AddAsync(unit);
         await _factory.OccupancyLinks.TryActivateAsync(
-            OccupancyLink.CreateActive(account.Id, Guid.NewGuid(), DateTimeOffset.UtcNow));
+            OccupancyLink.CreateActive(account.Id, unit.Id, DateTimeOffset.UtcNow));
 
         using var response = await DeleteAsync(
             tokens.AccessToken,
             AuthTestHelpers.Password,
             confirmacionPerdidaInformacion: true);
 
-        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
 
-        var stored = await _factory.Accounts.FindByEmailAsync(EmailAddress.Create(email));
-        Assert.Equal(AccountStatus.Active, stored!.Status);
+        var stored = await _factory.Accounts.FindByIdAsync(account.Id);
+        Assert.Equal(AccountStatus.Deleted, stored!.Status);
+        Assert.Null(await _factory.Accounts.FindByEmailAsync(EmailAddress.Create(email)));
+        Assert.False(await _factory.OccupancyLinks.HasActiveLinkAsync(account.Id));
+        var updatedUnit = await _factory.Units.FindByIdAsync(unit.Id);
+        Assert.Equal(0, updatedUnit!.OccupiedPlaces);
+        Assert.Equal(UnitAvailability.Disponible, updatedUnit.Availability);
     }
 
     [Fact]
-    public async Task Eliminar_ConPropiedadConInquilinosActivos_DebeResponder409SinEliminar()
+    public async Task Eliminar_ConPropiedadConInquilinosActivos_DebeResponder204DesvincularYLiberarCorreo()
     {
         var email = AuthTestHelpers.UniqueEmail();
         var account = await AuthTestHelpers.SeedAccountAsync(_factory, email);
+        var tenant = await AuthTestHelpers.SeedAccountAsync(_factory, AuthTestHelpers.UniqueEmail());
         using var login = await AuthTestHelpers.LoginAsync(_client, email);
         var tokens = await AuthTestHelpers.ReadTokensAsync(login);
 
-        var unit = Unit.Create(
+        var unit = Unit.Restore(
+            Guid.NewGuid(),
             Guid.NewGuid(),
             account.Id,
             Guid.NewGuid(),
@@ -200,20 +233,30 @@ public sealed class DeleteAccountEndpointTests : IClassFixture<UniHomeApiFactory
             FurnitureType.SinMuebles,
             furnitureItems: null,
             template: null,
-            DateTimeOffset.UtcNow);
+            zoneInfo: null,
+            rules: null,
+            services: null,
+            photos: null,
+            PublicationState.Aprobada,
+            DateTimeOffset.UtcNow,
+            availability: UnitAvailability.Disponible,
+            occupiedPlaces: 1);
         await _factory.Units.AddAsync(unit);
         await _factory.OccupancyLinks.TryActivateAsync(
-            OccupancyLink.CreateActive(Guid.NewGuid(), unit.Id, DateTimeOffset.UtcNow));
+            OccupancyLink.CreateActive(tenant.Id, unit.Id, DateTimeOffset.UtcNow));
 
         using var response = await DeleteAsync(
             tokens.AccessToken,
             AuthTestHelpers.Password,
             confirmacionPerdidaInformacion: true);
 
-        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
 
-        var stored = await _factory.Accounts.FindByEmailAsync(EmailAddress.Create(email));
-        Assert.Equal(AccountStatus.Active, stored!.Status);
+        var stored = await _factory.Accounts.FindByIdAsync(account.Id);
+        Assert.Equal(AccountStatus.Deleted, stored!.Status);
+        Assert.Null(await _factory.Accounts.FindByEmailAsync(EmailAddress.Create(email)));
+        Assert.False(await _factory.OccupancyLinks.HasActiveLinkAsync(tenant.Id));
+        Assert.Empty(await _factory.OccupancyLinks.ListActiveByUnitAsync(unit.Id));
     }
 
     [Fact]

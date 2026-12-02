@@ -2,6 +2,7 @@ using UniHome.Application.Chat.Abstractions;
 using UniHome.Application.Common;
 using UniHome.Application.Identity.Abstractions;
 using UniHome.Application.Units.Abstractions;
+using UniHome.Domain.Accounts;
 using UniHome.Domain.Chat;
 using UniHome.Domain.Properties;
 
@@ -51,6 +52,15 @@ public sealed class StartConversationService
             return OperationResult<ConversationView>.Forbidden();
         }
 
+        var otherAccount = await _accounts
+            .FindByIdAsync(unit.OwnerAccountId, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (otherAccount is null || otherAccount.Status != AccountStatus.Active)
+        {
+            return OperationResult<ConversationView>.NotFound();
+        }
+
         var id = Conversation.ComputeId(unitId, unit.OwnerAccountId, requesterAccountId);
         var existing = await _conversations.FindByIdAsync(id, cancellationToken).ConfigureAwait(false);
 
@@ -60,15 +70,6 @@ public sealed class StartConversationService
         {
             conversation = Conversation.Start(unitId, unit.OwnerAccountId, requesterAccountId, _clock.UtcNow);
             await _conversations.SaveAsync(conversation, cancellationToken).ConfigureAwait(false);
-        }
-
-        var otherAccount = await _accounts
-            .FindByIdAsync(unit.OwnerAccountId, cancellationToken)
-            .ConfigureAwait(false);
-
-        if (otherAccount is null)
-        {
-            return OperationResult<ConversationView>.NotFound();
         }
 
         return OperationResult<ConversationView>.Success(new ConversationView(

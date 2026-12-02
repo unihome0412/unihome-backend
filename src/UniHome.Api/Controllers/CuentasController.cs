@@ -21,12 +21,13 @@ public sealed class CuentasController : ControllerBase
     }
 
     /// <summary>
-    /// EP-M01-09 (HU-096): elimina (borrado lógico) la cuenta del titular
-    /// autenticado y revoca todas sus sesiones activas en todos los
-    /// dispositivos. Rechaza con 409 si tiene un vínculo de ocupación activo
-    /// (M09) o una propiedad con inquilinos activos; con 403 si es una cuenta
-    /// administrativa (ARQ-004). La política de retención/anonimización
-    /// (ADR-005) queda pendiente.
+    /// EP-M01-09 (HU-096): elimina (borrado lógico con anonimización de correo y
+    /// nombre visible para liberar las credenciales) la cuenta del titular
+    /// autenticado, revoca todas sus sesiones activas en todos los dispositivos
+    /// y desvincula en cascada cualquier ocupación activa (como inquilino o de
+    /// inquilinos en unidades propias), venciendo invitaciones vigentes y
+    /// ocultando sus propiedades públicas. Rechaza con 403 si es una cuenta
+    /// administrativa (ARQ-004) y con 409 en conflicto de concurrencia.
     /// </summary>
     [HttpDelete("mi-cuenta")]
     [Authorize]

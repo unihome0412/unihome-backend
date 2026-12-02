@@ -121,6 +121,40 @@ internal sealed class UpstashRedisClient : IDisposable
     public Task<bool> DeleteAsync(string key, CancellationToken cancellationToken) =>
         ExecuteSucceedsAsync(["DEL", key], cancellationToken);
 
+    /// <summary>DEL key1 key2 ... en lotes para evitar N roundtrips HTTPS secuenciales.</summary>
+    public async Task<bool> DeleteManyAsync(
+        IReadOnlyList<string> keys,
+        CancellationToken cancellationToken,
+        int chunkSize = 100)
+    {
+        if (keys.Count == 0)
+        {
+            return true;
+        }
+
+        var allSucceeded = true;
+        var batchSize = Math.Max(1, chunkSize);
+
+        for (var offset = 0; offset < keys.Count; offset += batchSize)
+        {
+            var count = Math.Min(batchSize, keys.Count - offset);
+            var payload = new object[count + 1];
+            payload[0] = "DEL";
+
+            for (var index = 0; index < count; index++)
+            {
+                payload[index + 1] = keys[offset + index];
+            }
+
+            if (!await ExecuteSucceedsAsync(payload, cancellationToken).ConfigureAwait(false))
+            {
+                allSucceeded = false;
+            }
+        }
+
+        return allSucceeded;
+    }
+
     /// <summary>SADD key member, seguido de EXPIRE key seconds (el índice de un
     /// tag no debe sobrevivir indefinidamente si se deja de escribir en él).</summary>
     public async Task<bool> SetAddAsync(

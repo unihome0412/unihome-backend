@@ -236,7 +236,9 @@ public sealed class ExplorationAndFavoritesServiceTests
             context.Units,
             context.Properties,
             context.Universities,
-            new UnitPhotoUrlResolver(context.Storage), new FakeVerificationRepository());
+            new UnitPhotoUrlResolver(context.Storage),
+            new FakeVerificationRepository(),
+            context.Accounts);
         var remove = new RemoveFavoriteService(context.Favorites);
 
         await add.AddAsync(context.AccountId, context.InReview.Id);
