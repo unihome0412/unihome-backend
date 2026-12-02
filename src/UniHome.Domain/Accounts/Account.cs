@@ -8,6 +8,7 @@ public sealed class Account
 {
     public const int MinFullNameLength = 2;
     public const int MaxFullNameLength = 120;
+    public const string DeletedDisplayName = "Cuenta eliminada";
 
     private readonly List<DateTimeOffset> _verificationResendAttempts;
 
@@ -329,8 +330,11 @@ public sealed class Account
     }
 
     /// <summary>
-    /// HU-096: borrado lógico. No elimina el documento; las sesiones activas se
-    /// revocan por separado (Application/Infrastructure), no aquí.
+    /// HU-096: borrado lógico con anonimización de correo y nombre visible.
+    /// Conserva el <see cref="Id"/> para que los historiales referenciales
+    /// (chat, reparaciones, auditoría) nunca devuelvan nulos y libera el correo
+    /// original para permitir un nuevo registro con las mismas credenciales sin
+    /// colisionar con el índice único. Las sesiones activas se revocan aparte.
     /// </summary>
     public void Delete(DateTimeOffset now)
     {
@@ -341,6 +345,10 @@ public sealed class Account
 
         Status = AccountStatus.Deleted;
         DeletedAt = now;
+        FullName = DeletedDisplayName;
+        Email = EmailAddress.Create($"deleted.{Id:N}@deleted.invalid");
+        EmailVerification = null;
+        _verificationResendAttempts.Clear();
     }
 
     /// <summary>HU-072 (M13): el administrador suspende la cuenta y revoca sus sesiones aparte.</summary>

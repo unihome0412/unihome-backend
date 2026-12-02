@@ -210,14 +210,18 @@ public sealed class AccountTests
     }
 
     [Fact]
-    public void Delete_CambiaEstadoYRegistraFecha()
+    public void Delete_CambiaEstadoRegistraFechaYLiberaCorreo()
     {
         var account = CreateAccount();
+        var originalEmail = account.Email;
 
         account.Delete(Now.AddDays(1));
 
         Assert.Equal(AccountStatus.Deleted, account.Status);
         Assert.Equal(Now.AddDays(1), account.DeletedAt);
+        Assert.Equal(Account.DeletedDisplayName, account.FullName);
+        Assert.NotEqual(originalEmail, account.Email);
+        Assert.Equal($"deleted.{account.Id:N}@deleted.invalid", account.Email.Value);
     }
 
     [Fact]

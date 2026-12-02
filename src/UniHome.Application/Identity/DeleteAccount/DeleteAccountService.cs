@@ -2,26 +2,27 @@ using UniHome.Application.Abstractions.Caching;
 using UniHome.Application.AdminAudit;
 using UniHome.Application.Identity.Abstractions;
 using UniHome.Application.Identity.Exceptions;
+using UniHome.Application.OccupancyLinks;
 using UniHome.Application.OccupancyLinks.Abstractions;
 using UniHome.Application.Units.Abstractions;
 using UniHome.Domain.AdminAudit;
 using UniHome.Domain.Accounts;
+using UniHome.Domain.OccupancyLinks;
 
 namespace UniHome.Application.Identity.DeleteAccount;
 
 /// <summary>
-/// EP-M01-09 (HU-096). Decisión aprobada: exige Bearer, contraseña y
+/// EP-M01-09 (HU-096). Exige Bearer, contraseña y
 /// <c>confirmacionPerdidaInformacion = true</c>; borrado lógico
-/// (<see cref="AccountStatus.Deleted"/>) y revocación de todas las sesiones de la
-/// cuenta en todos los dispositivos (a diferencia de logout).
-/// Rechaza con 409 si la cuenta tiene un vínculo de ocupación activo como
-/// inquilino (M09) o si alguna de sus propiedades todavía tiene inquilinos
-/// activos: en ambos casos hay otra persona cuya ocupación depende de esta
-/// cuenta, y borrarla dejaría ese vínculo colgado. Un administrador (ARQ-004)
-/// no puede eliminar su propia cuenta por esta vía.
-/// Bloque 4: al eliminarse (ya sin inquilinos activos, por el rechazo
-/// anterior), vence de inmediato las invitaciones vigentes de sus unidades y
-/// saca sus propiedades del contenido público, igual que una suspensión.
+/// (<see cref="AccountStatus.Deleted"/>) con anonimización de correo y nombre
+/// visible para liberar el correo y permitir un nuevo registro con las mismas
+/// credenciales, y revocación de todas las sesiones en todos los dispositivos.
+/// Al eliminarse, desvincula en cascada cualquier vínculo de ocupación activo
+/// (tanto como inquilino como de inquilinos en unidades propias), libera cupos,
+/// recalcula la disponibilidad de las unidades afectadas, vence invitaciones
+/// vigentes y saca sus propiedades del contenido público para que las cuentas
+/// previamente enlazadas nunca queden bloqueadas ni reciban nulos o errores.
+/// Un administrador (ARQ-004) no puede eliminar su propia cuenta por esta vía.
 /// </summary>
 public sealed class DeleteAccountService
 {
@@ -34,6 +35,7 @@ public sealed class DeleteAccountService
     private readonly IAuthTokenSettings _tokenSettings;
     private readonly IOccupancyLinkRepository _occupancyLinks;
     private readonly IUnitRepository _units;
+    private readonly UnitAvailabilityRecalculator _availabilityRecalculator;
     private readonly IUnitInvitationRepository _invitations;
     private readonly IPublicCacheInvalidator _publicCache;
     private readonly AdminAuditRecorder _audit;
@@ -48,6 +50,7 @@ public sealed class DeleteAccountService
         IAuthTokenSettings tokenSettings,
         IOccupancyLinkRepository occupancyLinks,
         IUnitRepository units,
+        UnitAvailabilityRecalculator availabilityRecalculator,
         IUnitInvitationRepository invitations,
         IPublicCacheInvalidator publicCache,
         AdminAuditRecorder audit,
@@ -61,6 +64,7 @@ public sealed class DeleteAccountService
         _tokenSettings = tokenSettings;
         _occupancyLinks = occupancyLinks;
         _units = units;
+        _availabilityRecalculator = availabilityRecalculator;
         _invitations = invitations;
         _publicCache = publicCache;
         _audit = audit;
@@ -104,25 +108,6 @@ public sealed class DeleteAccountService
             return DeleteAccountResult.AdminCannotSelfDelete();
         }
 
-        if (await _occupancyLinks.HasActiveLinkAsync(account.Id, cancellationToken).ConfigureAwait(false))
-        {
-            return DeleteAccountResult.ActiveOccupancyLinks();
-        }
-
-        var ownedUnits = await _units.ListByOwnerAsync(account.Id, cancellationToken).ConfigureAwait(false);
-
-        foreach (var unit in ownedUnits)
-        {
-            var activeTenants = await _occupancyLinks
-                .ListActiveByUnitAsync(unit.Id, cancellationToken)
-                .ConfigureAwait(false);
-
-            if (activeTenants.Count > 0)
-            {
-                return DeleteAccountResult.PropertiesWithTenants();
-            }
-        }
-
         var now = _clock.UtcNow;
         account.Delete(now);
 
@@ -135,31 +120,119 @@ public sealed class DeleteAccountService
             return DeleteAccountResult.Conflict();
         }
 
-        var revokedSessionIds = await _sessions
-            .RevokeAllForAccountAsync(account.Id, now, DeletionReason, cancellationToken)
+        var revokeSessionsTask = _sessions.RevokeAllForAccountAsync(
+            account.Id, now, DeletionReason, cancellationToken);
+        var endTenantLinksTask = EndActiveTenantLinksAsync(account.Id, now, cancellationToken);
+        var ownedUnitsTask = _units.ListByOwnerAsync(account.Id, cancellationToken);
+        var auditTask = _audit.RecordAsync(
+            account.Id, AdminAuditAction.CuentaEliminada, account.Id, cancellationToken: cancellationToken);
+
+        await Task.WhenAll(revokeSessionsTask, endTenantLinksTask, ownedUnitsTask, auditTask)
             .ConfigureAwait(false);
 
-        await DenylistSessionsAsync(revokedSessionIds, cancellationToken).ConfigureAwait(false);
+        var revokedSessionIds = await revokeSessionsTask.ConfigureAwait(false);
+        var ownedUnits = await ownedUnitsTask.ConfigureAwait(false);
+
+        var followUpTasks = new List<Task>
+        {
+            DenylistSessionsAsync(revokedSessionIds, cancellationToken)
+        };
 
         if (ownedUnits.Count > 0)
         {
-            await _invitations
-                .ExpireActiveByUnitIdsAsync(
-                    ownedUnits.Select(unit => unit.Id).ToArray(),
+            followUpTasks.Add(EndActiveLinksOnOwnedUnitsAsync(ownedUnits, now, cancellationToken));
+            followUpTasks.Add(_invitations.ExpireActiveByUnitIdsAsync(
+                ownedUnits.Select(unit => unit.Id).ToArray(),
+                now,
+                cancellationToken));
+            followUpTasks.Add(_publicCache.EvictAsync(
+                PublicCacheTags.Exploration,
+                CancellationToken.None));
+        }
+
+        await Task.WhenAll(followUpTasks).ConfigureAwait(false);
+
+        return DeleteAccountResult.Deleted();
+    }
+
+    private async Task EndActiveTenantLinksAsync(
+        Guid tenantAccountId,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var tenantLinks = await _occupancyLinks
+            .ListActiveByTenantAsync(tenantAccountId, cancellationToken)
+            .ConfigureAwait(false);
+
+        foreach (var link in tenantLinks)
+        {
+            var ended = await _occupancyLinks
+                .TryEndActiveAsync(
+                    tenantAccountId,
+                    link.UnitId,
+                    OccupancyEndReason.AbandonoInquilino,
                     now,
                     cancellationToken)
                 .ConfigureAwait(false);
+
+            if (!ended)
+            {
+                continue;
+            }
+
+            var unit = await _units
+                .FindByIdAsync(link.UnitId, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (unit is null)
+            {
+                continue;
+            }
+
+            var remaining = await _units
+                .ReleaseSlotAsync(unit.Id, unit.PropertyId, cancellationToken)
+                .ConfigureAwait(false);
+            await _availabilityRecalculator
+                .RecomputeAsync(unit, remaining, cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
         }
+    }
 
-        await _publicCache
-            .EvictAsync(PublicCacheTags.Exploration, CancellationToken.None)
-            .ConfigureAwait(false);
+    private async Task EndActiveLinksOnOwnedUnitsAsync(
+        IReadOnlyList<Domain.Units.Unit> ownedUnits,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        foreach (var unit in ownedUnits)
+        {
+            var activeTenants = await _occupancyLinks
+                .ListActiveByUnitAsync(unit.Id, cancellationToken)
+                .ConfigureAwait(false);
 
-        await _audit
-            .RecordAsync(account.Id, AdminAuditAction.CuentaEliminada, account.Id, cancellationToken: cancellationToken)
-            .ConfigureAwait(false);
+            foreach (var tenantLink in activeTenants)
+            {
+                var ended = await _occupancyLinks
+                    .TryEndActiveAsync(
+                        tenantLink.TenantAccountId,
+                        unit.Id,
+                        OccupancyEndReason.BajaPorPropietario,
+                        now,
+                        cancellationToken)
+                    .ConfigureAwait(false);
 
-        return DeleteAccountResult.Deleted();
+                if (!ended)
+                {
+                    continue;
+                }
+
+                var remaining = await _units
+                    .ReleaseSlotAsync(unit.Id, unit.PropertyId, cancellationToken)
+                    .ConfigureAwait(false);
+                await _availabilityRecalculator
+                    .RecomputeAsync(unit, remaining, cancellationToken: cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
     }
 
     private Task DenylistSessionsAsync(

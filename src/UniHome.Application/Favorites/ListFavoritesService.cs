@@ -1,6 +1,7 @@
 using UniHome.Application.Common;
 using UniHome.Application.Exploration;
 using UniHome.Application.Favorites.Abstractions;
+using UniHome.Application.Identity.Abstractions;
 using UniHome.Application.Properties.Abstractions;
 using UniHome.Application.Units.Abstractions;
 using UniHome.Application.Universities.Abstractions;
@@ -23,6 +24,7 @@ public sealed class ListFavoritesService
     private readonly IUniversityRepository _universities;
     private readonly UnitPhotoUrlResolver _photos;
     private readonly IVerificationRepository _verification;
+    private readonly IAccountRepository _accounts;
 
     public ListFavoritesService(
         IUnitFavoriteRepository favorites,
@@ -30,7 +32,8 @@ public sealed class ListFavoritesService
         IPropertyRepository properties,
         IUniversityRepository universities,
         UnitPhotoUrlResolver photos,
-        IVerificationRepository verification)
+        IVerificationRepository verification,
+        IAccountRepository accounts)
     {
         _favorites = favorites;
         _units = units;
@@ -38,6 +41,7 @@ public sealed class ListFavoritesService
         _universities = universities;
         _photos = photos;
         _verification = verification;
+        _accounts = accounts;
     }
 
     public async Task<OperationResult<ExplorationPage<FavoriteView>>> ListAsync(
@@ -88,10 +92,12 @@ public sealed class ListFavoritesService
                 cancellationToken)
             .ConfigureAwait(false);
         var propertyById = properties.ToDictionary(property => property.Id);
+        var ownerIds = units.Select(unit => unit.OwnerAccountId).Distinct().ToArray();
         var verifiedOwners = await _verification
-            .ListApprovedOwnerIdsAsync(
-                units.Select(unit => unit.OwnerAccountId).Distinct().ToArray(),
-                cancellationToken)
+            .ListApprovedOwnerIdsAsync(ownerIds, cancellationToken)
+            .ConfigureAwait(false);
+        var blockedOwners = await _accounts
+            .ListBlockedIdsAsync(ownerIds, cancellationToken)
             .ConfigureAwait(false);
         var locationByUniversity = new Dictionary<Guid, GeoCoordinate?>();
 
@@ -112,10 +118,15 @@ public sealed class ListFavoritesService
                 continue;
             }
 
+            var ownerBlocked = blockedOwners.Contains(unit.OwnerAccountId);
             locationByUniversity.TryGetValue(unit.UniversityId, out var location);
             var distance = ExplorationProjection.Distance(property, location);
-            var canReadPhoto = ExplorationProjection.IsPublic(unit) ||
-                               unit.OwnerAccountId == accountId;
+            var canReadPhoto = !ownerBlocked &&
+                               (ExplorationProjection.IsPublic(unit) ||
+                                unit.OwnerAccountId == accountId);
+            var currentState = ownerBlocked
+                ? "NoDisponible"
+                : ExplorationProjection.CurrentState(unit);
 
             items.Add(new FavoriteView(
                 unit.Id,
@@ -127,9 +138,9 @@ public sealed class ListFavoritesService
                     distance,
                     ExplorationProjection.TravelMode(distance),
                     unit.ForWhom,
-                    ArrendadorVerificado: verifiedOwners.Contains(unit.OwnerAccountId),
+                    ArrendadorVerificado: !ownerBlocked && verifiedOwners.Contains(unit.OwnerAccountId),
                     EsFavorito: true,
-                    ExplorationProjection.CurrentState(unit))));
+                    currentState)));
         }
 
         return OperationResult<ExplorationPage<FavoriteView>>.Success(

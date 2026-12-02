@@ -109,4 +109,26 @@ public sealed class StartConversationServiceTests
 
         Assert.Equal(OperationStatus.NotFound, result.Status);
     }
+
+    [Fact]
+    public async Task StartAsync_PropietarioEliminado_DebeDevolverNotFoundSinCrearConversacion()
+    {
+        var owner = AccountTestData.Create("owner-deleted@uni.edu");
+        owner.Delete(Now);
+        var requester = AccountTestData.Create("requester-chat6@uni.edu");
+        var property = ExplorationTestData.CreateProperty(owner.Id, "Casa Eliminada", 19.0, -99.0);
+        var unit = ExplorationTestData.CreateUnit(owner.Id, property.Id, 3500);
+        var units = new FakeUnitRepository();
+        units.Items.Add(unit);
+        var conversations = new FakeConversationRepository();
+        var accounts = new InMemoryAccountRepository();
+        await accounts.AddAsync(owner);
+        await accounts.AddAsync(requester);
+        var service = new StartConversationService(units, conversations, accounts, new FixedClock(Now));
+
+        var result = await service.StartAsync(requester.Id, unit.Id);
+
+        Assert.Equal(OperationStatus.NotFound, result.Status);
+        Assert.Empty(conversations.Items);
+    }
 }

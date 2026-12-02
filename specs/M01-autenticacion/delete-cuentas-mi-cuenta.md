@@ -26,16 +26,15 @@ Body JSON (`EliminarCuentaRequest`): `contrasena`, `confirmacionPerdidaInformaci
 | 400 | Falta la confirmación explícita de pérdida de información. |
 | 401 | Sesión inválida o contraseña incorrecta. |
 | 403 | La cuenta es administrativa (`AdminCannotSelfDelete`): **un administrador no puede eliminar su propia cuenta por esta vía**. |
-| 409 | Vínculo de ocupación activo como inquilino (M09), alguna propiedad propia todavía con inquilinos activos, o la cuenta cambió durante la operación. |
+| 409 | La cuenta cambió durante la operación (conflicto de concurrencia). |
 | 413 | Cuerpo > 8 KB. |
 | 503 | Dependencia no disponible. |
 
 ## Reglas de negocio
-- Borrado lógico (`AccountStatus.Deleted`); revoca **todas** las sesiones en todos los dispositivos (a diferencia de `logout`, que solo revoca la sesión actual).
-- Tras eliminar, la cuenta no puede iniciar sesión, renovar tokens ni seguir usando un access token emitido antes (BE-SEC-008: el estado se revisa en cada petición autenticada).
-- `409` si la cuenta tiene un vínculo de ocupación activo como inquilino, o si alguna de sus propiedades todavía tiene inquilinos activos (hay otra persona cuya ocupación depende de esta cuenta).
-- **Cascada tras eliminar (Bloque 4):** justo porque el `409` anterior ya garantiza que ninguna unidad propia tiene inquilinos activos, al eliminarse se vencen de inmediato las invitaciones vigentes de sus unidades (`IUnitInvitationRepository.ExpireActiveByUnitIdsAsync`) y se evicta el output cache público (`PublicCacheTags.Exploration`), igual que una suspensión administrativa (ver `put-admin-cuentas-accountId-estado.md`).
-- **Pendiente:** la política de retención/anonimización de datos (ADR-005) no está implementada — ver Bloque 4 de esta auditoría.
+- Borrado lógico (`AccountStatus.Deleted`) con anonimización del correo (`deleted.<id>@deleted.invalid`) y del nombre visible (`Cuenta eliminada`); conserva el `Id` para que los historiales referenciales no devuelvan nulos y libera el correo original para permitir volver a registrarse con las mismas credenciales sin colisionar con `ux_cuentas_correo_normalizado`.
+- Revoca **todas** las sesiones en todos los dispositivos (a diferencia de `logout`, que solo revoca la sesión actual).
+- Tras eliminar, la cuenta eliminada no puede iniciar sesión, renovar tokens ni seguir usando un access token emitido antes (BE-SEC-008: el estado se revisa en cada petición autenticada).
+- **Cascada tras eliminar:** si la cuenta tiene vínculos de ocupación activos como inquilino (M09), los finaliza automáticamente (`AbandonoInquilino`), libera sus cupos y recalcula la disponibilidad de las unidades; si es arrendador con inquilinos activos en sus unidades, finaliza esos vínculos (`BajaPorPropietario`), libera los cupos, vence de inmediato las invitaciones vigentes (`IUnitInvitationRepository.ExpireActiveByUnitIdsAsync`) y evicta el output cache público (`PublicCacheTags.Exploration`). De este modo, las cuentas previamente enlazadas siguen funcionando sin errores ni nulos.
 
 ## Controles de seguridad aplicados
 - Confirmación explícita de pérdida de información exigida por el backend (no solo por la UI), igual criterio que HU-094/HU-095.

@@ -48,13 +48,16 @@ public sealed class RedisOutputCacheStore : IOutputCacheStore, IDisposable
 
         var tagKey = TagPrefix + tag;
         var entryIds = await _client.SetMembersAsync(tagKey, cancellationToken).ConfigureAwait(false);
+        var keysToDelete = new string[entryIds.Length + 1];
 
-        foreach (var entryId in entryIds)
+        for (var index = 0; index < entryIds.Length; index++)
         {
-            await _client.DeleteAsync(EntryPrefix + entryId, cancellationToken).ConfigureAwait(false);
+            keysToDelete[index] = EntryPrefix + entryIds[index];
         }
 
-        await _client.DeleteAsync(tagKey, cancellationToken).ConfigureAwait(false);
+        keysToDelete[entryIds.Length] = tagKey;
+
+        await _client.DeleteManyAsync(keysToDelete, cancellationToken).ConfigureAwait(false);
     }
 
     public async ValueTask<byte[]?> GetAsync(string key, CancellationToken cancellationToken)

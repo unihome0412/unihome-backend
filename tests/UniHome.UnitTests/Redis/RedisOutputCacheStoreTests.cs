@@ -85,9 +85,10 @@ public sealed class RedisOutputCacheStoreTests
     }
 
     [Fact]
-    public async Task EvictByTagAsync_BorraCadaEntradaDelTagYElPropioIndiceDelTag()
+    public async Task EvictByTagAsync_BorraCadaEntradaDelTagYElPropioIndiceDelTagEnUnSoloLote()
     {
         var deletedKeys = new List<string>();
+        var delCalls = 0;
         var handler = new MockHttpMessageHandler(request =>
         {
             var body = request.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
@@ -98,8 +99,9 @@ public sealed class RedisOutputCacheStoreTests
                 case "SMEMBERS":
                     return Ok(new { result = new[] { "entrada-a", "entrada-b" } });
                 case "DEL":
-                    deletedKeys.Add(payload[1]);
-                    return Ok(new { result = 1 });
+                    delCalls++;
+                    deletedKeys.AddRange(payload.Skip(1));
+                    return Ok(new { result = payload.Length - 1 });
                 default:
                     throw new InvalidOperationException($"Comando no soportado: {payload[0]}");
             }
@@ -111,6 +113,7 @@ public sealed class RedisOutputCacheStoreTests
 
         await store.EvictByTagAsync("mi-tag", CancellationToken.None);
 
+        Assert.Equal(1, delCalls);
         Assert.Contains("outputcache:entry:entrada-a", deletedKeys);
         Assert.Contains("outputcache:entry:entrada-b", deletedKeys);
         Assert.Contains("outputcache:tag:mi-tag", deletedKeys);

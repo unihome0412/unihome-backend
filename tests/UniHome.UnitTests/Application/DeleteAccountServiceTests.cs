@@ -1,6 +1,7 @@
 using UniHome.Application.AdminAudit;
 using UniHome.Application.Identity.Abstractions;
 using UniHome.Application.Identity.DeleteAccount;
+using UniHome.Application.OccupancyLinks;
 using UniHome.Domain.AdminAudit;
 using UniHome.Domain.Accounts;
 using UniHome.Domain.OccupancyLinks;
@@ -138,6 +139,7 @@ public sealed class DeleteAccountServiceTests
         await repository.AddAsync(account);
 
         var hasher = new RecordingPasswordHasher();
+        var unitRepo = new FakeUnitRepository();
         var service = new DeleteAccountService(
             repository,
             hasher,
@@ -145,7 +147,8 @@ public sealed class DeleteAccountServiceTests
             new InMemorySessionDenylist(),
             new FixedAuthTokenSettings(),
             new FakeOccupancyLinkRepository(),
-            new FakeUnitRepository(),
+            unitRepo,
+            new UnitAvailabilityRecalculator(unitRepo),
             new FakeUnitInvitationRepository(),
             new FakePublicCacheInvalidator(),
             new AdminAuditRecorder(new FakeAdminAuditRepository(), new FixedClock(Now)),
@@ -192,35 +195,68 @@ public sealed class DeleteAccountServiceTests
     }
 
     [Fact]
-    public async Task Delete_ConVinculoDeOcupacionActivo_DevuelveActiveOccupancyLinksSinEliminar()
+    public async Task Delete_ConVinculoDeOcupacionActivo_DesvinculaYLiberaCupoDeLaUnidad()
     {
         var repository = new InMemoryAccountRepository();
         var sessions = new FakeRefreshSessionRepository();
         var account = CreateActiveAccount("inquilina@uni.edu");
         await repository.AddAsync(account);
 
-        var occupancyLinks = new FakeOccupancyLinkRepository();
-        occupancyLinks.Items.Add(OccupancyLink.CreateActive(account.Id, Guid.NewGuid(), Now));
+        var unit = Unit.Restore(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            UnitType.Habitacion,
+            Occupancy.Individual,
+            1,
+            3000m,
+            12m,
+            ForWhom.Mixto,
+            BathroomType.Privado,
+            FurnitureType.Amueblado,
+            furnitureItems: null,
+            template: null,
+            zoneInfo: null,
+            rules: null,
+            services: null,
+            photos: null,
+            PublicationState.Aprobada,
+            Now,
+            availability: UnitAvailability.Ocupado,
+            occupiedPlaces: 1);
 
-        var service = CreateService(repository, sessions, occupancyLinks: occupancyLinks);
+        var units = new FakeUnitRepository();
+        units.Items.Add(unit);
+
+        var occupancyLinks = new FakeOccupancyLinkRepository();
+        occupancyLinks.Items.Add(OccupancyLink.CreateActive(account.Id, unit.Id, Now));
+
+        var service = CreateService(repository, sessions, occupancyLinks: occupancyLinks, units: units);
         var result = await service.DeleteAsync(
             new DeleteAccountCommand(account.Id, Password, ConfirmedDataLoss: true));
 
-        Assert.False(result.Succeeded);
-        Assert.Equal(DeleteAccountStatus.ActiveOccupancyLinks, result.Status);
+        Assert.True(result.Succeeded);
+        Assert.Equal(DeleteAccountStatus.Deleted, result.Status);
 
         var stored = await repository.FindByIdAsync(account.Id);
-        Assert.Equal(AccountStatus.Active, stored!.Status);
+        Assert.Equal(AccountStatus.Deleted, stored!.Status);
+        Assert.Null(await repository.FindByEmailAsync(EmailAddress.Create("inquilina@uni.edu")));
+        Assert.False(await occupancyLinks.HasActiveLinkAsync(account.Id));
+        Assert.Empty(await occupancyLinks.ListActiveByUnitAsync(unit.Id));
+        Assert.Equal(0, unit.OccupiedPlaces);
+        Assert.Equal(UnitAvailability.Disponible, unit.Availability);
     }
 
     [Fact]
-    public async Task Delete_ConPropiedadConInquilinosActivos_DevuelvePropertiesWithTenantsSinEliminar()
+    public async Task Delete_ConPropiedadConInquilinosActivos_DesvinculaInquilinosYVenceInvitaciones()
     {
         var repository = new InMemoryAccountRepository();
         var sessions = new FakeRefreshSessionRepository();
         var account = CreateActiveAccount("propietaria@uni.edu");
         await repository.AddAsync(account);
 
+        var tenantId = Guid.NewGuid();
         var unit = Unit.Restore(
             Guid.NewGuid(),
             Guid.NewGuid(),
@@ -241,23 +277,39 @@ public sealed class DeleteAccountServiceTests
             services: null,
             photos: null,
             PublicationState.Aprobada,
-            Now);
+            Now,
+            availability: UnitAvailability.Disponible,
+            occupiedPlaces: 1);
 
         var units = new FakeUnitRepository();
         units.Items.Add(unit);
 
         var occupancyLinks = new FakeOccupancyLinkRepository();
-        occupancyLinks.Items.Add(OccupancyLink.CreateActive(Guid.NewGuid(), unit.Id, Now));
+        occupancyLinks.Items.Add(OccupancyLink.CreateActive(tenantId, unit.Id, Now));
 
-        var service = CreateService(repository, sessions, occupancyLinks: occupancyLinks, units: units);
+        var invitations = new FakeUnitInvitationRepository();
+        await invitations.AddAsync(UnitInvitation.Create(unit.Id, "DEL12345", Now));
+
+        var service = CreateService(
+            repository,
+            sessions,
+            occupancyLinks: occupancyLinks,
+            units: units,
+            invitations: invitations);
         var result = await service.DeleteAsync(
             new DeleteAccountCommand(account.Id, Password, ConfirmedDataLoss: true));
 
-        Assert.False(result.Succeeded);
-        Assert.Equal(DeleteAccountStatus.PropertiesWithTenants, result.Status);
+        Assert.True(result.Succeeded);
+        Assert.Equal(DeleteAccountStatus.Deleted, result.Status);
 
         var stored = await repository.FindByIdAsync(account.Id);
-        Assert.Equal(AccountStatus.Active, stored!.Status);
+        Assert.Equal(AccountStatus.Deleted, stored!.Status);
+        Assert.Null(await repository.FindByEmailAsync(EmailAddress.Create("propietaria@uni.edu")));
+        Assert.False(await occupancyLinks.HasActiveLinkAsync(tenantId));
+        Assert.Empty(await occupancyLinks.ListActiveByUnitAsync(unit.Id));
+        Assert.Equal(0, unit.OccupiedPlaces);
+        var storedInvitation = await invitations.FindByCodeAsync("DEL12345");
+        Assert.True(storedInvitation!.IsExpired(Now));
     }
 
     [Fact]
@@ -291,20 +343,24 @@ public sealed class DeleteAccountServiceTests
         InMemorySessionDenylist? denylist = null,
         FakeUnitInvitationRepository? invitations = null,
         FakePublicCacheInvalidator? publicCache = null,
-        FakeAdminAuditRepository? auditRepository = null) =>
-        new(
+        FakeAdminAuditRepository? auditRepository = null)
+    {
+        var resolvedUnits = units ?? new FakeUnitRepository();
+        return new(
             repository,
             new RecordingPasswordHasher(),
             sessions,
             denylist ?? new InMemorySessionDenylist(),
             new FixedAuthTokenSettings(),
             occupancyLinks ?? new FakeOccupancyLinkRepository(),
-            units ?? new FakeUnitRepository(),
+            resolvedUnits,
+            new UnitAvailabilityRecalculator(resolvedUnits),
             invitations ?? new FakeUnitInvitationRepository(),
             publicCache ?? new FakePublicCacheInvalidator(),
             new AdminAuditRecorder(auditRepository ?? new FakeAdminAuditRepository(), new FixedClock(Now)),
             adminAccess ?? new FakeAdminAccessChecker(),
             new FixedClock(Now));
+    }
 
     private static Account CreateActiveAccount(string email) =>
         Account.Restore(
