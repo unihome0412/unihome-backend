@@ -18,13 +18,13 @@
         v1.6.0 -> 34c69ae30ce09819cf6cf9e3943ef533e7745eb1 (Sprint 6)
         v1.7.0 -> 38cad307cf7bbc90ebcaed9faf863325ac8a61a1 (Sprint 7)
         v1.8.0 -> 6af478e9f2b5d7857db35f41d994221637c1823d (Sprint 8)
+        v1.9.0 -> 5ad2930ec68c98a6d62fd1d503981f22d45669a6 (bloque de auditoría)
 
-      1.9.0 (este bloque de auditoría: Bloque 1 specs/Memoria/skills/matriz,
-      Bloque 2 caché/compresión/revocación JWT/versionamiento) todavía no
-      está desplegado a producción; v1.9.0 como tag se crea hasta que lo
-      esté, no antes.
+      1.10.0 (M14: tokens push de dispositivos y avisos push del chat, PR #87)
+      todavía no está desplegado a producción; v1.10.0 como tag se crea hasta
+      que lo esté, no antes.
     -->
-    <Version>1.9.0</Version>
+    <Version>1.10.0</Version>
   </PropertyGroup>
 
 </Project>
