@@ -172,4 +172,177 @@ public sealed class AiAssistantServicesTests
             accountId, PropertyType.Casa, "Centro", null, null, null));
         Assert.Equal(AiAssistantStatus.RateLimited, blocked.Status);
     }
+
+    [Fact]
+    public async Task SearchAssistant_ConParametrosInvalidos_DevuelveValidationFailed()
+    {
+        var universities = ExplorationTestData.UniversityRepository();
+        var explore = new ExploreUnitsService(
+            universities,
+            new FakeUnitRepository(),
+            new FakePropertyRepository(),
+            new FakeUnitFavoriteRepository(),
+            new UnitPhotoUrlResolver(new FakeUnitPhotoStorage()),
+            new FakeVerificationRepository(),
+            new InMemoryAccountRepository());
+
+        var service = new SearchAssistantService(
+            new FakeAiClient(),
+            universities,
+            explore,
+            new InMemoryDistributedRateLimiter(new FixedClock(ExplorationTestData.Now)));
+
+        var result = await service.SearchAsync(new AiSearchCommand(
+            "ab",
+            null,
+            Page: 0,
+            PageSize: 99,
+            AccountId: null,
+            RateLimitPartitionKey: "ip:invalid"));
+
+        Assert.Equal(AiAssistantStatus.ValidationFailed, result.Status);
+        Assert.Contains("consulta", result.ValidationErrors.Keys);
+        Assert.Contains("page", result.ValidationErrors.Keys);
+        Assert.Contains("pageSize", result.ValidationErrors.Keys);
+    }
+
+    [Fact]
+    public async Task SearchAssistant_SinUniversidadesActivasOProveedorNulo_ManejaFallos()
+    {
+        var emptyUniversities = new FakeUniversityRepository();
+        var exploreEmpty = new ExploreUnitsService(
+            emptyUniversities,
+            new FakeUnitRepository(),
+            new FakePropertyRepository(),
+            new FakeUnitFavoriteRepository(),
+            new UnitPhotoUrlResolver(new FakeUnitPhotoStorage()),
+            new FakeVerificationRepository(),
+            new InMemoryAccountRepository());
+
+        var serviceEmpty = new SearchAssistantService(
+            new FakeAiClient(),
+            emptyUniversities,
+            exploreEmpty,
+            new InMemoryDistributedRateLimiter(new FixedClock(ExplorationTestData.Now)));
+
+        var noUnis = await serviceEmpty.SearchAsync(
+            new AiSearchCommand("cuarto barato", null, 1, 10, null, "ip:nouni"));
+        Assert.Equal(AiAssistantStatus.ValidationFailed, noUnis.Status);
+        Assert.Contains("universidadId", noUnis.ValidationErrors.Keys);
+
+        var universities = ExplorationTestData.UniversityRepository();
+        var explore = new ExploreUnitsService(
+            universities,
+            new FakeUnitRepository(),
+            new FakePropertyRepository(),
+            new FakeUnitFavoriteRepository(),
+            new UnitPhotoUrlResolver(new FakeUnitPhotoStorage()),
+            new FakeVerificationRepository(),
+            new InMemoryAccountRepository());
+
+        var serviceNull = new SearchAssistantService(
+            new FakeAiClient { NextSearch = null },
+            universities,
+            explore,
+            new InMemoryDistributedRateLimiter(new FixedClock(ExplorationTestData.Now)));
+
+        var nullResult = await serviceNull.SearchAsync(
+            new AiSearchCommand("cuarto barato", null, 1, 10, null, "ip:null"));
+        Assert.Equal(AiAssistantStatus.ProviderUnavailable, nullResult.Status);
+    }
+
+    [Fact]
+    public async Task SearchAssistant_ExcedeRateLimitYResumenConCeroYMultiplesResultados()
+    {
+        var ownerId = Guid.NewGuid();
+        var properties = new FakePropertyRepository();
+        var units = new FakeUnitRepository();
+        var universities = ExplorationTestData.UniversityRepository();
+        var accounts = new InMemoryAccountRepository();
+        await accounts.AddAsync(ExplorationTestData.CreateActiveOwnerAccount(ownerId));
+
+        var property = ExplorationTestData.CreateProperty(ownerId, "Casa Multi", 19.004, -99.0);
+        properties.Items.Add(property);
+
+        var explore = new ExploreUnitsService(
+            universities,
+            units,
+            properties,
+            new FakeUnitFavoriteRepository(),
+            new UnitPhotoUrlResolver(new FakeUnitPhotoStorage()),
+            new FakeVerificationRepository(),
+            accounts);
+
+        var ai = new FakeAiClient
+        {
+            NextSearch = new AiSearchInterpretation(null, null, null, null, null, null)
+        };
+
+        var service = new SearchAssistantService(
+            ai,
+            universities,
+            explore,
+            new InMemoryDistributedRateLimiter(new FixedClock(ExplorationTestData.Now)));
+
+        var zero = await service.SearchAsync(
+            new AiSearchCommand("busco cuarto", null, null, null, null, "ip:multi"));
+        Assert.Equal(AiAssistantStatus.Success, zero.Status);
+        Assert.Contains("No encontramos alojamientos", zero.Value!.Resumen, StringComparison.Ordinal);
+
+        units.Items.Add(ExplorationTestData.CreateUnit(ownerId, property.Id, 2800));
+        units.Items.Add(ExplorationTestData.CreateUnit(ownerId, property.Id, 3400));
+        ai.NextSearch = new AiSearchInterpretation(null, null, 5000m, null, null, "Cuartos económicos.");
+
+        var many = await service.SearchAsync(
+            new AiSearchCommand("busco cuarto", ExplorationTestData.UniversityId, 1, 10, null, "ip:multi"));
+        Assert.Equal(AiAssistantStatus.Success, many.Status);
+        Assert.Contains("Encontramos 2 alojamientos", many.Value!.Resumen, StringComparison.Ordinal);
+
+        for (var i = 0; i < SearchAssistantService.RequestsPerWindow - 2; i++)
+        {
+            var ok = await service.SearchAsync(
+                new AiSearchCommand("busco cuarto", null, 1, 10, null, "ip:multi"));
+            Assert.Equal(AiAssistantStatus.Success, ok.Status);
+        }
+
+        var limited = await service.SearchAsync(
+            new AiSearchCommand("busco cuarto", null, 1, 10, null, "ip:multi"));
+        Assert.Equal(AiAssistantStatus.RateLimited, limited.Status);
+    }
+
+    [Fact]
+    public async Task ListingDraftAssistant_ValidaCamposYProveedorNoDisponible()
+    {
+        var universities = ExplorationTestData.UniversityRepository();
+        var service = new ListingDraftAssistantService(
+            new FakeAiClient { IsConfigured = false },
+            universities,
+            new InMemoryDistributedRateLimiter(new FixedClock(ExplorationTestData.Now)));
+
+        var invalid = await service.GenerateAsync(new ListingDraftCommand(
+            Guid.NewGuid(),
+            (PropertyType)999,
+            new string('a', ListingDraftAssistantService.MaxColoniaLength + 1),
+            null,
+            "nota\0invalida",
+            new string('b', ListingDraftAssistantService.MaxNotesLength + 1)));
+
+        Assert.Equal(AiAssistantStatus.ValidationFailed, invalid.Status);
+        Assert.Contains("tipoPropiedad", invalid.ValidationErrors.Keys);
+        Assert.Contains("colonia", invalid.ValidationErrors.Keys);
+        Assert.Contains("notasZona", invalid.ValidationErrors.Keys);
+        Assert.Contains("notasReglas", invalid.ValidationErrors.Keys);
+
+        var unconfigured = await service.GenerateAsync(new ListingDraftCommand(
+            Guid.NewGuid(), PropertyType.Casa, "Centro", null, null, null));
+        Assert.Equal(AiAssistantStatus.ProviderUnavailable, unconfigured.Status);
+
+        var nullDraftService = new ListingDraftAssistantService(
+            new FakeAiClient { IsConfigured = true, NextDraft = null },
+            universities,
+            new InMemoryDistributedRateLimiter(new FixedClock(ExplorationTestData.Now)));
+        var nullDraft = await nullDraftService.GenerateAsync(new ListingDraftCommand(
+            Guid.NewGuid(), PropertyType.Casa, "   ", null, "  ", "  "));
+        Assert.Equal(AiAssistantStatus.ProviderUnavailable, nullDraft.Status);
+    }
 }

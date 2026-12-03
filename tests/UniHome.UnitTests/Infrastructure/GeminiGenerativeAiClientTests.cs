@@ -144,6 +144,216 @@ public sealed class GeminiGenerativeAiClientTests
         Assert.Null(result);
     }
 
+    [Fact]
+    public async Task InterpretSearchAsync_SinApiKeyConfigurada_DevuelveNullSinLlamarHttp()
+    {
+        var called = false;
+        var handler = new StubHttpMessageHandler(_ =>
+        {
+            called = true;
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        });
+        using var http = new HttpClient(handler);
+        using var client = new GeminiGenerativeAiClient(
+            Options.Create(new GenerativeAiOptions { ApiKey = "" }),
+            NullLogger<GeminiGenerativeAiClient>.Instance,
+            http);
+
+        var result = await client.InterpretSearchAsync(
+            new AiSearchPromptContext("cuarto barato", null, []));
+
+        Assert.Null(result);
+        Assert.False(called);
+    }
+
+    [Fact]
+    public async Task InterpretSearchAsync_OmitePartesThoughtYLimpiaBloqueMarkdownYValoresFueraDeRango()
+    {
+        var validUni = Guid.NewGuid();
+        var unknownUni = Guid.NewGuid();
+        var longSummary = new string('x', 350);
+        var fencedJson =
+            "```json\n" +
+            JsonSerializer.Serialize(new
+            {
+                universidadId = unknownUni.ToString(),
+                distanciaMaxKm = "2.556",
+                precioMaxMxn = "3800.5",
+                soloIndividual = false,
+                paraQuien = "NoExiste",
+                resumenFiltro = longSummary
+            }) +
+            "\n```";
+
+        var envelope = JsonSerializer.Serialize(new
+        {
+            candidates = new[]
+            {
+                new
+                {
+                    content = new
+                    {
+                        parts = new object[]
+                        {
+                            new { thought = true, text = "razonamiento interno" },
+                            new { text = fencedJson }
+                        }
+                    }
+                }
+            }
+        });
+
+        var handler = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(envelope, Encoding.UTF8, "application/json")
+        });
+        using var http = new HttpClient(handler);
+        using var client = new GeminiGenerativeAiClient(
+            Options.Create(new GenerativeAiOptions { ApiKey = "test-key-4" }),
+            NullLogger<GeminiGenerativeAiClient>.Instance,
+            http);
+
+        var result = await client.InterpretSearchAsync(
+            new AiSearchPromptContext(
+                "cuarto cerca",
+                null,
+                [new AiUniversityOption(validUni, "BUAP")]));
+
+        Assert.NotNull(result);
+        Assert.Null(result.UniversityId);
+        Assert.Equal(2.56m, result.MaxDistanceKm);
+        Assert.Equal(3800.5m, result.MaxPriceMxn);
+        Assert.False(result.SoloIndividual);
+        Assert.Null(result.ForWhom);
+        Assert.Equal(280, result.SummaryNote!.Length);
+    }
+
+    [Theory]
+    [InlineData("not-json")]
+    [InlineData("[]")]
+    public async Task InterpretSearchAsync_ConJsonInvalidoONoObjeto_DevuelveNull(string inner)
+    {
+        var handler = new StubHttpMessageHandler(_ => GeminiOkResponse(inner));
+        using var http = new HttpClient(handler);
+        using var client = new GeminiGenerativeAiClient(
+            Options.Create(new GenerativeAiOptions { ApiKey = "test-key-5" }),
+            NullLogger<GeminiGenerativeAiClient>.Instance,
+            http);
+
+        var result = await client.InterpretSearchAsync(
+            new AiSearchPromptContext("cuarto cerca", null, []));
+
+        Assert.Null(result);
+    }
+
+    [Theory]
+    [InlineData("{\"informacionZona\":\"Solo zona\"}")]
+    [InlineData("[]")]
+    [InlineData("{malformed")]
+    public async Task GenerateListingDraftAsync_ConJsonIncompletoOInvalido_DevuelveNull(string inner)
+    {
+        var handler = new StubHttpMessageHandler(_ => GeminiOkResponse(inner));
+        using var http = new HttpClient(handler);
+        using var client = new GeminiGenerativeAiClient(
+            Options.Create(new GenerativeAiOptions { ApiKey = "test-key-6" }),
+            NullLogger<GeminiGenerativeAiClient>.Instance,
+            http);
+
+        var result = await client.GenerateListingDraftAsync(
+            new ListingDraftPromptContext(PropertyType.Casa, "Centro", null, null, null));
+
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public async Task GenerateJsonAsync_ConErrorDeRedJsonMalformadoOCandidatosVacios_DevuelveNull()
+    {
+        var netHandler = new StubHttpMessageHandler(_ => throw new HttpRequestException("red caída"));
+        using (var http = new HttpClient(netHandler))
+        using (var client = new GeminiGenerativeAiClient(
+            Options.Create(new GenerativeAiOptions { ApiKey = "test-key-7" }),
+            NullLogger<GeminiGenerativeAiClient>.Instance,
+            http))
+        {
+            Assert.Null(await client.InterpretSearchAsync(new AiSearchPromptContext("cuarto", null, [])));
+        }
+
+        var badJsonHandler = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{invalido", Encoding.UTF8, "application/json")
+        });
+        using (var http = new HttpClient(badJsonHandler))
+        using (var client = new GeminiGenerativeAiClient(
+            Options.Create(new GenerativeAiOptions { ApiKey = "test-key-8" }),
+            NullLogger<GeminiGenerativeAiClient>.Instance,
+            http))
+        {
+            Assert.Null(await client.InterpretSearchAsync(new AiSearchPromptContext("cuarto", null, [])));
+        }
+
+        var emptyCandidatesHandler = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{\"candidates\":[{}]}", Encoding.UTF8, "application/json")
+        });
+        using (var http = new HttpClient(emptyCandidatesHandler))
+        using (var client = new GeminiGenerativeAiClient(
+            Options.Create(new GenerativeAiOptions { ApiKey = "test-key-9" }),
+            NullLogger<GeminiGenerativeAiClient>.Instance,
+            http))
+        {
+            Assert.Null(await client.InterpretSearchAsync(new AiSearchPromptContext("cuarto", null, [])));
+        }
+    }
+
+    [Fact]
+    public async Task GenerateJsonAsync_TimeoutDelProveedor_DevuelveNullYCancelacionDelLlamadorSePropaga()
+    {
+        var timeoutHandler = new StubHttpMessageHandler(_ => throw new TaskCanceledException("timeout"));
+        using (var http = new HttpClient(timeoutHandler))
+        using (var client = new GeminiGenerativeAiClient(
+            Options.Create(new GenerativeAiOptions { ApiKey = "test-key-10" }),
+            NullLogger<GeminiGenerativeAiClient>.Instance,
+            http))
+        {
+            Assert.Null(await client.InterpretSearchAsync(new AiSearchPromptContext("cuarto", null, [])));
+        }
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        using var http2 = new HttpClient(timeoutHandler);
+        using var client2 = new GeminiGenerativeAiClient(
+            Options.Create(new GenerativeAiOptions { ApiKey = "test-key-11" }),
+            NullLogger<GeminiGenerativeAiClient>.Instance,
+            http2);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            client2.InterpretSearchAsync(new AiSearchPromptContext("cuarto", null, []), cts.Token));
+    }
+
+    [Fact]
+    public void GenerativeAiOptions_ValidaHttpsYAcotaTimeoutYClientePropioSeLibera()
+    {
+        var insecure = new GenerativeAiOptions
+        {
+            ApiKey = "k",
+            BaseUrl = "http://example.com",
+            TimeoutSeconds = 0
+        };
+        Assert.False(insecure.IsConfigured);
+        Assert.Equal(TimeSpan.FromSeconds(GenerativeAiOptions.DefaultTimeoutSeconds), insecure.EffectiveTimeout);
+
+        var clampedLow = new GenerativeAiOptions { ApiKey = "k", TimeoutSeconds = 1 };
+        Assert.Equal(TimeSpan.FromSeconds(GenerativeAiOptions.MinTimeoutSeconds), clampedLow.EffectiveTimeout);
+
+        var clampedHigh = new GenerativeAiOptions { ApiKey = "k", TimeoutSeconds = 999 };
+        Assert.Equal(TimeSpan.FromSeconds(GenerativeAiOptions.MaxTimeoutSeconds), clampedHigh.EffectiveTimeout);
+
+        using var ownedClient = new GeminiGenerativeAiClient(
+            Options.Create(clampedHigh),
+            NullLogger<GeminiGenerativeAiClient>.Instance);
+        Assert.True(ownedClient.IsConfigured);
+    }
+
     private static HttpResponseMessage GeminiOkResponse(string innerJson)
     {
         var envelope = JsonSerializer.Serialize(new

@@ -163,5 +163,67 @@ public sealed class AiAssistantEndpointTests
             new { consulta = "cuarto cerca de la universidad" });
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, searchResp.StatusCode);
+
+        var email = AuthTestHelpers.UniqueEmail();
+        await AuthTestHelpers.SeedAccountAsync(factory, email);
+        using var login = await AuthTestHelpers.LoginAsync(client, email);
+        var tokens = await AuthTestHelpers.ReadTokensAsync(login);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokens.AccessToken);
+
+        using var draftResp = await client.PostAsJsonAsync(
+            "/api/v1/asistente/redaccion-espacio",
+            new { tipoPropiedad = "Casa", colonia = "Centro" });
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, draftResp.StatusCode);
+    }
+
+    [Fact]
+    public async Task EndpointsIa_ConDatosInvalidosYRateLimit_Responden400Y429()
+    {
+        using var factory = new AiConfiguredApiFactory();
+        using var client = factory.CreateClient();
+
+        var email = AuthTestHelpers.UniqueEmail();
+        await AuthTestHelpers.SeedAccountAsync(factory, email);
+        var university = University.Restore(
+            Guid.NewGuid(), $"Uni RL {Guid.NewGuid():N}", true, DateTimeOffset.UtcNow);
+        await factory.Universities.AddAsync(university);
+        factory.AiClient.TargetUniversityId = university.Id;
+
+        using var login = await AuthTestHelpers.LoginAsync(client, email);
+        var tokens = await AuthTestHelpers.ReadTokensAsync(login);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokens.AccessToken);
+
+        using var badSearch = await client.PostAsJsonAsync(
+            "/api/v1/exploracion/busqueda-ia",
+            new { consulta = "a" });
+        Assert.Equal(HttpStatusCode.BadRequest, badSearch.StatusCode);
+
+        using var badDraft = await client.PostAsJsonAsync(
+            "/api/v1/asistente/redaccion-espacio",
+            new { tipoPropiedad = "Casa", colonia = new string('x', 200) });
+        Assert.Equal(HttpStatusCode.BadRequest, badDraft.StatusCode);
+
+        for (var i = 0; i < 10; i++)
+        {
+            using var okSearch = await client.PostAsJsonAsync(
+                "/api/v1/exploracion/busqueda-ia",
+                new { consulta = "cuarto cerca de la universidad", universidadId = university.Id });
+            Assert.Equal(HttpStatusCode.OK, okSearch.StatusCode);
+
+            using var okDraft = await client.PostAsJsonAsync(
+                "/api/v1/asistente/redaccion-espacio",
+                new { tipoPropiedad = "Casa", colonia = "Centro" });
+            Assert.Equal(HttpStatusCode.OK, okDraft.StatusCode);
+        }
+
+        using var limitedSearch = await client.PostAsJsonAsync(
+            "/api/v1/exploracion/busqueda-ia",
+            new { consulta = "cuarto cerca de la universidad", universidadId = university.Id });
+        Assert.Equal(HttpStatusCode.TooManyRequests, limitedSearch.StatusCode);
+
+        using var limitedDraft = await client.PostAsJsonAsync(
+            "/api/v1/asistente/redaccion-espacio",
+            new { tipoPropiedad = "Casa", colonia = "Centro" });
+        Assert.Equal(HttpStatusCode.TooManyRequests, limitedDraft.StatusCode);
     }
 }
