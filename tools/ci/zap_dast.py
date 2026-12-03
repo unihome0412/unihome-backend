@@ -45,6 +45,7 @@ DAST_PHOTO_PNG = base64.b64decode(
     "//0MZUA4Aep8J9x7TI9wAAAAASUVORK5CYII="
 )
 EXPECTED_ZAP_VERSION = "2.17.0"
+MIN_OPENAPI_OPERATIONS = 80
 ZAP_IMAGE_REF = (
     "ghcr.io/zaproxy/zaproxy:2.17.0@sha256:"
     "9624669db72f54d86c4b46a7064518bd9bf79d8c61a4c31befa9923489f328af"
@@ -69,6 +70,11 @@ OPTIONAL_EXTERNAL_AI_OPERATIONS = {
     ("POST", "/api/v1/exploracion/busqueda-ia"),
     ("POST", "/api/v1/asistente/redaccion-espacio"),
 }
+VISIT_WEEKDAYS = ("Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom")
+VISIT_SLOTS = (
+    "09:00", "10:00", "11:00", "12:00", "13:00",
+    "14:00", "15:00", "16:00", "17:00", "18:00",
+)
 SENSITIVE_CACHE_PATHS = {
     "/api/v1/auth/registro",
     "/api/v1/auth/confirmacion-correo",
@@ -1134,6 +1140,10 @@ def run_scan(args: argparse.Namespace) -> int:
         auth=True, openapi=False, note="OpenAPI administrador")
     spec = _json_body(spec_payload)
     operations = parse_openapi_operations(spec)
+    if len(operations) < MIN_OPENAPI_OPERATIONS:
+        technical_errors.append(
+            f"OpenAPI expone {len(operations)} operaciones; se exigen al menos "
+            f"{MIN_OPENAPI_OPERATIONS} para no reducir la cobertura DAST.")
     _write_json(output / "openapi-operations.json", operations)
 
     http.request(
@@ -1209,10 +1219,16 @@ def run_scan(args: argparse.Namespace) -> int:
     # La cuenta A sigue activa: se vuelve a iniciar sesión para M02/M05.
     access_a, _ = _login(http, account_a, password, "login A posterior")
 
-    # M02: perfil autenticado.
+    # M02: perfil autenticado y edición parcial del propio perfil (HU-091).
     http.request(
         "GET", "/api/v1/perfil/mi-perfil", token=access_a,
         expected={200}, auth=True, note="perfil A")
+    _, profile_payload, _ = http.request(
+        "PATCH", "/api/v1/perfil/mi-perfil",
+        body={"nombreCompleto": "Cuenta DAST A"},
+        token=access_a, expected={200}, auth=True, note="edición perfil A")
+    if _json_body(profile_payload).get("nombreCompleto") != "Cuenta DAST A":
+        raise DastError("La edición del perfil A no persistió el nombre completo.")
 
     # M03: catálogo público y administración sintética.
     http.request(
@@ -1405,12 +1421,67 @@ def run_scan(args: argparse.Namespace) -> int:
         token=access_admin, expected={200}, auth=True,
         note="aprobación expediente admin")
 
+    # M15: el arrendador A define su horario de visitas antes de que B
+    # solicite una. Todos los días y turnos garantizan disponibilidad futura
+    # incluso si el job corre cerca de la medianoche de Ciudad de México.
+    http.request(
+        "GET", "/api/v1/mis-horarios-visita", token=access_a,
+        expected={200}, auth=True, note="consulta horario visitas A")
+    http.request(
+        "PUT", "/api/v1/mis-horarios-visita",
+        body={"days": list(VISIT_WEEKDAYS), "slots": list(VISIT_SLOTS)},
+        token=access_a, expected={200}, auth=True,
+        note="reemplazo horario visitas A")
+
     # HU-025: rechazo humano real con motivo obligatorio en una segunda cuenta.
     account_b = _register_account(http, mailbox, password, "b")
     access_b, _ = _login(http, account_b, password, "login B")
     http.request(
         "GET", "/api/v1/perfil/mi-perfil", token=access_b,
         expected={200}, auth=True, note="perfil B")
+
+    # M15: B consulta la disponibilidad real de la unidad publicada de A,
+    # solicita el último día disponible (siempre futuro, dentro de 14 días),
+    # lista sus visitas y A confirma la solicitud.
+    _, availability_payload, _ = http.request(
+        "GET", f"/api/v1/unidades/{unit_id}/horarios-visita",
+        token=access_b, expected={200}, auth=True,
+        note="horarios de visita unidad A")
+    availability = _json_body(availability_payload)
+    available_days = availability.get("days")
+    if not isinstance(available_days, list) or not available_days:
+        raise DastError("La unidad publicada de A no devolvió días de visita disponibles.")
+    last_day = available_days[-1]
+    visit_date = str(last_day.get("fechaIso") or "")
+    visit_slots = last_day.get("slots")
+    if not visit_date or not isinstance(visit_slots, list) or not visit_slots:
+        raise DastError("El último día de visitas no incluyó fecha y turnos válidos.")
+    visit_time = str(visit_slots[0])
+    _, visit_payload, _ = http.request(
+        "POST", f"/api/v1/unidades/{unit_id}/visitas",
+        body={
+            "fechaIso": visit_date,
+            "time": visit_time,
+            "note": "Visita DAST al espacio publicado",
+        },
+        token=access_b, expected={201}, auth=True,
+        note="solicitar visita unidad A")
+    visit_request_id = str(_json_body(visit_payload).get("requestId") or "")
+    if not visit_request_id:
+        raise DastError("La solicitud de visita de B no devolvió requestId.")
+    http.request(
+        "GET", "/api/v1/visitas?rol=estudiante&limite=50",
+        token=access_b, expected={200}, auth=True,
+        note="visitas como estudiante B")
+    http.request(
+        "GET", "/api/v1/visitas?rol=arrendador&limite=50",
+        token=access_a, expected={200}, auth=True,
+        note="visitas como arrendador A")
+    http.request(
+        "PATCH", f"/api/v1/visitas/{visit_request_id}/estado",
+        body={"status": "Confirmada"},
+        token=access_a, expected={200}, auth=True,
+        note="confirmar visita A")
     _, property_b_payload, _ = http.request(
         "POST", "/api/v1/propiedades",
         body={

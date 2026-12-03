@@ -45,6 +45,13 @@ OPERATIONS = [
     ("DELETE", "/api/v1/cuentas/mi-cuenta", True),
     ("GET", "/api/v1/fotos/{photoRef}", False),
     ("GET", "/api/v1/perfil/mi-perfil", True),
+    ("PATCH", "/api/v1/perfil/mi-perfil", True),
+    ("GET", "/api/v1/mis-horarios-visita", True),
+    ("PUT", "/api/v1/mis-horarios-visita", True),
+    ("GET", "/api/v1/unidades/{unitId}/horarios-visita", True),
+    ("POST", "/api/v1/unidades/{unitId}/visitas", True),
+    ("GET", "/api/v1/visitas", True),
+    ("PATCH", "/api/v1/visitas/{requestId}/estado", True),
     ("POST", "/api/v1/propiedades", True),
     ("POST", "/api/v1/propiedades/{propertyId}/unidades", True),
     ("GET", "/api/v1/mis-propiedades", True),
@@ -278,9 +285,68 @@ class FakeHttpClient:
         if base == "/api/v1/cuentas/mi-cuenta":
             return 204, b""
         if base == "/api/v1/perfil/mi-perfil":
+            if method == "PATCH":
+                return 200, b'{"nombreCompleto":"Cuenta DAST A"}'
             return 200, b'{"nombreCompleto":"Cuenta DAST"}'
         if base == "/api/v1/perfil/mi-universidad":
             return 200, b'{"nombreCompleto":"Cuenta DAST"}'
+        if base == "/api/v1/mis-horarios-visita":
+            return 200, json.dumps({
+                "days": ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"],
+                "slots": ["10:00", "11:00"],
+                "slotsByDay": {"Jue": ["10:00", "11:00"]},
+            }).encode("utf-8")
+        if base.startswith("/api/v1/unidades/") and base.endswith("/horarios-visita"):
+            return 200, json.dumps({
+                "unitId": str(uuid.uuid4()),
+                "timeZone": "America/Mexico_City",
+                "days": [{
+                    "fechaIso": "2026-12-17",
+                    "day": "Jue 17 dic",
+                    "slots": ["10:00", "11:00"],
+                }],
+            }).encode("utf-8")
+        if base.startswith("/api/v1/unidades/") and base.endswith("/visitas"):
+            return 201, json.dumps({
+                "requestId": str(uuid.uuid4()),
+                "id": str(uuid.uuid4()),
+                "unitName": "Habitacion Individual",
+                "landlord": "Cuenta DAST A",
+                "requesterName": "Cuenta DAST",
+                "day": "Jue 17 dic",
+                "fechaIso": "2026-12-17",
+                "time": "10:00",
+                "note": "Visita DAST al espacio publicado",
+                "status": "Pendiente",
+            }).encode("utf-8")
+        if base == "/api/v1/visitas":
+            return 200, json.dumps({
+                "items": [{
+                    "requestId": str(uuid.uuid4()),
+                    "id": str(uuid.uuid4()),
+                    "unitName": "Habitacion Individual",
+                    "landlord": "Cuenta DAST A",
+                    "requesterName": "Cuenta DAST",
+                    "day": "Jue 17 dic",
+                    "fechaIso": "2026-12-17",
+                    "time": "10:00",
+                    "status": "Pendiente",
+                }],
+                "nextCursor": None,
+            }).encode("utf-8")
+        if base.startswith("/api/v1/visitas/") and base.endswith("/estado"):
+            return 200, json.dumps({
+                "requestId": str(uuid.uuid4()),
+                "id": str(uuid.uuid4()),
+                "unitName": "Habitacion Individual",
+                "landlord": "Cuenta DAST A",
+                "requesterName": "Cuenta DAST",
+                "requesterEmail": "dast.b@uni.edu",
+                "day": "Jue 17 dic",
+                "fechaIso": "2026-12-17",
+                "time": "10:00",
+                "status": "Confirmada",
+            }).encode("utf-8")
         if base == "/api/v1/mi-resumen":
             return 200, json.dumps({
                 "periodo": "2026-11",
@@ -671,14 +737,16 @@ class ZapDastTests(unittest.TestCase):
         self.assertIn("estadoPublicacion", command[-1])
         self.assertIn("estadoOcupacion", command[-1])
 
-    def test_openapi_operations_incluyen_73_operaciones_y_auth(self):
+    def test_openapi_operations_incluyen_80_operaciones_y_auth(self):
         operations = parse_openapi_operations(SPEC)
-        self.assertEqual(73, len(operations))
+        self.assertEqual(80, len(operations))
         auth = {(item["method"], item["path"]) for item in operations if item["auth"]}
         self.assertIn(("POST", "/api/v1/auth/logout"), auth)
         self.assertIn(("DELETE", "/api/v1/cuentas/mi-cuenta"), auth)
         self.assertIn(("POST", "/api/v1/admin/universidades"), auth)
         self.assertIn(("POST", "/api/v1/unidades/{unitId}/fotos"), auth)
+        self.assertIn(("PATCH", "/api/v1/perfil/mi-perfil"), auth)
+        self.assertIn(("PATCH", "/api/v1/visitas/{requestId}/estado"), auth)
         self.assertNotIn(("POST", "/api/v1/auth/login"), auth)
 
     def test_openapi_sin_rutas_falla(self):
@@ -698,7 +766,7 @@ class ZapDastTests(unittest.TestCase):
         ]
         coverage = build_coverage(operations, records)
         self.assertEqual(3, coverage["openapi_visited"])
-        self.assertEqual(70, len(coverage["missing"]))
+        self.assertEqual(77, len(coverage["missing"]))
         self.assertEqual(0, len(coverage["support_routes"]))
 
     def test_cobertura_detecta_ruta_no_visitada(self):
@@ -1047,17 +1115,26 @@ class ZapDastTests(unittest.TestCase):
             result = zap_dast.run_scan(args)
         return result, output
 
-    def test_run_scan_genera_evidencia_y_cobertura_73_de_73(self):
+    def test_run_scan_genera_evidencia_y_cobertura_80_de_80(self):
         result, output = self._run_scan()
         self.assertEqual(0, result)
         summary = json.loads((output / "dast-summary.json").read_text(encoding="utf-8"))
         self.assertEqual("PASS", summary["status"])
-        self.assertEqual(73, summary["coverage"]["openapi_operations"])
-        self.assertEqual(73, summary["coverage"]["openapi_visited"])
+        self.assertEqual(80, summary["coverage"]["openapi_operations"])
+        self.assertEqual(80, summary["coverage"]["openapi_visited"])
         self.assertEqual([], summary["coverage"]["missing"])
         self.assertTrue((output / "dast-report.md").exists())
         self.assertTrue((output / "zap-report.html").exists())
         self.assertNotIn("access-", (output / "dast-report.md").read_text(encoding="utf-8"))
+
+    def test_run_scan_error_si_openapi_baja_del_minimo(self):
+        with patch.object(zap_dast, "MIN_OPENAPI_OPERATIONS", 81):
+            result, output = self._run_scan()
+        self.assertEqual(1, result)
+        summary = json.loads((output / "dast-summary.json").read_text(encoding="utf-8"))
+        self.assertEqual("ERROR", summary["status"])
+        self.assertTrue(any(
+            "operaciones" in error for error in summary["technical_errors"]))
 
     def test_run_scan_high_falla(self):
         class HighZap(FakeZapApi):

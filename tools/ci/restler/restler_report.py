@@ -19,6 +19,15 @@ AUTH_OPERATIONS = {
     ("POST", "/api/v1/auth/logout"),
     ("DELETE", "/api/v1/cuentas/mi-cuenta"),
 }
+# Operaciones cuya dependencia externa (Gemini) no se configura en CI. El
+# contrato declara 503; se conservan visibles y solo se aceptan como WARN.
+OPTIONAL_EXTERNAL_AI_OPERATIONS = {
+    ("POST", "/api/v1/asistente/redaccion-espacio"),
+    ("POST", "/api/v1/exploracion/busqueda-ia"),
+}
+BUG_REQUEST_PATTERN = re.compile(
+    r"(?m)^(?:->\s*)?(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+(\S+)")
+HTTP_STATUS_PATTERN = re.compile(r"HTTP/\d\.\d\s+(\d{3})")
 JWT_PATTERN = re.compile(r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}")
 HEADER_PATTERN = re.compile(r"(?i)(authorization\s*:\s*bearer\s+)[^\r\n]+")
 JSON_SECRET_PATTERN = re.compile(
@@ -151,6 +160,79 @@ def collect_bugs(root: Path) -> list[dict[str, Any]]:
     return bugs
 
 
+def _bug_evidence(root: Path) -> tuple[set[tuple[str, str]], set[int]]:
+    """Operaciones y códigos HTTP citados en la evidencia de bug buckets."""
+    operations: set[tuple[str, str]] = set()
+    statuses: set[int] = set()
+    paths = find_files(root, "*.replay.txt") + find_files(root, "bug_buckets.txt")
+    for path in paths:
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for method, endpoint in BUG_REQUEST_PATTERN.findall(text):
+            operations.add((method.upper(), endpoint.split("?", 1)[0]))
+        statuses.update(int(code) for code in HTTP_STATUS_PATTERN.findall(text))
+    return operations, statuses
+
+
+def expected_external_503_operations(
+    rows: list[dict[str, Any]],
+    http_codes: set[int],
+) -> set[tuple[str, str]]:
+    """Devuelve las operaciones cuyo único 5xx es el 503 documentado de IA."""
+    five_xx = {code for code in http_codes if code >= 500}
+    if five_xx != {503}:
+        return set()
+    rows_with_5xx = {
+        (row["method"], row["path"])
+        for row in rows
+        if any(code >= 500 for code in row["status_codes"])
+    }
+    if not rows_with_5xx or not rows_with_5xx.issubset(OPTIONAL_EXTERNAL_AI_OPERATIONS):
+        return set()
+    if any(
+        503 not in row["documented_status_codes"]
+        for row in rows
+        if (row["method"], row["path"]) in rows_with_5xx
+    ):
+        return set()
+    return rows_with_5xx
+
+
+def unexpected_http_5xx(
+    rows: list[dict[str, Any]],
+    http_codes: set[int],
+) -> set[int]:
+    """5xx que deben bloquear; un 503 de IA no se oculta, pero no bloquea."""
+    if expected_external_503_operations(rows, http_codes):
+        return set()
+    return {code for code in http_codes if code >= 500}
+
+
+def expected_external_ai_bugs(
+    root: Path,
+    bugs: list[dict[str, Any]],
+) -> bool:
+    """True solo si toda la evidencia de bugs es el 503 documentado de IA."""
+    if not bugs:
+        return False
+    operations, statuses = _bug_evidence(root)
+    if not operations or not operations.issubset(OPTIONAL_EXTERNAL_AI_OPERATIONS):
+        return False
+    if statuses and not statuses.issubset({503}):
+        return False
+    named = {
+        str(bug["name"])
+        for bug in bugs
+        if not str(bug["name"]).endswith(".replay.txt")
+        and str(bug["name"]) != "bug_buckets.txt"
+    }
+    if not named or not all(name.endswith("_503") for name in named):
+        return False
+    return True
+
+
 def _evidence_texts(root: Path) -> Iterable[str]:
     for path in list(find_files(root, "*.txt")) + list(find_files(root, "*.log")):
         try:
@@ -240,10 +322,17 @@ def classify(
     rows: list[dict[str, Any]],
     http_codes: set[int],
     bugs: list[dict[str, Any]],
+    unexpected_5xx: set[int] | None = None,
+    unexpected_bugs: list[dict[str, Any]] | None = None,
 ) -> str:
     if technical_errors or missing_operations:
         return "ERROR"
-    if any(code >= 500 for code in http_codes) or bugs:
+    blocking_5xx = (
+        {code for code in http_codes if code >= 500}
+        if unexpected_5xx is None else unexpected_5xx
+    )
+    blocking_bugs = bugs if unexpected_bugs is None else unexpected_bugs
+    if blocking_5xx or blocking_bugs:
         return "FAIL"
     if any(row["auth_required"] and not row["attempted"] for row in rows):
         return "ERROR"
@@ -340,6 +429,9 @@ def render_markdown(
     requests: int,
     sequences: int,
     transformation: dict[str, Any] | None,
+    expected_external_503: set[tuple[str, str]] | None = None,
+    unexpected_5xx: set[int] | None = None,
+    expected_external_ai_bugs: bool = False,
 ) -> str:
     lines = [
         "# UniHome RESTler Fuzzing",
@@ -389,12 +481,26 @@ def render_markdown(
             f"{'sí' if row['valid'] else 'no'} | "
             f"{', '.join(str(code) for code in row['status_codes']) or '—'} | "
             f"{', '.join(str(code) for code in row['documented_status_codes']) or '—'} |")
+    all_5xx = sorted(code for code in http_codes if code >= 500)
+    blocking_5xx = sorted(
+        {code for code in http_codes if code >= 500}
+        if unexpected_5xx is None else unexpected_5xx
+    )
     lines += [
         "",
         "## Errores HTTP",
         "",
         f"- Códigos observados: {', '.join(str(code) for code in sorted(http_codes)) or 'ninguno'}.",
-        f"- HTTP 5xx: **{sum(1 for code in http_codes if code >= 500)}**.",
+        f"- HTTP 5xx: **{len(all_5xx)}**; inesperados: **{len(blocking_5xx)}**.",
+    ]
+    if expected_external_503:
+        operations = ", ".join(
+            f"`{method} {path}`" for method, path in sorted(expected_external_503))
+        lines.append(
+            "- 503 esperados de dependencia externa opcional (documentados): "
+            f"{operations}. CI no configura el proveedor de IA; se conservan "
+            "visibles y producen WARN, nunca PASS.")
+    lines += [
         "",
         "## Bugs y checkers",
         "",
@@ -402,6 +508,10 @@ def render_markdown(
     if bugs:
         for bug in bugs:
             lines.append(f"- `{bug['name']}`: {bug['count']} ocurrencia(s).")
+        if expected_external_ai_bugs:
+            lines.append(
+                "- Los bug buckets anteriores corresponden exclusivamente a los "
+                "503 esperados de IA; no se ocultan ni se marcan como PASS.")
     else:
         lines.append("No se detectaron bug buckets ni violaciones de checkers.")
     invalid = [
@@ -434,11 +544,13 @@ def render_markdown(
         "## Criterio",
         "",
         "- ERROR si la compilación, alguna pasada Test/Fuzz o la cobertura de operaciones falla.",
-        "- FAIL si aparece un HTTP 5xx o un bug bucket; no se ocultan ni se desactivan checkers.",
-        "- WARN si una operación fue intentada pero no obtuvo 2xx "
-        "(por ejemplo, multipart no soportado) o si RESTler no la marcó válida.",
+        "- FAIL si aparece un HTTP 5xx inesperado o un bug bucket no atribuible a la "
+        "dependencia externa opcional de IA; no se ocultan ni se desactivan checkers.",
+        "- WARN si solo aparecen los 503 documentados de IA, si una operación fue "
+        "intentada pero no obtuvo 2xx (por ejemplo, multipart no soportado) o si "
+        "RESTler no la marcó válida.",
         f"- PASS solo con las {len(rows)} operaciones intentadas, autenticación válida, "
-        f"2xx donde el contrato lo exige y sin 5xx/bugs.",
+        f"2xx donde el contrato lo exige y sin 5xx/bugs inesperados.",
     ]
     if technical_errors:
         lines += ["", "## Errores técnicos", ""] + [f"- {error}" for error in technical_errors]
@@ -531,12 +643,18 @@ def main() -> int:
         f"{row['method']} {row['path']}"
         for row in rows if not row["attempted"]
     ]
+    expected_external_503 = expected_external_503_operations(rows, http_codes)
+    unexpected_5xx = unexpected_http_5xx(rows, http_codes)
+    expected_ai_bugs = expected_external_ai_bugs(WORK_DIR, bugs)
+    unexpected_bugs = [] if expected_ai_bugs else bugs
     status = classify(
         technical_errors=technical_errors,
         missing_operations=missing,
         rows=rows,
         http_codes=http_codes,
         bugs=bugs,
+        unexpected_5xx=unexpected_5xx,
+        unexpected_bugs=unexpected_bugs,
     )
     summary = {
         "status": status,
@@ -555,7 +673,13 @@ def main() -> int:
         "missing_operations": missing,
         "http_codes": sorted(http_codes),
         "http_5xx": sorted(code for code in http_codes if code >= 500),
+        "unexpected_http_5xx": sorted(unexpected_5xx),
+        "expected_external_503_operations": [
+            f"{method} {path}" for method, path in sorted(expected_external_503)
+        ],
         "bugs": bugs,
+        "expected_external_ai_bugs": expected_ai_bugs,
+        "unexpected_bugs": unexpected_bugs,
         "requests_observed": requests,
         "sequences_observed": sequences,
         "openapi_transformation": transformation,
@@ -569,6 +693,9 @@ def main() -> int:
         json.dumps({
             "codes": sorted(http_codes),
             "http_5xx": sorted(code for code in http_codes if code >= 500),
+            "unexpected_http_5xx": sorted(unexpected_5xx),
+            "expected_external_503_operations": summary[
+                "expected_external_503_operations"],
         }, ensure_ascii=False, indent=2), encoding="utf-8")
     (ARTIFACTS_DIR / "bug-buckets.json").write_text(
         json.dumps(bugs, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -585,6 +712,9 @@ def main() -> int:
         requests=requests,
         sequences=sequences,
         transformation=transformation if isinstance(transformation, dict) else None,
+        expected_external_503=expected_external_503,
+        unexpected_5xx=unexpected_5xx,
+        expected_external_ai_bugs=expected_ai_bugs,
     )
     (ARTIFACTS_DIR / "restler-summary.md").write_text(markdown, encoding="utf-8")
 
@@ -613,7 +743,8 @@ def main() -> int:
     print(
         f"Operaciones: {sum(1 for row in rows if row['attempted'])}/{len(rows)} intentadas; "
         f"{sum(1 for row in rows if row['has_2xx'])}/{len(rows)} con 2xx; "
-        f"5xx={summary['http_5xx']}; bugs={len(bugs)}")
+        f"5xx={summary['http_5xx']}; inesperados={summary['unexpected_http_5xx']}; "
+        f"bugs={len(bugs)}; bugs_inesperados={len(unexpected_bugs)}")
     if technical_errors:
         print("\n".join(technical_errors))
     return 1 if status in {"ERROR", "FAIL"} else 0

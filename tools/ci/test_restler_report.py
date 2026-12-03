@@ -17,6 +17,11 @@ OPERATIONS = [
     ("DELETE", "/api/v1/cuentas/mi-cuenta"),
 ]
 
+AI_OPERATIONS = [
+    ("POST", "/api/v1/asistente/redaccion-espacio"),
+    ("POST", "/api/v1/exploracion/busqueda-ia"),
+]
+
 
 def build_spec():
     return {
@@ -87,6 +92,46 @@ def build_work(root: Path, *, omit: tuple[str, str] | None = None) -> None:
 
     for name in ("compile", "test-main", "test-logout", "test-delete", "fuzz-lean"):
         (root / f"{name}-exit-code.txt").write_text("0\n", encoding="utf-8")
+
+
+def add_ai_operations_to_spec(spec) -> None:
+    for method, path in AI_OPERATIONS:
+        spec["paths"][path] = {
+            method.lower(): {"responses": {"200": {}, "503": {}}},
+        }
+
+
+def add_503_evidence(root: Path, operations) -> None:
+    """Simula los 503 reales y sus bug buckets sin ocultar la evidencia."""
+    speccov = root / "TestMain" / "RestlerResults" / "exp" / "logs" / "speccov.json"
+    data = json.loads(speccov.read_text(encoding="utf-8"))
+    for index, (method, path) in enumerate(operations):
+        data[f"503-{index}"] = {
+            "verb": method,
+            "endpoint": path,
+            "valid": 0,
+            "status_code": "503",
+            "invalid_due_to_500": 0,
+            "sample_request": {"request_headers": ["Authorization: Bearer abc.def.ghi"]},
+        }
+    write_json(speccov, data)
+    write_json(
+        root / "TestMain" / "ResponseBuckets" / "runSummary.json",
+        {"codeCounts": {"200": 1, "503": len(operations)}, "bugCount": len(operations)})
+    write_json(
+        root / "TestMain" / "RestlerResults" / "exp" / "logs" / "testing_summary.json",
+        {"bug_buckets": {"main_driver_503": len(operations)}})
+
+    bug_dir = root / "TestMain" / "RestlerResults" / "bug_buckets"
+    bug_dir.mkdir(parents=True, exist_ok=True)
+    bug_dir.joinpath("bug_buckets.txt").write_text(
+        "\n".join(f"{method} {path} HTTP/1.1" for method, path in operations),
+        encoding="utf-8")
+    for index, (method, path) in enumerate(operations):
+        bug_dir.joinpath(f"main_driver_503_{index + 1}.replay.txt").write_text(
+            f"-> {method} {path} HTTP/1.1\r\n"
+            "PREVIOUS RESPONSE: 'HTTP/1.1 503 Service Unavailable\r\n\r\n'\n",
+            encoding="utf-8")
 
 
 class RestlerReportTests(unittest.TestCase):
@@ -166,6 +211,86 @@ class RestlerReportTests(unittest.TestCase):
                 (root / "artifacts" / "restler-results.json").read_text(encoding="utf-8"))
             self.assertEqual("FAIL", summary["status"])
             self.assertEqual([500], summary["http_5xx"])
+            self.assertEqual([500], summary["unexpected_http_5xx"])
+
+    def test_gate_warn_si_solo_hay_503_esperado_de_ia(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            build_work(root)
+            spec = build_spec()
+            add_ai_operations_to_spec(spec)
+            add_503_evidence(root, AI_OPERATIONS)
+            write_json(root / "artifacts" / "openapi-original.json", spec)
+            with (
+                patch.object(report, "WORK_DIR", root),
+                patch.object(report, "STATE_DIR", root / "state"),
+                patch.object(report, "CI_STATE_DIR", root / "ci-state"),
+                patch.object(report, "ARTIFACTS_DIR", root / "artifacts"),
+            ):
+                result = report.main()
+            self.assertEqual(0, result)
+            summary = json.loads(
+                (root / "artifacts" / "restler-results.json").read_text(encoding="utf-8"))
+            self.assertEqual("WARN", summary["status"])
+            self.assertEqual([503], summary["http_5xx"])
+            self.assertEqual([], summary["unexpected_http_5xx"])
+            self.assertEqual(
+                ["POST /api/v1/asistente/redaccion-espacio",
+                 "POST /api/v1/exploracion/busqueda-ia"],
+                sorted(summary["expected_external_503_operations"]))
+            self.assertTrue(summary["expected_external_ai_bugs"])
+            self.assertEqual([], summary["unexpected_bugs"])
+            markdown = (root / "artifacts" / "restler-summary.md").read_text(
+                encoding="utf-8")
+            self.assertIn("503 esperados de dependencia externa opcional", markdown)
+            self.assertIn("no se ocultan ni se marcan como PASS", markdown)
+            self.assertNotIn("**PASS**", markdown)
+
+    def test_gate_falla_si_el_503_de_ia_no_esta_documentado(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            build_work(root)
+            spec = build_spec()
+            add_ai_operations_to_spec(spec)
+            for method, path in AI_OPERATIONS:
+                spec["paths"][path][method.lower()]["responses"].pop("503")
+            add_503_evidence(root, AI_OPERATIONS)
+            write_json(root / "artifacts" / "openapi-original.json", spec)
+            with (
+                patch.object(report, "WORK_DIR", root),
+                patch.object(report, "STATE_DIR", root / "state"),
+                patch.object(report, "CI_STATE_DIR", root / "ci-state"),
+                patch.object(report, "ARTIFACTS_DIR", root / "artifacts"),
+            ):
+                result = report.main()
+            self.assertEqual(1, result)
+            summary = json.loads(
+                (root / "artifacts" / "restler-results.json").read_text(encoding="utf-8"))
+            self.assertEqual("FAIL", summary["status"])
+            self.assertEqual([503], summary["unexpected_http_5xx"])
+            self.assertEqual([], summary["expected_external_503_operations"])
+
+    def test_gate_falla_si_el_503_no_es_de_ia(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            build_work(root)
+            spec = build_spec()
+            add_503_evidence(root, [("POST", "/api/v1/auth/login")])
+            write_json(root / "artifacts" / "openapi-original.json", spec)
+            with (
+                patch.object(report, "WORK_DIR", root),
+                patch.object(report, "STATE_DIR", root / "state"),
+                patch.object(report, "CI_STATE_DIR", root / "ci-state"),
+                patch.object(report, "ARTIFACTS_DIR", root / "artifacts"),
+            ):
+                result = report.main()
+            self.assertEqual(1, result)
+            summary = json.loads(
+                (root / "artifacts" / "restler-results.json").read_text(encoding="utf-8"))
+            self.assertEqual("FAIL", summary["status"])
+            self.assertEqual([503], summary["unexpected_http_5xx"])
+            self.assertFalse(summary["expected_external_ai_bugs"])
+            self.assertTrue(summary["unexpected_bugs"])
 
     def test_gate_error_si_falta_una_operacion(self):
         with tempfile.TemporaryDirectory() as directory:
