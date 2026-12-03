@@ -210,9 +210,10 @@ public sealed class AccountTests
     }
 
     [Fact]
-    public void Delete_CambiaEstadoRegistraFechaYLiberaCorreo()
+    public void Delete_CambiaEstadoRegistraFechaYLimpiaDatosPersonalesDeContacto()
     {
         var account = CreateAccount();
+        account.ChangePhone(PhoneNumber.Create("+525512345678"));
         var originalEmail = account.Email;
 
         account.Delete(Now.AddDays(1));
@@ -222,6 +223,7 @@ public sealed class AccountTests
         Assert.Equal(Account.DeletedDisplayName, account.FullName);
         Assert.NotEqual(originalEmail, account.Email);
         Assert.Equal($"deleted.{account.Id:N}@deleted.invalid", account.Email.Value);
+        Assert.Null(account.Phone);
     }
 
     [Fact]
@@ -327,6 +329,57 @@ public sealed class AccountTests
 
         Assert.Throws<ArgumentException>(
             () => account.EditProfile(" ", EmailAddress.Create("otro@uni.edu")));
+    }
+
+    [Fact]
+    public void ChangeFullName_ReutilizaLaNormalizacionYValidacionDelNombre()
+    {
+        var account = CreateAccount();
+
+        account.ChangeFullName("  Nuevo Nombre  ");
+
+        Assert.Equal("Nuevo Nombre", account.FullName);
+        Assert.Throws<ArgumentException>(() => account.ChangeFullName(" "));
+        Assert.Throws<ArgumentException>(() => account.ChangeFullName(null));
+        Assert.Equal("Nuevo Nombre", account.FullName);
+    }
+
+    [Fact]
+    public void ChangePhone_AsignaYEliminaElTelefonoOpcional()
+    {
+        var account = CreateAccount();
+        Assert.Null(account.Phone);
+
+        var phone = PhoneNumber.Create("+525512345678");
+        account.ChangePhone(phone);
+        Assert.Equal(phone, account.Phone);
+
+        account.ChangePhone(null);
+        Assert.Null(account.Phone);
+    }
+
+    [Fact]
+    public void Restore_ConservaElTelefonoExistente()
+    {
+        var phone = PhoneNumber.Create("+525512345678");
+
+        var account = Account.Restore(
+            Guid.NewGuid(),
+            "Ana López",
+            EmailAddress.Create("ana@uni.edu"),
+            new DateOnly(2004, 5, 10),
+            Gender.Mujer,
+            "hash",
+            new PrivacyAcceptance("2026-01", Now),
+            AccountStatus.Active,
+            isEmailConfirmed: true,
+            Now,
+            Now,
+            emailVerification: null,
+            verificationResendAttempts: [],
+            phone: phone);
+
+        Assert.Equal(phone, account.Phone);
     }
 
     [Fact]

@@ -48,6 +48,15 @@ repositorios: no son ObjectId ni UUID binario. Fechas de instante: BSON date UTC
 | `verificacionCorreo.expiraEnUtc` | date | — |
 | `verificacionCorreo.consumidoEnUtc` | date/null | — |
 | `intentosReenvioUtc` | array de date | — |
+| `universidadActualId` | string (Guid N)/null | — |
+| `telefono` | string (E.164)/null | — |
+| `version` | long/null (1 si falta) | — |
+
+`telefono` es opcional y se incorporó para la edición del perfil propio. Los
+documentos existentes sin el campo se leen como `null`; no se requiere
+migración ni validador nuevo porque `M01-001` no define `$jsonSchema` para
+`cuentas`. La normalización E.164 (`+` y 8–15 dígitos) se valida en el dominio
+antes de persistir.
 
 ### `sesiones_refresh`
 

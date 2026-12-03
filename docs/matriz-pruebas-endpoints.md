@@ -1,7 +1,7 @@
 # Matriz de pruebas por operación
 
-Las 79 operaciones del catálogo OpenAPI real (`/openapi/v1.json`, confirmado
-por `tests/UniHome.IntegrationTests/OpenApiTests.cs::OpenApi_DebeExponerLas79OperacionesDelCatalogoVigente`
+Las 80 operaciones del catálogo OpenAPI real (`/openapi/v1.json`, confirmado
+por `tests/UniHome.IntegrationTests/OpenApiTests.cs::OpenApi_DebeExponerLas80OperacionesDelCatalogoVigente`
 y, por construcción, por `tests/UniHome.IntegrationTests/SpecsCoverageTests.cs`),
 con su cobertura real de pruebas unitarias, de integración y de seguridad. El
 detalle completo de cada fila vive en `specs/<modulo>/<archivo>.md`; esta
@@ -43,16 +43,14 @@ tabla resume y enlaza, no sustituye la spec.
 `tools/ci/zap_dast.py` (DAST pasivo con OWASP ZAP) y
 `tools/ci/restler/normalize_openapi.py` + `restler_prepare.py` (fuzzing
 RESTler) construyen su recorrido/gramática a partir del documento OpenAPI
-real en runtime, no de una lista fija — por construcción cubren las 79
+real en runtime, no de una lista fija — por construcción cubren las 80
 operaciones. `POST /api/v1/auth/logout` y `DELETE /api/v1/cuentas/mi-cuenta`
 se aíslan en pasadas RESTler separadas (`logout-settings`/`delete-settings`
 en `restler_prepare.py`, con `destructive_operations_isolated: true` en su
 resumen) para no invalidar la sesión/cuenta que usa el resto de la
 secuencia principal; igual quedan cubiertas, solo en una corrida distinta
-del mismo job. `tools/ci/test_zap_dast.py` tiene una prueba real
-(`test_openapi_operations_incluyen_71_operaciones_y_auth`,
-`test_run_scan_genera_evidencia_y_cobertura_71_de_71`) que fija esta
-cobertura en 71/71 para el fixture local del repo — eso es verificable hoy
+del mismo job. `tools/ci/test_zap_dast.py` tiene pruebas reales
+que fijan la cobertura del fixture local del repo — eso es verificable hoy
 ejecutando esa suite Python. Es cobertura **por diseño de la herramienta**,
 no el resultado de un run de CI ya ejecutado contra el catálogo completo en
 GitHub Actions: ese run real, su *run id* y su reporte son evidencia del
@@ -60,7 +58,7 @@ GitHub Actions: ese run real, su *run id* y su reporte son evidencia del
 
 ### Pact (contrato de consumidor)
 
-Ninguna de las 79 operaciones tiene hoy un contrato Pact real: `pacts/`
+Ninguna de las 80 operaciones tiene hoy un contrato Pact real: `pacts/`
 solo contiene `pacts/README.md`, que documenta que los contratos deben
 venir de pruebas de consumidor reales de la app Android (nunca generados
 desde el propio OpenAPI) y que el job `pact-contract` permanece
@@ -81,6 +79,7 @@ se inventó ningún contrato para esta auditoría.
 | M01-autenticacion | `POST /api/v1/auth/registro` | Sí | Sí | — | [M01-autenticacion/post-auth-registro.md](../specs/M01-autenticacion/post-auth-registro.md) |
 | M01-autenticacion | `DELETE /api/v1/cuentas/mi-cuenta` | Sí | Sí | ruta incluida en `AUTHENTICATED_OPERATIONS` de `tools/ci/zap_dast.py` | [M01-autenticacion/delete-cuentas-mi-cuenta.md](../specs/M01-autenticacion/delete-cuentas-mi-cuenta.md) |
 | M02-perfil | `GET /api/v1/perfil/mi-perfil` | Sí | Sí | — | [M02-perfil/get-perfil-mi-perfil.md](../specs/M02-perfil/get-perfil-mi-perfil.md) |
+| M02-perfil | `PATCH /api/v1/perfil/mi-perfil` | Sí | Sí | Sí | [M02-perfil/patch-perfil-mi-perfil.md](../specs/M02-perfil/patch-perfil-mi-perfil.md) |
 | M02-perfil | `PUT /api/v1/perfil/mi-universidad` | Sí | Sí | — | [M02-perfil/put-perfil-mi-universidad.md](../specs/M02-perfil/put-perfil-mi-universidad.md) |
 | M03-universidades | `GET /api/v1/admin/universidades` | Sí | Sí | — | [M03-universidades/get-admin-universidades.md](../specs/M03-universidades/get-admin-universidades.md) |
 | M03-universidades | `POST /api/v1/admin/universidades` | Sí | Sí | `Crear_ConClaimAdminFalso_DebeResponder403` (escalamiento de privilegio, OWASP API5) | [M03-universidades/post-admin-universidades.md](../specs/M03-universidades/post-admin-universidades.md) |

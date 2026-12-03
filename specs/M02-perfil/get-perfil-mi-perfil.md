@@ -14,7 +14,7 @@ Requiere `Authorization: Bearer`. Usa el claim `sub` del propio token; siempre d
 Sin parámetros.
 
 ## Response
-`200 OK` con `PerfilResponse`: `nombreCompleto`, `correo`, `fechaNacimiento`, `genero`, `universidadActual` (resumen o `null`), `etiquetaCuenta`, `vinculadoAUnidad`, `puedePublicar`, `estadoPrimeraPublicacion`. No expone hash de contraseña ni claims administrativos. Cabecera `Cache-Control: no-store` aplicada por el middleware global de endurecimiento para el prefijo `/api/v1/perfil` (`src/UniHome.Api/Program.cs:814-823`), no por un `SetNoStore()` propio del controlador.
+`200 OK` con `PerfilResponse`: `nombreCompleto`, `correo`, `telefono` (nullable; `null` en cuentas anteriores a la incorporación del campo), `fechaNacimiento`, `genero`, `universidadActual` (resumen o `null`), `etiquetaCuenta`, `vinculadoAUnidad`, `puedePublicar`, `estadoPrimeraPublicacion`. No expone hash de contraseña ni claims administrativos. Cabecera `Cache-Control: no-store` aplicada por el middleware global de endurecimiento para el prefijo `/api/v1/perfil` (`src/UniHome.Api/Program.cs:814-823`), no por un `SetNoStore()` propio del controlador.
 
 ## Validaciones
 - Claim `sub` debe parsear como `Guid` en formato `"N"`; si no, o si el perfil no existe, `401`.
