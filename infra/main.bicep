@@ -84,6 +84,7 @@ param plainEnvironmentVariables array = [
   { name: 'Admin__AccountIds__0', value: '154dd2d0c9f94a16a6e35319aa350ecd' }
   { name: 'SwaggerAccess__CookieLifetimeMinutes', value: '15' }
   { name: 'Proxy__KnownNetworks__0', value: '100.64.0.0/10' }
+  { name: 'PasswordRecovery__ResetLinkBaseUrl', value: 'https://unihome0412.github.io/unihome-landing-page/restablecer' }
 ]
 
 @description('Valores de los 16 secretos reales del Container App. Sin valor por defecto a propósito: quien aplique este archivo debe suministrarlos desde un almacén seguro (nunca desde un archivo versionado). Ver main.parameters.example.json para los nombres, con placeholders.')

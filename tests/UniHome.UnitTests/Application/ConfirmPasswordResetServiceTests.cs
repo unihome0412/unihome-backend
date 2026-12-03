@@ -133,7 +133,7 @@ public sealed class ConfirmPasswordResetServiceTests
             generated.Id,
             account.Id,
             generated.Hash,
-            Now.AddMinutes(-31));
+            Now.AddMinutes(-11));
         await resets.AddAsync(expired);
 
         var service = CreateService(

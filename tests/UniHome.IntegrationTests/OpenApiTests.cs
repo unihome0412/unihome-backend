@@ -45,7 +45,9 @@ public sealed class OpenApiTests : IClassFixture<SwaggerEnabledApiFactory>
             .Order(StringComparer.Ordinal)
             .ToArray();
 
-        Assert.Equal(71, operations.Length);
+        Assert.Equal(73, operations.Length);
+        Assert.Contains("POST /api/v1/exploracion/busqueda-ia", operations);
+        Assert.Contains("POST /api/v1/asistente/redaccion-espacio", operations);
     }
 
     [Fact]

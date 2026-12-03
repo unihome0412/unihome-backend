@@ -7,6 +7,7 @@ using UniHome.Application.Abstractions.Caching;
 using UniHome.Application.Abstractions.RateLimiting;
 using UniHome.Application.Abstractions.Storage;
 using UniHome.Application.AdminAudit.Abstractions;
+using UniHome.Application.Ai.Abstractions;
 using UniHome.Application.Chat.Abstractions;
 using UniHome.Application.Devices.Abstractions;
 using UniHome.Application.Favorites.Abstractions;
@@ -21,6 +22,7 @@ using UniHome.Application.Reparaciones.Abstractions;
 using UniHome.Application.Units.Abstractions;
 using UniHome.Application.Universities.Abstractions;
 using UniHome.Application.Verification.Abstractions;
+using UniHome.Infrastructure.Ai;
 using UniHome.Infrastructure.Analysis;
 using UniHome.Infrastructure.Persistence.Mongo.AdminAudit;
 using UniHome.Infrastructure.Configuration;
@@ -67,6 +69,10 @@ public static class DependencyInjection
         services
             .AddOptions<MongoDbOptions>()
             .Bind(configuration.GetSection(MongoDbOptions.SectionName));
+
+        services
+            .AddOptions<GenerativeAiOptions>()
+            .Bind(configuration.GetSection(GenerativeAiOptions.SectionName));
 
         // Fuera de Development no se inicia la API si el WriteConcern efectivo
         // no confirma mayoría: una revocación no durable podría revivir tras un
@@ -284,6 +290,7 @@ public static class DependencyInjection
         services.AddSingleton<IDocumentAnalyzer, LocalDocumentAnalyzer>();
         services.AddSingleton<IDocumentPreviewGenerator, SkiaDocumentPreviewGenerator>();
         services.AddSingleton<IDocumentUrlSigner, HmacDocumentUrlSigner>();
+        services.AddSingleton<IGenerativeAiClient, GeminiGenerativeAiClient>();
         services.AddHttpContextAccessor();
 
         // La decisi?n se eval?a al resolver, no al construir el contenedor: as? la

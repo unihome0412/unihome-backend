@@ -14,7 +14,7 @@ namespace UniHome.Infrastructure.Email;
 public static class PasswordResetEmailTemplate
 {
     public const string Subject = "UniHome - Restablece tu contraseña";
-    public const string LifetimeText = "30 minutos";
+    public const string LifetimeText = "10 minutos";
 
     public static MimeMessage CreateMessage(
         SmtpOptions options,

@@ -13,3 +13,6 @@ bb47dd9bb4ce2c1858136bc77e485786efc94864:infra/main.bicep:generic-api-key:43
 9363daba33a35a69002f7e425f6eacfa803f507b:docs/azure-infraestructura.md:generic-api-key:151
 9363daba33a35a69002f7e425f6eacfa803f507b:Memoria.md:generic-api-key:223
 9363daba33a35a69002f7e425f6eacfa803f507b:Memoria.md:generic-api-key:230
+# Token sintético de prueba unitaria (0123456789abcdef...) en PasswordRecoveryOptionsTests (commits 63d6b5f y 507fd56).
+63d6b5fa467abdeb01e8343961f73d2b315c788b:tests/UniHome.UnitTests/Infrastructure/PasswordRecoveryOptionsTests.cs:generic-api-key:33
+507fd56b546ce0fe23b1e80682058992cb2b9ca9:tests/UniHome.UnitTests/Infrastructure/PasswordRecoveryOptionsTests.cs:generic-api-key:33
