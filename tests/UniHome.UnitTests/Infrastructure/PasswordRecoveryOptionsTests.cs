@@ -18,6 +18,22 @@ public sealed class PasswordRecoveryOptionsTests
         Assert.Equal("https://app.unihome.test/recuperacion?token=abc.def_-", url);
     }
 
+    [Fact]
+    public void TryBuildResetUrl_ConPuenteHttpsDeLandingEnProduccion_EsValidaSinEsquemaAndroid()
+    {
+        var options = new PasswordRecoveryOptions
+        {
+            ResetLinkBaseUrl = "https://unihome0412.github.io/unihome-landing-page/restablecer"
+        };
+
+        Assert.True(options.IsValid());
+        Assert.True(options.HasValidResetLinkBaseUrl);
+        Assert.True(options.TryBuildResetUrl("0123456789abcdef0123456789abcdef.AbCdEf0123456789_-", out var url));
+        Assert.Equal(
+            "https://unihome0412.github.io/unihome-landing-page/restablecer?token=0123456789abcdef0123456789abcdef.AbCdEf0123456789_-",
+            url);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]
