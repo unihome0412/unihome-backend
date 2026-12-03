@@ -65,6 +65,10 @@ AUTHENTICATED_OPERATIONS = {
     ("POST", "/api/v1/auth/logout"),
     ("DELETE", "/api/v1/cuentas/mi-cuenta"),
 }
+OPTIONAL_EXTERNAL_AI_OPERATIONS = {
+    ("POST", "/api/v1/exploracion/busqueda-ia"),
+    ("POST", "/api/v1/asistente/redaccion-espacio"),
+}
 SENSITIVE_CACHE_PATHS = {
     "/api/v1/auth/registro",
     "/api/v1/auth/confirmacion-correo",
@@ -499,7 +503,11 @@ def build_coverage(
             and _path_matches(str(operation["path"]), record.path)
         ]
         statuses = sorted({record.status for record in matches})
-        visited = any(200 <= status < 300 for status in statuses)
+        visited = any(
+            200 <= status < 300
+            or (key in OPTIONAL_EXTERNAL_AI_OPERATIONS and status == 503)
+            for status in statuses
+        )
         if not visited:
             missing.append(f"{operation['method']} {operation['path']}")
         routes.append({
@@ -1284,6 +1292,17 @@ def run_scan(args: argparse.Namespace) -> int:
         }]},
         token=access_a, expected={200}, auth=True, note="servicios unidad")
     http.request(
+        "POST", "/api/v1/asistente/redaccion-espacio",
+        body={
+            "tipoPropiedad": "Casa",
+            "colonia": "Zona DAST",
+            "universidadId": university_id,
+            "notasZona": "A dos cuadras del transporte público.",
+            "notasReglas": "Respetar horario de descanso nocturno.",
+        },
+        token=access_a, expected={200, 503}, auth=True,
+        note="asistente redacción IA")
+    http.request(
         "PUT", f"/api/v1/unidades/{unit_id}/zona-reglas",
         body={
             "informacionZona": "Zona DAST",
@@ -1481,6 +1500,10 @@ def run_scan(args: argparse.Namespace) -> int:
         f"/api/v1/exploracion/lista?universidadId={university_id}"
         "&precioMaxMxn=4500&soloIndividual=true&paraQuien=Mixto",
         expected={200}, note="exploración lista y filtros")
+    http.request(
+        "POST", "/api/v1/exploracion/busqueda-ia",
+        body={"consulta": "cuarto individual cerca de universidad menos de 4500"},
+        expected={200, 503}, note="exploración búsqueda IA")
     http.request(
         "GET", f"/api/v1/unidades/{unit_id}/tarjeta",
         expected={200}, note="tarjeta pública")

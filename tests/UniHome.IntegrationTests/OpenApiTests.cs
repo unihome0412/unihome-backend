@@ -27,7 +27,7 @@ public sealed class OpenApiTests : IClassFixture<SwaggerEnabledApiFactory>
     }
 
     [Fact]
-    public async Task OpenApi_DebeExponerLas69OperacionesDelCatalogoVigente()
+    public async Task OpenApi_DebeExponerLas71OperacionesDelCatalogoVigente()
     {
         using var response = await _client.GetAsync("/openapi/v1.json");
 
@@ -45,7 +45,9 @@ public sealed class OpenApiTests : IClassFixture<SwaggerEnabledApiFactory>
             .Order(StringComparer.Ordinal)
             .ToArray();
 
-        Assert.Equal(69, operations.Length);
+        Assert.Equal(71, operations.Length);
+        Assert.Contains("POST /api/v1/exploracion/busqueda-ia", operations);
+        Assert.Contains("POST /api/v1/asistente/redaccion-espacio", operations);
     }
 
     [Fact]
