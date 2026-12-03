@@ -8,6 +8,7 @@ using UniHome.Application.Abstractions.RateLimiting;
 using UniHome.Application.Abstractions.Storage;
 using UniHome.Application.AdminAudit.Abstractions;
 using UniHome.Application.Chat.Abstractions;
+using UniHome.Application.Devices.Abstractions;
 using UniHome.Application.Favorites.Abstractions;
 using UniHome.Application.Identity.Abstractions;
 using UniHome.Application.Identity.Exceptions;
@@ -28,6 +29,7 @@ using UniHome.Infrastructure.Identity;
 using UniHome.Infrastructure.Persistence.Mongo;
 using UniHome.Infrastructure.Persistence.Mongo.Accounts;
 using UniHome.Infrastructure.Persistence.Mongo.Chat;
+using UniHome.Infrastructure.Persistence.Mongo.Devices;
 using UniHome.Infrastructure.OccupancyLinks;
 using UniHome.Infrastructure.Persistence.Mongo.Exploration;
 using UniHome.Infrastructure.Persistence.Mongo.Notifications;
@@ -41,6 +43,7 @@ using UniHome.Infrastructure.Persistence.Mongo.Sessions;
 using UniHome.Infrastructure.Persistence.Mongo.Units;
 using UniHome.Infrastructure.Persistence.Mongo.Universities;
 using UniHome.Infrastructure.Persistence.Mongo.Verification;
+using UniHome.Infrastructure.Push;
 using UniHome.Infrastructure.Redis;
 using UniHome.Infrastructure.Storage;
 using UniHome.Infrastructure.Verification;
@@ -259,6 +262,20 @@ public static class DependencyInjection
         services.AddSingleton<IUnitInvitationCodeGenerator, RandomUnitInvitationCodeGenerator>();
         services.AddSingleton<IConversationRepository, MongoConversationRepository>();
         services.AddSingleton<IMessageRepository, MongoMessageRepository>();
+
+        // M14: tokens push y envío en segundo plano vía Expo Push API.
+        services.Configure<PushOptions>(configuration.GetSection(PushOptions.SectionName));
+        services.AddSingleton<IDevicePushTokenRepository, MongoDevicePushTokenRepository>();
+        services.AddSingleton<PushNotificationQueue>();
+        services.AddSingleton<IPushNotificationQueue>(
+            serviceProvider => serviceProvider.GetRequiredService<PushNotificationQueue>());
+        services.AddHttpClient<IPushNotificationSender, ExpoPushNotificationSender>(
+            (serviceProvider, client) =>
+            {
+                var pushOptions = serviceProvider.GetRequiredService<IOptions<PushOptions>>().Value;
+                client.Timeout = TimeSpan.FromSeconds(Math.Clamp(pushOptions.TimeoutSeconds, 1, 60));
+            });
+        services.AddHostedService<PushNotificationWorker>();
         services.AddSingleton<IVerificationRepository, MongoVerificationRepository>();
         services.AddSingleton<IVerificationAuditRepository, MongoVerificationAuditRepository>();
         services.AddSingleton<IVerificationDocumentStore, MongoVerificationDocumentStore>();

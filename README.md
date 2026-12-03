@@ -485,6 +485,33 @@ Con HU-059 se completan las 14 HU de Sprint 7. Detalle, decisiones
 provisionales y pendientes en
 [`docs/sprint-07-cierre.md`](docs/sprint-07-cierre.md).
 
+## M14: notificaciones push (Expo + FCM V1)
+
+La app móvil registra su `ExpoPushToken` y el backend avisa al otro
+participante cuando llega un mensaje de chat. El backend **no** usa Firebase
+SDK ni guarda llaves de Google: hace un `POST` a la Expo Push API
+(`https://exp.host/--/api/v2/push/send`) y Expo entrega por FCM V1 con la
+llave subida en `expo.dev`.
+
+- `POST /api/v1/dispositivos/push-token` (`{ token, plataforma }`) y
+  `DELETE /api/v1/dispositivos/push-token` (`{ token }`), ambos con Bearer;
+  el `accountId` sale siempre del JWT. Detalle en
+  [`specs/M14-dispositivos/`](specs/M14-dispositivos/).
+- El aviso dice `Nuevo mensaje de <nombre>` con el cuerpo fijo `Toca para ver
+  el mensaje`; el texto del mensaje nunca se envía a Expo ni a FCM. `data`
+  lleva `conversationId`, `otherName` y `unitTitle`.
+- El envío corre en segundo plano (`PushNotificationWorker`): si Expo falla o
+  tarda, el mensaje de chat ya quedó guardado y la respuesta no cambia. Los
+  tokens que Expo marca como `DeviceNotRegistered` se borran solos, y
+  `DELETE /api/v1/cuentas/mi-cuenta` borra en cascada los de la cuenta.
+- Configuración: `Push__Enabled` (`true` en `appsettings.json`, `false` en
+  Development, que es como corren DAST y RESTler), `Push__ExpoAccessToken`
+  opcional (solo con "Enhanced Push Security" de Expo; nunca en el
+  repositorio) y `Push__TimeoutSeconds`.
+- Migración `M14-001`: crea `dispositivos_push` (`_id` = token, índice
+  `ix_dispositivos_push_cuenta_actualizado`). Sin aplicarla, los dos
+  endpoints responden `503` (fail-closed).
+
 ## Sprint 8 / M11, M05/M10/M11, M13, M02-M03, M01/M05/M09: reparaciones, resumen, administración y cierres
 
 ### M11: reportes de reparación (HU-062/063/064/065/066)
@@ -793,7 +820,7 @@ usa Haversine y el umbral de 1.5 km; no se inventan minutos ni rutas. Detalle en
 
 La API no crea colecciones ni índices al arrancar. Las migraciones versionadas
 `M01-001`, `M03-001`, `M05-001`, `M06-001`, `M07-001`, `M09-001`, `M10-001`,
-`M11-001`, `M12-001` y `M13-001` se ejecutan con una herramienta separada:
+`M11-001`, `M12-001`, `M13-001` y `M14-001` se ejecutan con una herramienta separada:
 
 ```powershell
 dotnet run --project tools/UniHome.MongoMigrator -- audit --database unihome_modelo_pruebas
@@ -818,6 +845,8 @@ dotnet run --project tools/UniHome.MongoMigrator -- apply --database unihome_mod
 dotnet run --project tools/UniHome.MongoMigrator -- verify --database unihome_modelo_pruebas --version M12-001
 dotnet run --project tools/UniHome.MongoMigrator -- apply --database unihome_modelo_pruebas --confirm --version M13-001
 dotnet run --project tools/UniHome.MongoMigrator -- verify --database unihome_modelo_pruebas --version M13-001
+dotnet run --project tools/UniHome.MongoMigrator -- apply --database unihome_modelo_pruebas --confirm --version M14-001
+dotnet run --project tools/UniHome.MongoMigrator -- verify --database unihome_modelo_pruebas --version M14-001
 ```
 
 La migración ordinaria solo escribe en `unihome_modelo_pruebas` o en una base incluida

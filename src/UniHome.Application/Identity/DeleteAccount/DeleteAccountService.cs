@@ -1,5 +1,6 @@
 using UniHome.Application.Abstractions.Caching;
 using UniHome.Application.AdminAudit;
+using UniHome.Application.Devices.Abstractions;
 using UniHome.Application.Identity.Abstractions;
 using UniHome.Application.Identity.Exceptions;
 using UniHome.Application.OccupancyLinks;
@@ -20,8 +21,9 @@ namespace UniHome.Application.Identity.DeleteAccount;
 /// Al eliminarse, desvincula en cascada cualquier vínculo de ocupación activo
 /// (tanto como inquilino como de inquilinos en unidades propias), libera cupos,
 /// recalcula la disponibilidad de las unidades afectadas, vence invitaciones
-/// vigentes y saca sus propiedades del contenido público para que las cuentas
-/// previamente enlazadas nunca queden bloqueadas ni reciban nulos o errores.
+/// vigentes, borra sus tokens de notificaciones push y saca sus propiedades
+/// del contenido público para que las cuentas previamente enlazadas nunca
+/// queden bloqueadas ni reciban nulos o errores.
 /// Un administrador (ARQ-004) no puede eliminar su propia cuenta por esta vía.
 /// </summary>
 public sealed class DeleteAccountService
@@ -41,6 +43,7 @@ public sealed class DeleteAccountService
     private readonly AdminAuditRecorder _audit;
     private readonly IAdminAccessChecker _adminAccess;
     private readonly ISystemClock _clock;
+    private readonly IDevicePushTokenRepository _pushTokens;
 
     public DeleteAccountService(
         IAccountRepository accounts,
@@ -55,7 +58,8 @@ public sealed class DeleteAccountService
         IPublicCacheInvalidator publicCache,
         AdminAuditRecorder audit,
         IAdminAccessChecker adminAccess,
-        ISystemClock clock)
+        ISystemClock clock,
+        IDevicePushTokenRepository pushTokens)
     {
         _accounts = accounts;
         _passwordHasher = passwordHasher;
@@ -70,6 +74,7 @@ public sealed class DeleteAccountService
         _audit = audit;
         _adminAccess = adminAccess;
         _clock = clock;
+        _pushTokens = pushTokens;
     }
 
     public async Task<DeleteAccountResult> DeleteAsync(
@@ -126,8 +131,10 @@ public sealed class DeleteAccountService
         var ownedUnitsTask = _units.ListByOwnerAsync(account.Id, cancellationToken);
         var auditTask = _audit.RecordAsync(
             account.Id, AdminAuditAction.CuentaEliminada, account.Id, cancellationToken: cancellationToken);
+        // M14: el teléfono deja de recibir notificaciones push de la cuenta eliminada.
+        var pushTokensTask = _pushTokens.RemoveAllForAccountAsync(account.Id, cancellationToken);
 
-        await Task.WhenAll(revokeSessionsTask, endTenantLinksTask, ownedUnitsTask, auditTask)
+        await Task.WhenAll(revokeSessionsTask, endTenantLinksTask, ownedUnitsTask, auditTask, pushTokensTask)
             .ConfigureAwait(false);
 
         var revokedSessionIds = await revokeSessionsTask.ConfigureAwait(false);

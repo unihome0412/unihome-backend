@@ -360,7 +360,7 @@
       "unihome.application": {
         "type": "Project",
         "dependencies": {
-          "UniHome.Domain": "[1.9.0, )"
+          "UniHome.Domain": "[1.10.0, )"
         }
       },
       "unihome.domain": {
@@ -376,8 +376,8 @@
           "PdfPig": "[0.1.16, )",
           "SkiaSharp": "[4.156.1, )",
           "SkiaSharp.NativeAssets.Linux.NoDependencies": "[4.156.1, )",
-          "UniHome.Application": "[1.9.0, )",
-          "UniHome.Domain": "[1.9.0, )"
+          "UniHome.Application": "[1.10.0, )",
+          "UniHome.Domain": "[1.10.0, )"
         }
       },
       "unihome.mongomigrator": {
@@ -385,7 +385,7 @@
         "dependencies": {
           "Microsoft.Extensions.Configuration.EnvironmentVariables": "[10.0.14, )",
           "Microsoft.Extensions.Configuration.UserSecrets": "[11.0.0, )",
-          "UniHome.Infrastructure": "[1.9.0, )"
+          "UniHome.Infrastructure": "[1.10.0, )"
         }
       }
     }

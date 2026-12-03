@@ -1,6 +1,7 @@
 using UniHome.Application.Abstractions.RateLimiting;
 using UniHome.Application.Chat.SendMessage;
 using UniHome.Application.Common;
+using UniHome.Application.Devices.Abstractions;
 using UniHome.Domain.Chat;
 using UniHome.Infrastructure.Redis;
 using UniHome.UnitTests.TestSupport;
@@ -38,7 +39,7 @@ public sealed class SendMessageServiceTests
         var (conversations, conversation) = SeedConversation();
         var messages = new FakeMessageRepository();
         var service = new SendMessageService(
-            conversations, messages, new InMemoryDistributedRateLimiter(new FixedClock(Now)), new FixedClock(Now));
+            conversations, messages, new InMemoryDistributedRateLimiter(new FixedClock(Now)), new FixedClock(Now), new CapturingPushNotificationQueue());
 
         var result = await service.SendAsync(conversation.OwnerAccountId, conversation.Id, "Hola, ¿sigue disponible?");
 
@@ -55,7 +56,7 @@ public sealed class SendMessageServiceTests
         var (conversations, conversation) = SeedConversation();
         var messages = new FakeMessageRepository();
         var service = new SendMessageService(
-            conversations, messages, new InMemoryDistributedRateLimiter(new FixedClock(Now)), new FixedClock(Now));
+            conversations, messages, new InMemoryDistributedRateLimiter(new FixedClock(Now)), new FixedClock(Now), new CapturingPushNotificationQueue());
 
         var result = await service.SendAsync(Guid.NewGuid(), conversation.Id, "Hola");
 
@@ -69,7 +70,7 @@ public sealed class SendMessageServiceTests
         var conversations = new FakeConversationRepository();
         var messages = new FakeMessageRepository();
         var service = new SendMessageService(
-            conversations, messages, new InMemoryDistributedRateLimiter(new FixedClock(Now)), new FixedClock(Now));
+            conversations, messages, new InMemoryDistributedRateLimiter(new FixedClock(Now)), new FixedClock(Now), new CapturingPushNotificationQueue());
 
         var result = await service.SendAsync(Guid.NewGuid(), Guid.NewGuid(), "Hola");
 
@@ -82,7 +83,7 @@ public sealed class SendMessageServiceTests
         var (conversations, conversation) = SeedConversation();
         var messages = new FakeMessageRepository();
         var service = new SendMessageService(
-            conversations, messages, new InMemoryDistributedRateLimiter(new FixedClock(Now)), new FixedClock(Now));
+            conversations, messages, new InMemoryDistributedRateLimiter(new FixedClock(Now)), new FixedClock(Now), new CapturingPushNotificationQueue());
 
         var result = await service.SendAsync(conversation.OwnerAccountId, conversation.Id, "   ");
 
@@ -96,7 +97,7 @@ public sealed class SendMessageServiceTests
         var (conversations, conversation) = SeedConversation();
         var messages = new FakeMessageRepository();
         var service = new SendMessageService(
-            conversations, messages, new InMemoryDistributedRateLimiter(new FixedClock(Now)), new FixedClock(Now));
+            conversations, messages, new InMemoryDistributedRateLimiter(new FixedClock(Now)), new FixedClock(Now), new CapturingPushNotificationQueue());
         var tooLong = new string('a', Message.MaxBodyLength + 1);
 
         var result = await service.SendAsync(conversation.OwnerAccountId, conversation.Id, tooLong);
@@ -111,7 +112,7 @@ public sealed class SendMessageServiceTests
         var (conversations, conversation) = SeedConversation();
         var messages = new FakeMessageRepository();
         var service = new SendMessageService(
-            conversations, messages, new InMemoryDistributedRateLimiter(new FixedClock(Now)), new FixedClock(Now));
+            conversations, messages, new InMemoryDistributedRateLimiter(new FixedClock(Now)), new FixedClock(Now), new CapturingPushNotificationQueue());
 
         for (var i = 0; i < SendMessageService.MessagesPerWindow; i++)
         {
@@ -131,11 +132,56 @@ public sealed class SendMessageServiceTests
         var (conversations, conversation) = SeedConversation();
         var messages = new FakeMessageRepository();
         var service = new SendMessageService(
-            conversations, messages, new AlwaysUnavailableRateLimiter(), new FixedClock(Now));
+            conversations, messages, new AlwaysUnavailableRateLimiter(), new FixedClock(Now), new CapturingPushNotificationQueue());
 
         var result = await service.SendAsync(conversation.OwnerAccountId, conversation.Id, "Hola");
 
         Assert.Equal(OperationStatus.Success, result.Status);
         Assert.Single(messages.Items);
+    }
+
+    [Fact]
+    public async Task SendAsync_Exitoso_EncolaPushParaElOtroParticipanteSinElTextoDelMensaje()
+    {
+        var (conversations, conversation) = SeedConversation();
+        var queue = new CapturingPushNotificationQueue();
+        var service = new SendMessageService(
+            conversations,
+            new FakeMessageRepository(),
+            new InMemoryDistributedRateLimiter(new FixedClock(Now)),
+            new FixedClock(Now),
+            queue);
+        const string secretText = "Mi CLABE es 012345678901234567";
+
+        var result = await service.SendAsync(conversation.RequesterAccountId, conversation.Id, secretText);
+
+        Assert.Equal(OperationStatus.Success, result.Status);
+        var job = Assert.IsType<ChatMessagePushJob>(Assert.Single(queue.Jobs));
+        Assert.Equal(conversation.OwnerAccountId, job.RecipientAccountId);
+        Assert.Equal(conversation.RequesterAccountId, job.SenderAccountId);
+        Assert.Equal(conversation.Id, job.ConversationId);
+        Assert.Equal(conversation.UnitId, job.UnitId);
+        // El trabajo encolado no transporta el texto del mensaje en ningún campo.
+        Assert.DoesNotContain("CLABE", job.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SendAsync_Rechazado_NoEncolaPush()
+    {
+        var (conversations, conversation) = SeedConversation();
+        var queue = new CapturingPushNotificationQueue();
+        var service = new SendMessageService(
+            conversations,
+            new FakeMessageRepository(),
+            new InMemoryDistributedRateLimiter(new FixedClock(Now)),
+            new FixedClock(Now),
+            queue);
+
+        var forbidden = await service.SendAsync(Guid.NewGuid(), conversation.Id, "Hola");
+        var invalid = await service.SendAsync(conversation.OwnerAccountId, conversation.Id, "   ");
+
+        Assert.Equal(OperationStatus.Forbidden, forbidden.Status);
+        Assert.Equal(OperationStatus.ValidationFailed, invalid.Status);
+        Assert.Empty(queue.Jobs);
     }
 }

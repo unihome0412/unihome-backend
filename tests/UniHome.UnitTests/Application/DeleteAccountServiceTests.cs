@@ -3,6 +3,7 @@ using UniHome.Application.Identity.Abstractions;
 using UniHome.Application.Identity.DeleteAccount;
 using UniHome.Application.OccupancyLinks;
 using UniHome.Domain.AdminAudit;
+using UniHome.Domain.Devices;
 using UniHome.Domain.Accounts;
 using UniHome.Domain.OccupancyLinks;
 using UniHome.Domain.Properties;
@@ -153,7 +154,8 @@ public sealed class DeleteAccountServiceTests
             new FakePublicCacheInvalidator(),
             new AdminAuditRecorder(new FakeAdminAuditRepository(), new FixedClock(Now)),
             new FakeAdminAccessChecker(),
-            new FixedClock(Now));
+            new FixedClock(Now),
+            new FakeDevicePushTokenRepository());
 
         var result = await service.DeleteAsync(
             new DeleteAccountCommand(account.Id, Password, ConfirmedDataLoss: false));
@@ -343,7 +345,8 @@ public sealed class DeleteAccountServiceTests
         InMemorySessionDenylist? denylist = null,
         FakeUnitInvitationRepository? invitations = null,
         FakePublicCacheInvalidator? publicCache = null,
-        FakeAdminAuditRepository? auditRepository = null)
+        FakeAdminAuditRepository? auditRepository = null,
+        FakeDevicePushTokenRepository? pushTokens = null)
     {
         var resolvedUnits = units ?? new FakeUnitRepository();
         return new(
@@ -359,7 +362,8 @@ public sealed class DeleteAccountServiceTests
             publicCache ?? new FakePublicCacheInvalidator(),
             new AdminAuditRecorder(auditRepository ?? new FakeAdminAuditRepository(), new FixedClock(Now)),
             adminAccess ?? new FakeAdminAccessChecker(),
-            new FixedClock(Now));
+            new FixedClock(Now),
+            pushTokens ?? new FakeDevicePushTokenRepository());
     }
 
     private static Account CreateActiveAccount(string email) =>
@@ -391,4 +395,46 @@ public sealed class DeleteAccountServiceTests
             RevokedReason: null,
             Now,
             Now);
+
+    [Fact]
+    public async Task Delete_Exitoso_BorraTodosLosTokensPushDeLaCuentaYConservaLosAjenos()
+    {
+        var repository = new InMemoryAccountRepository();
+        var sessions = new FakeRefreshSessionRepository();
+        var account = CreateActiveAccount("ana@uni.edu");
+        await repository.AddAsync(account);
+
+        var pushTokens = new FakeDevicePushTokenRepository();
+        var otherAccountId = Guid.NewGuid();
+        await pushTokens.UpsertAsync(DevicePushToken.Create("ExponentPushToken[ana-1]", account.Id, PushPlatform.Android, Now));
+        await pushTokens.UpsertAsync(DevicePushToken.Create("ExponentPushToken[ana-2]", account.Id, PushPlatform.Ios, Now));
+        await pushTokens.UpsertAsync(DevicePushToken.Create("ExponentPushToken[otra]", otherAccountId, PushPlatform.Android, Now));
+
+        var service = CreateService(repository, sessions, pushTokens: pushTokens);
+        var result = await service.DeleteAsync(
+            new DeleteAccountCommand(account.Id, Password, ConfirmedDataLoss: true));
+
+        Assert.Equal(DeleteAccountStatus.Deleted, result.Status);
+        Assert.Empty(await pushTokens.ListByAccountAsync(account.Id));
+        Assert.Single(await pushTokens.ListByAccountAsync(otherAccountId));
+    }
+
+    [Fact]
+    public async Task Delete_ContrasenaIncorrecta_ConservaLosTokensPush()
+    {
+        var repository = new InMemoryAccountRepository();
+        var sessions = new FakeRefreshSessionRepository();
+        var account = CreateActiveAccount("ana@uni.edu");
+        await repository.AddAsync(account);
+
+        var pushTokens = new FakeDevicePushTokenRepository();
+        await pushTokens.UpsertAsync(DevicePushToken.Create("ExponentPushToken[ana-1]", account.Id, PushPlatform.Android, Now));
+
+        var service = CreateService(repository, sessions, pushTokens: pushTokens);
+        var result = await service.DeleteAsync(
+            new DeleteAccountCommand(account.Id, "OtraClave1", ConfirmedDataLoss: true));
+
+        Assert.Equal(DeleteAccountStatus.IncorrectPassword, result.Status);
+        Assert.Single(await pushTokens.ListByAccountAsync(account.Id));
+    }
 }

@@ -1497,6 +1497,18 @@ def run_scan(args: argparse.Namespace) -> int:
         "DELETE", f"/api/v1/favoritos/{unit_id}",
         token=access_a, expected={204}, auth=True, note="baja favorito")
 
+    # M14: registro y baja del token push del teléfono. Con Push:Enabled=false
+    # (appsettings.Development.json) el DAST nunca llama a la Expo Push API.
+    push_token = f"ExponentPushToken[dast{uuid.uuid4().hex}]"
+    http.request(
+        "POST", "/api/v1/dispositivos/push-token",
+        body={"token": push_token, "plataforma": "android"},
+        token=access_a, expected={204}, auth=True, note="registro token push")
+    http.request(
+        "DELETE", "/api/v1/dispositivos/push-token",
+        body={"token": push_token},
+        token=access_a, expected={204}, auth=True, note="baja token push")
+
     # M09: invitación, vínculo con código, mantenimiento y baja/abandono.
     # B se une a la unidad aprobada de A como inquilino.
     _, invitation_payload, _ = http.request(

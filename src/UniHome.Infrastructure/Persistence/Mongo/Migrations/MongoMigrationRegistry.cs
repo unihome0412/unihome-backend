@@ -1,5 +1,6 @@
 using UniHome.Infrastructure.Persistence.Mongo.AdminAudit;
 using UniHome.Infrastructure.Persistence.Mongo.Chat;
+using UniHome.Infrastructure.Persistence.Mongo.Devices;
 using UniHome.Infrastructure.Persistence.Mongo.Exploration;
 using UniHome.Infrastructure.Persistence.Mongo.Notifications;
 using UniHome.Infrastructure.Persistence.Mongo.OccupancyLinks;
@@ -33,7 +34,8 @@ public sealed class MongoMigrationRegistry
             MongoRentalsMigration.Definition,
             MongoNotificationsMigration.Definition,
             MongoReparacionesMigration.Definition,
-            MongoAdminAuditMigration.Definition
+            MongoAdminAuditMigration.Definition,
+            MongoDevicesMigration.Definition
         ]);
 
     public MongoMigrationRegistry(IEnumerable<MongoMigrationDefinition> migrations)
