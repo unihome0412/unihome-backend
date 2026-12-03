@@ -21,6 +21,8 @@
         v1.9.0 -> 5ad2930ec68c98a6d62fd1d503981f22d45669a6 (bloque de auditoría)
         v1.10.0 -> 6e414ce0aa1806ed2064e4cfb30a529dcb5ce7ca (M14, PR #87;
                    docs/despliegue-v1.10.0.md)
+        v1.11.0 -> f1c2ce9842db4a541721bed203890b26a6878aa7 (M15, PR #90;
+                   docs/despliegue-v1.11.0.md)
 
       La siguiente versión se sube aquí y su tag se crea hasta que esté
       desplegada a producción, no antes.
