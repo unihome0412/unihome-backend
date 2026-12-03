@@ -28,7 +28,8 @@ public sealed class Account
         IEnumerable<DateTimeOffset> verificationResendAttempts,
         DateTimeOffset? deletedAt,
         Guid? currentUniversityId,
-        long version)
+        long version,
+        PhoneNumber? phone)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(version, 1);
 
@@ -48,6 +49,7 @@ public sealed class Account
         DeletedAt = deletedAt;
         CurrentUniversityId = currentUniversityId;
         Version = version;
+        Phone = phone;
     }
 
     public Guid Id { get; }
@@ -89,6 +91,12 @@ public sealed class Account
     /// persistía esta asociación antes de M13/Sprint 8.
     /// </summary>
     public Guid? CurrentUniversityId { get; private set; }
+
+    /// <summary>
+    /// Teléfono de contacto opcional en E.164. Las cuentas creadas antes de
+    /// esta propiedad se leen con null y pueden seguir operando sin él.
+    /// </summary>
+    public PhoneNumber? Phone { get; private set; }
 
     public IReadOnlyList<DateTimeOffset> VerificationResendAttempts =>
         _verificationResendAttempts.AsReadOnly();
@@ -151,7 +159,8 @@ public sealed class Account
             verificationResendAttempts: [],
             deletedAt: null,
             currentUniversityId: null,
-            version: 1);
+            version: 1,
+            phone: null);
     }
 
     public static Account Restore(
@@ -170,7 +179,8 @@ public sealed class Account
         IEnumerable<DateTimeOffset> verificationResendAttempts,
         DateTimeOffset? deletedAt = null,
         Guid? currentUniversityId = null,
-        long version = 1)
+        long version = 1,
+        PhoneNumber? phone = null)
     {
         if (id == Guid.Empty)
         {
@@ -218,7 +228,8 @@ public sealed class Account
             verificationResendAttempts,
             deletedAt,
             currentUniversityId,
-            version);
+            version,
+            phone);
     }
 
     /// <summary>
@@ -347,6 +358,7 @@ public sealed class Account
         DeletedAt = now;
         FullName = DeletedDisplayName;
         Email = EmailAddress.Create($"deleted.{Id:N}@deleted.invalid");
+        Phone = null;
         EmailVerification = null;
         _verificationResendAttempts.Clear();
     }
@@ -393,6 +405,18 @@ public sealed class Account
 
         CurrentUniversityId = universityId;
     }
+
+    /// <summary>
+    /// Edición del perfil propio: reutiliza la misma normalización y validación
+    /// del nombre que el registro y la edición administrativa.
+    /// </summary>
+    public void ChangeFullName(string? fullName) => FullName = NormalizeFullName(fullName);
+
+    /// <summary>
+    /// Edición del perfil propio: asigna o elimina (null) el teléfono de
+    /// contacto. El valor ya debe haber sido validado como E.164.
+    /// </summary>
+    public void ChangePhone(PhoneNumber? phone) => Phone = phone;
 
     /// <summary>
     /// HU-074 (M13): el administrador edita el nombre y el correo de la cuenta.

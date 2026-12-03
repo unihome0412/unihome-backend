@@ -268,6 +268,7 @@ builder.Services.AddScoped<RequestPasswordResetService>();
 builder.Services.AddScoped<ConfirmPasswordResetService>();
 builder.Services.AddScoped<SessionAccessValidator>();
 builder.Services.AddScoped<GetProfileService>();
+builder.Services.AddScoped<UpdateMyProfileService>();
 builder.Services.AddScoped<PublishingEligibilityService>();
 builder.Services.AddScoped<CreatePropertyService>();
 builder.Services.AddScoped<GetMyPropertiesService>();

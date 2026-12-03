@@ -27,7 +27,7 @@ public sealed class OpenApiTests : IClassFixture<SwaggerEnabledApiFactory>
     }
 
     [Fact]
-    public async Task OpenApi_DebeExponerLas79OperacionesDelCatalogoVigente()
+    public async Task OpenApi_DebeExponerLas80OperacionesDelCatalogoVigente()
     {
         using var response = await _client.GetAsync("/openapi/v1.json");
 
@@ -45,7 +45,7 @@ public sealed class OpenApiTests : IClassFixture<SwaggerEnabledApiFactory>
             .Order(StringComparer.Ordinal)
             .ToArray();
 
-        Assert.Equal(79, operations.Length);
+        Assert.Equal(80, operations.Length);
         Assert.Contains("GET /api/v1/mis-horarios-visita", operations);
         Assert.Contains("PUT /api/v1/mis-horarios-visita", operations);
         Assert.Contains("GET /api/v1/unidades/{unitId}/horarios-visita", operations);
@@ -54,6 +54,57 @@ public sealed class OpenApiTests : IClassFixture<SwaggerEnabledApiFactory>
         Assert.Contains("PATCH /api/v1/visitas/{requestId}/estado", operations);
         Assert.Contains("POST /api/v1/exploracion/busqueda-ia", operations);
         Assert.Contains("POST /api/v1/asistente/redaccion-espacio", operations);
+        Assert.Contains("PATCH /api/v1/perfil/mi-perfil", operations);
+    }
+
+    [Fact]
+    public async Task OpenApi_DebeIncluirLaEdicionParcialDelPerfilPropio()
+    {
+        using var response = await _client.GetAsync("/openapi/v1.json");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var operation = document.RootElement
+            .GetProperty("paths")
+            .GetProperty("/api/v1/perfil/mi-perfil")
+            .GetProperty("patch");
+
+        Assert.True(operation.TryGetProperty("security", out var security));
+        Assert.Contains(
+            security.EnumerateArray(),
+            requirement => requirement.TryGetProperty("Bearer", out _));
+
+        var requestSchema = operation
+            .GetProperty("requestBody")
+            .GetProperty("content")
+            .GetProperty("application/json")
+            .GetProperty("schema");
+        Assert.Equal(
+            "#/components/schemas/ActualizarMiPerfilRequest",
+            requestSchema.GetProperty("$ref").GetString());
+
+        var schema = document.RootElement
+            .GetProperty("components")
+            .GetProperty("schemas")
+            .GetProperty("ActualizarMiPerfilRequest");
+        var properties = schema.GetProperty("properties");
+        Assert.True(properties.TryGetProperty("nombreCompleto", out _));
+        Assert.True(properties.TryGetProperty("telefono", out _));
+
+        var profileSchema = document.RootElement
+            .GetProperty("components")
+            .GetProperty("schemas")
+            .GetProperty("PerfilResponse");
+        Assert.True(profileSchema.GetProperty("properties").TryGetProperty("telefono", out _));
+
+        var responses = operation.GetProperty("responses");
+        foreach (var statusCode in new[] { "200", "400", "401", "409", "413", "503" })
+        {
+            Assert.True(
+                responses.TryGetProperty(statusCode, out _),
+                $"Falta la respuesta {statusCode} en el contrato de edición del perfil.");
+        }
     }
 
     [Fact]

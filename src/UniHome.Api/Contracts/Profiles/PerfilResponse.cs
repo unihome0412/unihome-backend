@@ -12,6 +12,7 @@ namespace UniHome.Api.Contracts.Profiles;
 public sealed record PerfilResponse(
     string NombreCompleto,
     string Correo,
+    string? Telefono,
     DateOnly FechaNacimiento,
     Gender Genero,
     UniversidadResumenResponse? UniversidadActual,

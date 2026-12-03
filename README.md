@@ -108,9 +108,14 @@ con la misma normalización y protección de duplicados) y
 sin borrado). La búsqueda pública solo devuelve activas.
 
 Perfil (HU-002/HU-008): `GET /api/v1/perfil/mi-perfil` requiere Bearer y devuelve
-`nombreCompleto`, `correo`, `fechaNacimiento`, `genero`, `universidadActual`,
-`etiquetaCuenta`, `vinculadoAUnidad` y `puedePublicar`. No expone hash de
-contraseña ni claims administrativos. `universidadActual` refleja
+`nombreCompleto`, `correo`, `telefono` (opcional), `fechaNacimiento`, `genero`,
+`universidadActual`, `etiquetaCuenta`, `vinculadoAUnidad` y `puedePublicar`.
+`PATCH /api/v1/perfil/mi-perfil` permite editar parcialmente `nombreCompleto` y
+`telefono`: un campo omitido se conserva, `telefono: null` lo elimina y el
+teléfono debe usar formato internacional E.164 (`+` y 8–15 dígitos). El titular
+sale siempre del JWT; correo, contraseña, fecha de nacimiento, género, permisos
+y universidad no se modifican. No expone hash de contraseña ni claims
+administrativos. `universidadActual` refleja
 `Account.CurrentUniversityId` (Sprint 8, HU-087): es `null` hasta que la cuenta
 fija su universidad con `PUT /api/v1/perfil/mi-universidad`, desde el perfil o
 desde el mapa. La respuesta autenticada envía `Cache-Control: no-store`.

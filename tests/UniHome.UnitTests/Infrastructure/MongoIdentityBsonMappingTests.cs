@@ -42,6 +42,7 @@ public sealed class MongoIdentityBsonMappingTests
             ("intentosReenvioUtc", BsonType.Array),
             ("eliminadaEnUtc", BsonType.Null),
             ("universidadActualId", BsonType.Null),
+            ("telefono", BsonType.Null),
             ("version", BsonType.Null));
         AssertTypes(document["aceptacionPrivacidad"].AsBsonDocument,
             ("version", BsonType.String), ("aceptadaEnUtc", BsonType.DateTime));
@@ -52,6 +53,22 @@ public sealed class MongoIdentityBsonMappingTests
         Assert.Equal(BsonType.DateTime, Assert.Single(document["intentosReenvioUtc"].AsBsonArray).BsonType);
         Assert.Equal(Identifier, document["_id"].AsString);
         Assert.Equal(Timestamp, BsonSerializer.Deserialize<AccountDocument>(document).CreatedAtUtc);
+    }
+
+    [Fact]
+    public void Account_DebeSerializarElTelefonoOpcionalComoString()
+    {
+        var document = new AccountDocument
+        {
+            Id = Identifier,
+            Phone = "+525512345678"
+        }.ToBsonDocument();
+
+        Assert.Equal(BsonType.String, document["telefono"].BsonType);
+        Assert.Equal("+525512345678", document["telefono"].AsString);
+        Assert.Equal(
+            "+525512345678",
+            BsonSerializer.Deserialize<AccountDocument>(document).Phone);
     }
 
     [Fact]
