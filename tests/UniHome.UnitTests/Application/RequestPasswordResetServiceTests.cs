@@ -30,7 +30,7 @@ public sealed class RequestPasswordResetServiceTests
         Assert.Equal(generator.Hash(sent.Token), resets.All.Single().TokenHash);
         Assert.NotEqual(sent.Token, resets.All.Single().TokenHash);
         Assert.Equal(account.Id, resets.All.Single().AccountId);
-        Assert.Equal(Now.AddMinutes(30), resets.All.Single().ExpiresAt);
+        Assert.Equal(Now.AddMinutes(10), resets.All.Single().ExpiresAt);
     }
 
     [Fact]
