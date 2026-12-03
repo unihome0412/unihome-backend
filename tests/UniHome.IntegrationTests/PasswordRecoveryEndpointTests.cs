@@ -44,7 +44,7 @@ public sealed class PasswordRecoveryEndpointTests : IClassFixture<UniHomeApiFact
             _factory.Services.GetRequiredService<IPasswordResetTokenGenerator>().Hash(sent.Token),
             stored.TokenHash);
         Assert.True(stored.ExpiresAt > DateTimeOffset.UtcNow);
-        Assert.True(stored.ExpiresAt <= DateTimeOffset.UtcNow.AddMinutes(31));
+        Assert.True(stored.ExpiresAt <= DateTimeOffset.UtcNow.AddMinutes(11));
 
         var body = await response.Content.ReadAsStringAsync();
         Assert.DoesNotContain(email, body, StringComparison.OrdinalIgnoreCase);
@@ -169,7 +169,7 @@ public sealed class PasswordRecoveryEndpointTests : IClassFixture<UniHomeApiFact
             generated.Id,
             account.Id,
             generated.Hash,
-            DateTimeOffset.UtcNow.AddMinutes(-31));
+            DateTimeOffset.UtcNow.AddMinutes(-11));
         await _factory.PasswordResets.AddAsync(expired);
 
         using var response = await _client.PostAsJsonAsync(

@@ -21,12 +21,12 @@ public sealed class PasswordResetEmailTemplateTests
     }
 
     [Fact]
-    public void RenderHtml_IncluyeEnlaceYVigenciaDeTreintaMinutos()
+    public void RenderHtml_IncluyeEnlaceYVigenciaDeDiezMinutos()
     {
         var html = PasswordResetEmailTemplate.RenderHtml(ResetUrl);
 
         Assert.Contains(ResetUrl, html, StringComparison.Ordinal);
-        Assert.Contains("30 minutos", html, StringComparison.Ordinal);
+        Assert.Contains("10 minutos", html, StringComparison.Ordinal);
         Assert.Contains("un solo uso", html, StringComparison.Ordinal);
     }
 
@@ -36,7 +36,7 @@ public sealed class PasswordResetEmailTemplateTests
         var text = PasswordResetEmailTemplate.RenderText(ResetUrl);
 
         Assert.Contains(ResetUrl, text, StringComparison.Ordinal);
-        Assert.Contains("30 minutos", text, StringComparison.Ordinal);
+        Assert.Contains("10 minutos", text, StringComparison.Ordinal);
         Assert.DoesNotContain("<a ", text, StringComparison.Ordinal);
     }
 

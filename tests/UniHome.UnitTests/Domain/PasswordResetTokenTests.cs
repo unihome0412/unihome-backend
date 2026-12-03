@@ -9,7 +9,7 @@ public sealed class PasswordResetTokenTests
     private const string Hash = "hash-del-token";
 
     [Fact]
-    public void Validate_AceptaTokenAntesDeLosTreintaMinutos()
+    public void Validate_AceptaTokenAntesDeLosDiezMinutos()
     {
         var token = PasswordResetToken.Issue(
             Guid.NewGuid(),
@@ -19,12 +19,12 @@ public sealed class PasswordResetTokenTests
 
         Assert.Equal(
             PasswordResetValidation.Valid,
-            token.Validate(Hash, IssuedAt.AddMinutes(29)));
+            token.Validate(Hash, IssuedAt.AddMinutes(9)));
         Assert.False(token.IsConsumed);
     }
 
     [Fact]
-    public void Validate_RechazaTokenVencidoExactamenteALosTreintaMinutos()
+    public void Validate_RechazaTokenVencidoExactamenteALosDiezMinutos()
     {
         var token = PasswordResetToken.Issue(
             Guid.NewGuid(),
@@ -34,7 +34,7 @@ public sealed class PasswordResetTokenTests
 
         Assert.Equal(
             PasswordResetValidation.Expired,
-            token.Validate(Hash, IssuedAt.AddMinutes(30)));
+            token.Validate(Hash, IssuedAt.AddMinutes(10)));
     }
 
     [Fact]
@@ -95,12 +95,12 @@ public sealed class PasswordResetTokenTests
             AccountId,
             Hash,
             IssuedAt,
-            IssuedAt.AddMinutes(30),
+            IssuedAt.AddMinutes(10),
             IssuedAt.AddMinutes(2),
             failedAttempts: 3);
 
         Assert.True(token.IsConsumed);
         Assert.Equal(3, token.FailedAttempts);
-        Assert.Equal(IssuedAt.AddMinutes(30), token.ExpiresAt);
+        Assert.Equal(IssuedAt.AddMinutes(10), token.ExpiresAt);
     }
 }

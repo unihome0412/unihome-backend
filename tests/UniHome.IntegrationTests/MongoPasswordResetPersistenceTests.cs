@@ -52,7 +52,7 @@ public sealed class MongoPasswordResetPersistenceTests
             expiredGenerated.Id,
             account.Id,
             expiredGenerated.Hash,
-            now.AddMinutes(-31));
+            now.AddMinutes(-11));
         var serviceGenerated = generator.Generate();
         var serviceToken = PasswordResetToken.Issue(
             serviceGenerated.Id,

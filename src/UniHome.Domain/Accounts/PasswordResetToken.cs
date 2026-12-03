@@ -10,8 +10,8 @@ namespace UniHome.Domain.Accounts;
 /// </summary>
 public sealed class PasswordResetToken
 {
-    /// <summary>Vigencia aprobada por la spec de HU-006: 30 minutos.</summary>
-    public static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(30);
+    /// <summary>Vigencia de recuperación de contraseña (HU-006): 10 minutos.</summary>
+    public static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(10);
 
     /// <summary>
     /// Límite provisional de intentos por token. El token es de alta entropía;
