@@ -36,13 +36,13 @@ resource list --resource-group rg-unihome-dev`, 2026-11-27/30); `infra/main.bice
 ## 2. ¿Se despliega el proyecto en la nube?
 
 **Respuesta:** Sí. Azure Container Apps (`unihome-api`, entorno
-`cae-unihome-dev`), revisión activa `unihome-api--v1100-20261203` sirviendo
-el 100 % del tráfico a la fecha del último despliegue verificado (v1.10.0,
+`cae-unihome-dev`), revisión activa `unihome-api--v1110-20261203` sirviendo
+el 100 % del tráfico a la fecha del último despliegue verificado (v1.11.0,
 2026-12-03), identidad administrada para el *pull* del ACR.
 
-**Evidencia:** `docs/azure-infraestructura.md`; `docs/despliegue-v1.10.0.md`
+**Evidencia:** `docs/azure-infraestructura.md`; `docs/despliegue-v1.11.0.md`
 (verificación HTTP post-despliegue con `/health/live`/`/health/ready` en
-`200`, `X-UniHome-Version: 1.10.0`); `Memoria.md` incidente 8 (despliegue de
+`200`, `X-UniHome-Version: 1.11.0`); `docs/despliegue-v1.10.0.md`; `Memoria.md` incidente 8 (despliegue de
 v1.9.0 y Application Insights).
 
 **Estado:** Cumple.
@@ -578,7 +578,7 @@ tolerancia a fallos, `docs/sprint-01-hardening-cierre-20261129.md` §1).
 
 **Respuesta:** Sí, en ambos sentidos:
 
-- **Código:** tags SemVer en git (`v1.6.0`, `v1.7.0`, `v1.8.0`, `v1.9.0`, `v1.10.0`).
+- **Código:** tags SemVer en git (`v1.6.0`, `v1.7.0`, `v1.8.0`, `v1.9.0`, `v1.10.0`, `v1.11.0`).
 - **API:** prefijo `/api/v1/*` (versionamiento por URI), documento OpenAPI
   versionado, y cabecera `X-UniHome-Version` que reporta la versión
   realmente desplegada en cada respuesta (incluida en `/health/live`).
