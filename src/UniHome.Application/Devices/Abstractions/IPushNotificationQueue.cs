@@ -15,6 +15,34 @@ public sealed record ChatMessagePushJob(
     Guid ConversationId,
     Guid UnitId) : PushNotificationJob(RecipientAccountId);
 
+/// <summary>M15: qué pasó con la visita, para elegir el texto fijo del aviso.</summary>
+public enum VisitPushKind
+{
+    /// <summary>Al arrendador: llegó una solicitud nueva.</summary>
+    NuevaSolicitud,
+
+    /// <summary>Al arrendador: el estudiante canceló.</summary>
+    CanceladaPorEstudiante,
+
+    /// <summary>Al estudiante: el arrendador confirmó.</summary>
+    Confirmada,
+
+    /// <summary>Al estudiante: el arrendador rechazó.</summary>
+    Rechazada,
+
+    /// <summary>Al estudiante: el arrendador canceló una visita confirmada.</summary>
+    CanceladaPorArrendador
+}
+
+/// <summary>
+/// M15: aviso de una visita. Solo lleva el id de la visita; el cuerpo es un
+/// texto fijo sin nombres, correo, nota ni motivo.
+/// </summary>
+public sealed record VisitPushJob(
+    Guid RecipientAccountId,
+    Guid VisitId,
+    VisitPushKind Kind) : PushNotificationJob(RecipientAccountId);
+
 /// <summary>
 /// Cola en memoria hacia el envío en segundo plano. <see cref="TryEnqueue"/>
 /// nunca lanza ni espera: si la cola está llena o el push está apagado,

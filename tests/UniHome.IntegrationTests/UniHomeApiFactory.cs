@@ -16,6 +16,7 @@ using UniHome.Application.Properties.Abstractions;
 using UniHome.Application.Publications.Abstractions;
 using UniHome.Application.Rentals.Abstractions;
 using UniHome.Application.Reparaciones.Abstractions;
+using UniHome.Application.Visits.Abstractions;
 using UniHome.Application.Units.Abstractions;
 using UniHome.Application.Universities.Abstractions;
 using UniHome.Application.Verification.Abstractions;
@@ -82,6 +83,10 @@ public class UniHomeApiFactory : WebApplicationFactory<Program>
     public InMemoryNotificationRepository Notifications { get; } = new();
 
     public InMemoryReparacionRepository Reparaciones { get; } = new();
+
+    public InMemoryVisitScheduleRepository VisitSchedules { get; } = new();
+
+    public InMemoryVisitRequestRepository Visits { get; } = new();
 
     public InMemoryAdminAuditRepository AdminAudit { get; } = new();
 
@@ -248,6 +253,12 @@ public class UniHomeApiFactory : WebApplicationFactory<Program>
 
                 services.RemoveAll<IReparacionRepository>();
                 services.AddSingleton<IReparacionRepository>(Reparaciones);
+
+                services.RemoveAll<IVisitScheduleRepository>();
+                services.AddSingleton<IVisitScheduleRepository>(VisitSchedules);
+
+                services.RemoveAll<IVisitRequestRepository>();
+                services.AddSingleton<IVisitRequestRepository>(Visits);
 
                 services.RemoveAll<IAdminAuditRepository>();
                 services.AddSingleton<IAdminAuditRepository>(AdminAudit);

@@ -15,7 +15,8 @@ public sealed class MongoIndexDefinition
         string name,
         IReadOnlyList<MongoIndexField> fields,
         bool unique = false,
-        int? expireAfterSeconds = null)
+        int? expireAfterSeconds = null,
+        BsonDocument? partialFilterExpression = null)
     {
         if (string.IsNullOrWhiteSpace(name))
         {
@@ -41,11 +42,24 @@ public sealed class MongoIndexDefinition
                 "El TTL no puede ser negativo.");
         }
 
+        if (partialFilterExpression is { ElementCount: 0 })
+        {
+            throw new ArgumentException(
+                "El filtro parcial no puede estar vacío.",
+                nameof(partialFilterExpression));
+        }
+
         Name = name;
         Fields = fields.ToArray();
         Unique = unique;
         ExpireAfterSeconds = expireAfterSeconds;
+        _partialFilter = partialFilterExpression?.DeepClone().AsBsonDocument;
+        PartialFilterCanonicalJson = _partialFilter is null
+            ? null
+            : MongoBsonCanonicalizer.ToCanonicalJson(_partialFilter);
     }
+
+    private readonly BsonDocument? _partialFilter;
 
     public string Name { get; }
 
@@ -55,6 +69,14 @@ public sealed class MongoIndexDefinition
 
     public int? ExpireAfterSeconds { get; }
 
+    /// <summary>
+    /// Filtro parcial (M15-001 en adelante). Solo aparece en el checksum de los
+    /// índices que lo declaran, así que no altera los checksums ya publicados.
+    /// </summary>
+    public BsonDocument? PartialFilterExpression => _partialFilter?.DeepClone().AsBsonDocument;
+
+    internal string? PartialFilterCanonicalJson { get; }
+
     public BsonDocument ToKeyDocument() =>
         new(Fields.Select(field => new BsonElement(field.Name, field.Direction)));
 
@@ -62,7 +84,7 @@ public sealed class MongoIndexDefinition
 
     public CreateIndexModel<BsonDocument> ToCreateIndexModel()
     {
-        var options = new CreateIndexOptions
+        var options = new CreateIndexOptions<BsonDocument>
         {
             Name = Name,
             Unique = Unique
@@ -73,6 +95,12 @@ public sealed class MongoIndexDefinition
             options.ExpireAfter = TimeSpan.FromSeconds(ExpireAfterSeconds.Value);
         }
 
+        if (_partialFilter is not null)
+        {
+            options.PartialFilterExpression = new BsonDocumentFilterDefinition<BsonDocument>(
+                _partialFilter.DeepClone().AsBsonDocument);
+        }
+
         return new CreateIndexModel<BsonDocument>(
             new BsonDocumentIndexKeysDefinition<BsonDocument>(ToKeyDocument()),
             options);
@@ -80,7 +108,7 @@ public sealed class MongoIndexDefinition
 
     /// <summary>
     /// Compara el índice deseado con el documento devuelto por listIndexes.
-    /// Rechaza diferencias en clave, unicidad, TTL, filtro parcial, colación,
+    /// Rechaza diferencias en clave, unicidad, TTL, filtro parcial (ausente o distinto), colación,
     /// sparse u oculto: son opciones que cambian la garantía del índice.
     /// </summary>
     public bool Matches(BsonDocument existing)
@@ -118,8 +146,24 @@ public sealed class MongoIndexDefinition
             return false;
         }
 
-        return !existing.Contains("partialFilterExpression") &&
-               !existing.Contains("collation") &&
+        if (PartialFilterCanonicalJson is null)
+        {
+            if (existing.Contains("partialFilterExpression"))
+            {
+                return false;
+            }
+        }
+        else if (!existing.TryGetValue("partialFilterExpression", out var partial) ||
+                 !partial.IsBsonDocument ||
+                 !string.Equals(
+                     PartialFilterCanonicalJson,
+                     MongoBsonCanonicalizer.ToCanonicalJson(partial.AsBsonDocument),
+                     StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return !existing.Contains("collation") &&
                !existing.GetValue("sparse", BsonBoolean.False).ToBoolean() &&
                !existing.GetValue("hidden", BsonBoolean.False).ToBoolean();
     }

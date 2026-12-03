@@ -14,6 +14,7 @@ using UniHome.Infrastructure.Persistence.Mongo.Rentals;
 using UniHome.Infrastructure.Persistence.Mongo.Reparaciones;
 using UniHome.Infrastructure.Persistence.Mongo.Universities;
 using UniHome.Infrastructure.Persistence.Mongo.Verification;
+using UniHome.Infrastructure.Persistence.Mongo.Visits;
 
 namespace UniHome.Infrastructure.Persistence.Mongo;
 
@@ -42,7 +43,8 @@ internal static class MongoIdentitySchemaGuard
         .. MongoNotificationsIndexes.Definitions,
         .. MongoReparacionesIndexes.Definitions,
         .. MongoAdminAuditMigration.Definition.Collections,
-        .. MongoDevicesMigration.Collections
+        .. MongoDevicesMigration.Collections,
+        .. MongoVisitsMigration.Collections
     ];
 
     public static async Task EnsureAsync<TDocument>(

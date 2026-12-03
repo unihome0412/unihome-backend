@@ -1,3 +1,4 @@
+using UniHome.Domain.Visits;
 using UniHome.Application.AdminAudit;
 using UniHome.Application.Common;
 using UniHome.Application.Identity.Abstractions;
@@ -21,7 +22,8 @@ public sealed class SetAccountStatusServiceTests
         FakeUnitRepository? units = null,
         FakeUnitInvitationRepository? invitations = null,
         FakePublicCacheInvalidator? publicCache = null,
-        FakeAdminAuditRepository? auditRepository = null) =>
+        FakeAdminAuditRepository? auditRepository = null,
+        InMemoryVisitRequestRepository? visits = null) =>
         new(
             accounts,
             sessions ?? new FakeRefreshSessionRepository(),
@@ -31,7 +33,8 @@ public sealed class SetAccountStatusServiceTests
             invitations ?? new FakeUnitInvitationRepository(),
             publicCache ?? new FakePublicCacheInvalidator(),
             new AdminAuditRecorder(auditRepository ?? new FakeAdminAuditRepository(), new FixedClock(Now)),
-            new FixedClock(Now));
+            new FixedClock(Now),
+            visits ?? new InMemoryVisitRequestRepository());
 
     [Fact]
     public async Task SetStatusAsync_Suspender_CambiaEstadoYRevocaTodasLasSesiones()
@@ -362,4 +365,33 @@ public sealed class SetAccountStatusServiceTests
             RevokedReason: null,
             Now,
             Now);
+
+    [Fact]
+    public async Task SetStatusAsync_Suspender_CancelaSusVisitasActivasComoEstudianteYComoArrendador()
+    {
+        var accounts = new InMemoryAccountRepository();
+        var account = AccountTestData.Create("visitas@uni.edu");
+        await accounts.AddAsync(account);
+        var visits = new InMemoryVisitRequestRepository();
+        var date = new DateOnly(2026, 11, 20);
+        var asStudent = VisitRequest.Create(Guid.NewGuid(), Guid.NewGuid(), account.Id, date, 10, null, Now);
+        var asLandlord = VisitRequest.Create(Guid.NewGuid(), account.Id, Guid.NewGuid(), date, 11, null, Now);
+        var others = VisitRequest.Create(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), date, 12, null, Now);
+        visits.Seed(asStudent);
+        visits.Seed(asLandlord);
+        visits.Seed(others);
+        var service = CreateService(accounts, visits: visits);
+
+        var result = await service.SetStatusAsync(Guid.NewGuid(), account.Id, suspender: true);
+
+        Assert.Equal(OperationStatus.Success, result.Status);
+        foreach (var id in new[] { asStudent.Id, asLandlord.Id })
+        {
+            var stored = await visits.FindByIdAsync(id);
+            Assert.Equal(VisitStatus.Cancelada, stored!.Status);
+            Assert.Equal(SetAccountStatusService.VisitCancellationReason, stored.CancelReason);
+        }
+
+        Assert.Equal(VisitStatus.Pendiente, (await visits.FindByIdAsync(others.Id))!.Status);
+    }
 }

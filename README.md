@@ -512,6 +512,38 @@ llave subida en `expo.dev`.
   `ix_dispositivos_push_cuenta_actualizado`). Sin aplicarla, los dos
   endpoints responden `503` (fail-closed).
 
+## M15: visitas a unidades
+
+El estudiante pide una visita a una unidad en un turno libre del arrendador, y
+el arrendador la confirma, la rechaza o la cancela. Detalle de las seis
+operaciones en [`specs/M15-visitas/`](specs/M15-visitas/).
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `GET` | `/api/v1/mis-horarios-visita` | Horario de visitas del arrendador (`days`, `slots`, `slotsByDay`). |
+| `PUT` | `/api/v1/mis-horarios-visita` | Reemplaza ese horario; `slotsByDay` manda sobre `days` × `slots`. |
+| `GET` | `/api/v1/unidades/{unitId}/horarios-visita` | Turnos libres de los próximos 14 días. |
+| `POST` | `/api/v1/unidades/{unitId}/visitas` | El estudiante solicita una visita (`201` con `VisitRequestItem`). |
+| `GET` | `/api/v1/visitas?rol=estudiante\|arrendador` | Visitas propias, paginadas por cursor. |
+| `PATCH` | `/api/v1/visitas/{requestId}/estado` | Confirmar, rechazar o cancelar según el papel. |
+
+- Turnos de 1 hora que empiezan en hora exacta entre `09:00` y `18:00` (el
+  último termina a las 19:00). Los códigos de día (`Lun`…`Dom`) se normalizan a
+  Unicode NFC.
+- **Zona horaria:** fechas y horas se interpretan en `America/Mexico_City`; en
+  MongoDB los instantes (`inicioUtc`, `creadoEn`, `actualizadoEn`) se guardan
+  en UTC.
+- Una sola visita activa (Pendiente o Confirmada) por arrendador + fecha +
+  hora, garantizada por un índice único parcial en MongoDB.
+- Límites: 10 solicitudes por cuenta cada 10 minutos (fail-open sin Redis) y
+  máximo 5 `Pendiente` por estudiante, documentado como límite **suave**.
+- `requesterEmail` solo lo ve el arrendador y solo con la visita `Confirmada`.
+  Los avisos push llevan `data.visitaId` y un texto fijo sin datos personales.
+- Suspender o eliminar una cuenta cancela sus visitas activas.
+- Migración `M15-001`: crea `horarios_visita` y `visitas` con validador
+  `$jsonSchema` e índices. Sin aplicarla, los endpoints responden `503`
+  (fail-closed).
+
 ## Sprint 8 / M11, M05/M10/M11, M13, M02-M03, M01/M05/M09: reparaciones, resumen, administración y cierres
 
 ### M11: reportes de reparación (HU-062/063/064/065/066)
@@ -820,7 +852,7 @@ usa Haversine y el umbral de 1.5 km; no se inventan minutos ni rutas. Detalle en
 
 La API no crea colecciones ni índices al arrancar. Las migraciones versionadas
 `M01-001`, `M03-001`, `M05-001`, `M06-001`, `M07-001`, `M09-001`, `M10-001`,
-`M11-001`, `M12-001`, `M13-001` y `M14-001` se ejecutan con una herramienta separada:
+`M11-001`, `M12-001`, `M13-001`, `M14-001` y `M15-001` se ejecutan con una herramienta separada:
 
 ```powershell
 dotnet run --project tools/UniHome.MongoMigrator -- audit --database unihome_modelo_pruebas
@@ -847,6 +879,8 @@ dotnet run --project tools/UniHome.MongoMigrator -- apply --database unihome_mod
 dotnet run --project tools/UniHome.MongoMigrator -- verify --database unihome_modelo_pruebas --version M13-001
 dotnet run --project tools/UniHome.MongoMigrator -- apply --database unihome_modelo_pruebas --confirm --version M14-001
 dotnet run --project tools/UniHome.MongoMigrator -- verify --database unihome_modelo_pruebas --version M14-001
+dotnet run --project tools/UniHome.MongoMigrator -- apply --database unihome_modelo_pruebas --confirm --version M15-001
+dotnet run --project tools/UniHome.MongoMigrator -- verify --database unihome_modelo_pruebas --version M15-001
 ```
 
 La migración ordinaria solo escribe en `unihome_modelo_pruebas` o en una base incluida

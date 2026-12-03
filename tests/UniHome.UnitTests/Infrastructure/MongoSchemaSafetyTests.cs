@@ -5,6 +5,7 @@ using UniHome.Application.Identity.Exceptions;
 using UniHome.Infrastructure.Persistence.Mongo;
 using UniHome.Infrastructure.Persistence.Mongo.Chat;
 using UniHome.Infrastructure.Persistence.Mongo.Migrations;
+using UniHome.Infrastructure.Persistence.Mongo.Visits;
 
 namespace UniHome.UnitTests.Infrastructure;
 
@@ -104,6 +105,11 @@ public sealed class MongoSchemaSafetyTests
                 document["expireAfterSeconds"] = index.ExpireAfterSeconds.Value;
             }
 
+            if (index.PartialFilterExpression is { } partial)
+            {
+                document["partialFilterExpression"] = partial;
+            }
+
             indexes.Add(document);
         }
 
@@ -166,6 +172,51 @@ public sealed class MongoSchemaSafetyTests
         MongoMigrationRunner.ValidateRecordedChecksum(existing, MongoIdentityMigration.Definition);
     }
 
+    [Fact]
+    public async Task Guard_M15_DebeRechazarElIndiceUnicoDeVisitasSinFiltroParcial()
+    {
+        // Sin el filtro parcial, una visita Cancelada o Rechazada seguiría
+        // bloqueando el turno: el guard debe fallar cerrado (503).
+        var definition = MongoVisitsMigration.Collections.Single(
+            collection => collection.Name == MongoVisitsSchema.VisitsCollection);
+        var indexes = ValidIndexes(definition);
+        indexes.Single(index => index["name"] == MongoVisitsSchema.ActiveSlotUniqueIndex)
+            .Remove("partialFilterExpression");
+
+        var manager = InterfaceProxy<IMongoIndexManager<BsonDocument>>.Create((_, _) =>
+            Task.FromResult<IAsyncCursor<BsonDocument>>(new IndexCursor(indexes)));
+        var collection = InterfaceProxy<IMongoCollection<BsonDocument>>.Create((method, _) => method.Name switch
+        {
+            "get_CollectionNamespace" => new CollectionNamespace(
+                new DatabaseNamespace("unit_test"),
+                MongoVisitsSchema.VisitsCollection),
+            "get_Indexes" => manager,
+            _ => throw new InvalidOperationException("El guard no debe escribir ni consultar documentos.")
+        });
+
+        await Assert.ThrowsAsync<StorageUnavailableException>(() => MongoIdentitySchemaGuard.EnsureAsync(collection));
+    }
+
+    [Fact]
+    public void IndiceParcial_DebeCompararElFiltroDeFormaCanonica()
+    {
+        var index = MongoVisitsMigration.Collections
+            .Single(collection => collection.Name == MongoVisitsSchema.VisitsCollection)
+            .Indexes.Single(item => item.Name == MongoVisitsSchema.ActiveSlotUniqueIndex);
+        var existing = new BsonDocument
+        {
+            ["name"] = index.Name,
+            ["key"] = index.ToKeyDocument(),
+            ["unique"] = true,
+            ["partialFilterExpression"] = new BsonDocument("activa", true)
+        };
+
+        Assert.True(index.Matches(existing));
+
+        existing["partialFilterExpression"] = new BsonDocument("activa", false);
+        Assert.False(index.Matches(existing));
+    }
+
     private static List<BsonDocument> ValidAccountIndexes() => ValidIndexes(Accounts);
 
     private static List<BsonDocument> ValidIndexes(MongoCollectionDefinition definition)
@@ -191,6 +242,11 @@ public sealed class MongoSchemaSafetyTests
             if (index.ExpireAfterSeconds is not null)
             {
                 document["expireAfterSeconds"] = index.ExpireAfterSeconds.Value;
+            }
+
+            if (index.PartialFilterExpression is { } partial)
+            {
+                document["partialFilterExpression"] = partial;
             }
 
             indexes.Add(document);
