@@ -1,7 +1,7 @@
 # Matriz de pruebas por operación
 
-Las 71 operaciones del catálogo OpenAPI real (`/openapi/v1.json`, confirmado
-por `tests/UniHome.IntegrationTests/OpenApiTests.cs::OpenApi_DebeExponerLas71OperacionesDelCatalogoVigente`
+Las 79 operaciones del catálogo OpenAPI real (`/openapi/v1.json`, confirmado
+por `tests/UniHome.IntegrationTests/OpenApiTests.cs::OpenApi_DebeExponerLas79OperacionesDelCatalogoVigente`
 y, por construcción, por `tests/UniHome.IntegrationTests/SpecsCoverageTests.cs`),
 con su cobertura real de pruebas unitarias, de integración y de seguridad. El
 detalle completo de cada fila vive en `specs/<modulo>/<archivo>.md`; esta
@@ -43,7 +43,7 @@ tabla resume y enlaza, no sustituye la spec.
 `tools/ci/zap_dast.py` (DAST pasivo con OWASP ZAP) y
 `tools/ci/restler/normalize_openapi.py` + `restler_prepare.py` (fuzzing
 RESTler) construyen su recorrido/gramática a partir del documento OpenAPI
-real en runtime, no de una lista fija — por construcción cubren las 71
+real en runtime, no de una lista fija — por construcción cubren las 79
 operaciones. `POST /api/v1/auth/logout` y `DELETE /api/v1/cuentas/mi-cuenta`
 se aíslan en pasadas RESTler separadas (`logout-settings`/`delete-settings`
 en `restler_prepare.py`, con `destructive_operations_isolated: true` en su
@@ -60,7 +60,7 @@ GitHub Actions: ese run real, su *run id* y su reporte son evidencia del
 
 ### Pact (contrato de consumidor)
 
-Ninguna de las 71 operaciones tiene hoy un contrato Pact real: `pacts/`
+Ninguna de las 79 operaciones tiene hoy un contrato Pact real: `pacts/`
 solo contiene `pacts/README.md`, que documenta que los contratos deben
 venir de pruebas de consumidor reales de la app Android (nunca generados
 desde el propio OpenAPI) y que el job `pact-contract` permanece
@@ -142,6 +142,12 @@ se inventó ningún contrato para esta auditoría.
 | M13-administracion | `PUT /api/v1/admin/cuentas/{accountId}/estado` | Sí | Sí | — | [M13-administracion/put-admin-cuentas-accountId-estado.md](../specs/M13-administracion/put-admin-cuentas-accountId-estado.md) |
 | M14-dispositivos | `POST /api/v1/dispositivos/push-token` | Sí | Sí | `Registrar_IgnoraCualquierAccountIdEnElBody` | [M14-dispositivos/post-dispositivos-push-token.md](../specs/M14-dispositivos/post-dispositivos-push-token.md) |
 | M14-dispositivos | `DELETE /api/v1/dispositivos/push-token` | Sí | Sí | `Eliminar_TokenDeOtraCuenta_Responde204SinBorrarlo` | [M14-dispositivos/delete-dispositivos-push-token.md](../specs/M14-dispositivos/delete-dispositivos-push-token.md) |
+| M15-visitas | `GET /api/v1/mis-horarios-visita` | Sí | Sí | `SinSesion_DebeResponder401` | [M15-visitas/get-mis-horarios-visita.md](../specs/M15-visitas/get-mis-horarios-visita.md) |
+| M15-visitas | `PUT /api/v1/mis-horarios-visita` | Sí | Sí | `MisHorarios_PutInvalido_DebeResponder400ConElCampo` | [M15-visitas/put-mis-horarios-visita.md](../specs/M15-visitas/put-mis-horarios-visita.md) |
+| M15-visitas | `GET /api/v1/unidades/{unitId}/horarios-visita` | Sí | Sí | `HorariosDeUnidad_UnidadInexistenteONoAprobada_DebeResponder404` | [M15-visitas/get-unidades-unitId-horarios-visita.md](../specs/M15-visitas/get-unidades-unitId-horarios-visita.md) |
+| M15-visitas | `POST /api/v1/unidades/{unitId}/visitas` | Sí | Sí | `Solicitar_IgnoraCualquierCuentaEnElBody` | [M15-visitas/post-unidades-unitId-visitas.md](../specs/M15-visitas/post-unidades-unitId-visitas.md) |
+| M15-visitas | `GET /api/v1/visitas` | Sí | Sí | `Listar_ConCursor_PaginaSinRepetirYSoloVisitasPropias` | [M15-visitas/get-visitas.md](../specs/M15-visitas/get-visitas.md) |
+| M15-visitas | `PATCH /api/v1/visitas/{requestId}/estado` | Sí | Sí | `CambiarEstado_VisitaAjenaOInexistente_DebeResponder404` | [M15-visitas/patch-visitas-requestId-estado.md](../specs/M15-visitas/patch-visitas-requestId-estado.md) |
 
 ## Hallazgos de seguridad detectados al construir esta matriz (no son huecos de prueba; son de producto/código, para el Bloque 4)
 

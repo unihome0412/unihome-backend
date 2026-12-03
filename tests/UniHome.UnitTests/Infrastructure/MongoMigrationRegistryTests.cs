@@ -13,13 +13,14 @@ using UniHome.Infrastructure.Persistence.Mongo.Rentals;
 using UniHome.Infrastructure.Persistence.Mongo.Reparaciones;
 using UniHome.Infrastructure.Persistence.Mongo.Universities;
 using UniHome.Infrastructure.Persistence.Mongo.Verification;
+using UniHome.Infrastructure.Persistence.Mongo.Visits;
 
 namespace UniHome.UnitTests.Infrastructure;
 
 public sealed class MongoMigrationRegistryTests
 {
     [Fact]
-    public void RegistroPorDefecto_DebeContenerM01AM14EnOrden()
+    public void RegistroPorDefecto_DebeContenerM01AM15EnOrden()
     {
         var registry = MongoMigrationRegistry.Default;
 
@@ -37,7 +38,8 @@ public sealed class MongoMigrationRegistryTests
                 MongoReparacionesMigration.Version,
                 MongoNotificationsMigration.Version,
                 MongoAdminAuditMigration.Version,
-                MongoDevicesMigration.Version
+                MongoDevicesMigration.Version,
+                MongoVisitsMigration.Version
             ],
             registry.Migrations.Select(migration => migration.Version));
         Assert.Equal(MongoIdentityMigration.Definition.Checksum, registry.Migrations[0].Checksum);
@@ -53,6 +55,7 @@ public sealed class MongoMigrationRegistryTests
         Assert.Equal(MongoNotificationsMigration.Definition.Checksum, registry.Migrations[10].Checksum);
         Assert.Equal(MongoAdminAuditMigration.Definition.Checksum, registry.Migrations[11].Checksum);
         Assert.Equal(MongoDevicesMigration.Definition.Checksum, registry.Migrations[12].Checksum);
+        Assert.Equal(MongoVisitsMigration.Definition.Checksum, registry.Migrations[13].Checksum);
         Assert.Contains(MongoIdentitySchema.AccountsCollection, registry.ManagedCollections);
         Assert.Contains(MongoIdentitySchema.AccountRecoveryCollection, registry.ManagedCollections);
         Assert.Contains(MongoUniversitySchema.Collection, registry.ManagedCollections);
@@ -73,6 +76,8 @@ public sealed class MongoMigrationRegistryTests
         Assert.Contains(MongoReparacionesSchema.ReparacionesCollection, registry.ManagedCollections);
         Assert.Contains(MongoAdminAuditSchema.Collection, registry.ManagedCollections);
         Assert.Contains(MongoDevicesSchema.PushTokensCollection, registry.ManagedCollections);
+        Assert.Contains(MongoVisitsSchema.SchedulesCollection, registry.ManagedCollections);
+        Assert.Contains(MongoVisitsSchema.VisitsCollection, registry.ManagedCollections);
     }
 
     [Fact]
@@ -90,6 +95,70 @@ public sealed class MongoMigrationRegistryTests
         Assert.Equal(
             [("accountId", 1), ("actualizadoEn", -1)],
             index.Fields.Select(field => (field.Name, field.Direction)));
+    }
+
+    [Fact]
+    public void M15_DebeCrearHorariosYVisitasConValidadorEIndiceUnicoParcial()
+    {
+        var migration = MongoVisitsMigration.Definition;
+
+        Assert.Equal("M15-001", migration.Version);
+        Assert.Equal(
+            ["horarios_visita", "visitas"],
+            migration.Collections.Select(collection => collection.Name));
+        Assert.All(migration.Collections, collection =>
+        {
+            Assert.NotNull(collection.Validator);
+            Assert.Equal(MongoValidatorDefinition.StrictLevel, collection.Validator!.ValidationLevel);
+            Assert.Equal(MongoValidatorDefinition.ErrorAction, collection.Validator.ValidationAction);
+        });
+
+        var schedules = migration.Collections[0];
+        Assert.Empty(schedules.Indexes);
+
+        var visits = migration.Collections[1];
+        Assert.Equal(3, visits.Indexes.Count);
+
+        var unique = Assert.Single(visits.Indexes, index => index.Unique);
+        Assert.Equal(MongoVisitsSchema.ActiveSlotUniqueIndex, unique.Name);
+        Assert.Equal(
+            [("arrendadorId", 1), ("fechaIso", 1), ("hora", 1)],
+            unique.Fields.Select(field => (field.Name, field.Direction)));
+        Assert.Equal(new BsonDocument("activa", true), unique.PartialFilterExpression);
+        Assert.All(visits.Indexes.Where(index => !index.Unique), index => Assert.Null(index.PartialFilterExpression));
+
+        Assert.Equal(
+            [("estudianteId", 1), ("creadoEn", -1), ("_id", -1)],
+            visits.Indexes.Single(index => index.Name == MongoVisitsSchema.StudentCreatedIndex)
+                .Fields.Select(field => (field.Name, field.Direction)));
+        Assert.Equal(
+            [("arrendadorId", 1), ("creadoEn", -1), ("_id", -1)],
+            visits.Indexes.Single(index => index.Name == MongoVisitsSchema.LandlordCreatedIndex)
+                .Fields.Select(field => (field.Name, field.Direction)));
+    }
+
+    [Fact]
+    public void M15_ValidadorDeVisitas_DebeExigirTurnosDe0900A1800YActivaCoherente()
+    {
+        var validator = MongoVisitsMigration.Collections[1].Validator!.Filter.ToJson();
+
+        Assert.Contains("^(09|1[0-8]):00$", validator, StringComparison.Ordinal);
+        Assert.Contains("\"oneOf\"", validator, StringComparison.Ordinal);
+        Assert.Contains("\"maxLength\" : 300", validator, StringComparison.Ordinal);
+        Assert.Contains("\"maxLength\" : 120", validator, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void IndicesSinFiltroParcial_ConservanLaFormaDelChecksumAnterior()
+    {
+        // Agregar el soporte de filtro parcial no debe tocar ningún checksum
+        // previo: todos los índices de M01…M14 siguen sin filtro.
+        Assert.All(
+            MongoMigrationRegistry.Default.Migrations
+                .Where(migration => migration.Version != MongoVisitsMigration.Version)
+                .SelectMany(migration => migration.Collections)
+                .SelectMany(collection => collection.Indexes),
+            index => Assert.Null(index.PartialFilterExpression));
     }
 
     [Fact]
@@ -135,7 +204,9 @@ public sealed class MongoMigrationRegistryTests
             // tampoco está publicada aún.
             [MongoAdminAuditMigration.Version] = MongoAdminAuditMigration.Definition.Checksum,
             // M14-001 (tokens push): nueva, sin publicar en ningún entorno.
-            [MongoDevicesMigration.Version] = MongoDevicesMigration.Definition.Checksum
+            [MongoDevicesMigration.Version] = MongoDevicesMigration.Definition.Checksum,
+            // M15-001 (visitas): nueva, sin publicar en ningún entorno.
+            [MongoVisitsMigration.Version] = MongoVisitsMigration.Definition.Checksum
         };
 
         Assert.Equal(

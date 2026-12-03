@@ -10,6 +10,7 @@ using UniHome.Infrastructure.Persistence.Mongo.Rentals;
 using UniHome.Infrastructure.Persistence.Mongo.Reparaciones;
 using UniHome.Infrastructure.Persistence.Mongo.Universities;
 using UniHome.Infrastructure.Persistence.Mongo.Verification;
+using UniHome.Infrastructure.Persistence.Mongo.Visits;
 
 namespace UniHome.Infrastructure.Persistence.Mongo.Migrations;
 
@@ -35,7 +36,8 @@ public sealed class MongoMigrationRegistry
             MongoNotificationsMigration.Definition,
             MongoReparacionesMigration.Definition,
             MongoAdminAuditMigration.Definition,
-            MongoDevicesMigration.Definition
+            MongoDevicesMigration.Definition,
+            MongoVisitsMigration.Definition
         ]);
 
     public MongoMigrationRegistry(IEnumerable<MongoMigrationDefinition> migrations)

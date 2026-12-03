@@ -239,4 +239,29 @@ public sealed class PushNotificationDispatcherTests
         Assert.Equal("Valeria Ruiz", message.GetProperty("data").GetProperty("otherName").GetString());
         Assert.Equal("Habitación Individual", message.GetProperty("data").GetProperty("unitTitle").GetString());
     }
+
+    [Theory]
+    [InlineData(VisitPushKind.NuevaSolicitud, "Tienes una nueva solicitud de visita")]
+    [InlineData(VisitPushKind.CanceladaPorEstudiante, "Una visita fue cancelada")]
+    [InlineData(VisitPushKind.Confirmada, "Tu visita fue confirmada")]
+    [InlineData(VisitPushKind.Rechazada, "Tu solicitud de visita fue rechazada")]
+    [InlineData(VisitPushKind.CanceladaPorArrendador, "Tu visita fue cancelada")]
+    public async Task Dispatch_Visita_EnviaTextoFijoConVisitaIdYSinDatosPersonales(VisitPushKind kind, string body)
+    {
+        var setup = await CreateAsync();
+        var visitId = Guid.NewGuid();
+        await setup.Tokens.UpsertAsync(DevicePushToken.Create("ExponentPushToken[tel]", setup.Recipient.Id, PushPlatform.Android, Now));
+
+        await setup.Dispatcher.DispatchAsync(new VisitPushJob(setup.Recipient.Id, visitId, kind));
+
+        var message = Assert.Single(setup.Sender.Sent);
+        Assert.Equal(PushNotificationDispatcher.VisitTitle, message.Title);
+        Assert.Equal(body, message.Body);
+        Assert.Equal(visitId.ToString("D"), message.Data["visitaId"]);
+        Assert.Equal("visita", message.Data["tipo"]);
+        Assert.Equal(2, message.Data.Count);
+        Assert.DoesNotContain(setup.SenderAccount.FullName, message.Body, StringComparison.Ordinal);
+        Assert.DoesNotContain(setup.Recipient.FullName, message.Body, StringComparison.Ordinal);
+        Assert.DoesNotContain('@', message.Body);
+    }
 }

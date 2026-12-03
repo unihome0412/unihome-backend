@@ -27,7 +27,7 @@ public sealed class OpenApiTests : IClassFixture<SwaggerEnabledApiFactory>
     }
 
     [Fact]
-    public async Task OpenApi_DebeExponerLas71OperacionesDelCatalogoVigente()
+    public async Task OpenApi_DebeExponerLas79OperacionesDelCatalogoVigente()
     {
         using var response = await _client.GetAsync("/openapi/v1.json");
 
@@ -45,7 +45,13 @@ public sealed class OpenApiTests : IClassFixture<SwaggerEnabledApiFactory>
             .Order(StringComparer.Ordinal)
             .ToArray();
 
-        Assert.Equal(73, operations.Length);
+        Assert.Equal(79, operations.Length);
+        Assert.Contains("GET /api/v1/mis-horarios-visita", operations);
+        Assert.Contains("PUT /api/v1/mis-horarios-visita", operations);
+        Assert.Contains("GET /api/v1/unidades/{unitId}/horarios-visita", operations);
+        Assert.Contains("POST /api/v1/unidades/{unitId}/visitas", operations);
+        Assert.Contains("GET /api/v1/visitas", operations);
+        Assert.Contains("PATCH /api/v1/visitas/{requestId}/estado", operations);
         Assert.Contains("POST /api/v1/exploracion/busqueda-ia", operations);
         Assert.Contains("POST /api/v1/asistente/redaccion-espacio", operations);
     }
@@ -74,6 +80,42 @@ public sealed class OpenApiTests : IClassFixture<SwaggerEnabledApiFactory>
         }
 
         Assert.True(pushToken.GetProperty("post").GetProperty("responses").TryGetProperty("429", out _));
+    }
+
+    [Fact]
+    public async Task OpenApi_M15_VisitasConBearerYCodigosDeLaSpec()
+    {
+        using var response = await _client.GetAsync("/openapi/v1.json");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var paths = document.RootElement.GetProperty("paths");
+        var expected = new (string Path, string Method, string[] Codes)[]
+        {
+            ("/api/v1/mis-horarios-visita", "get", ["200", "401", "503"]),
+            ("/api/v1/mis-horarios-visita", "put", ["200", "400", "401", "413", "503"]),
+            ("/api/v1/unidades/{unitId}/horarios-visita", "get", ["200", "401", "404", "503"]),
+            ("/api/v1/unidades/{unitId}/visitas", "post", ["201", "400", "401", "404", "409", "413", "422", "429", "503"]),
+            ("/api/v1/visitas", "get", ["200", "400", "401", "503"]),
+            ("/api/v1/visitas/{requestId}/estado", "patch", ["200", "400", "401", "404", "409", "413", "503"])
+        };
+
+        foreach (var (path, method, codes) in expected)
+        {
+            var operation = paths.GetProperty(path).GetProperty(method);
+            Assert.Contains(
+                operation.GetProperty("security").EnumerateArray(),
+                requirement => requirement.TryGetProperty("Bearer", out _));
+            var responses = operation.GetProperty("responses");
+            Assert.All(codes, code => Assert.True(responses.TryGetProperty(code, out _), $"{method} {path} sin {code}"));
+            Assert.Equal(method is "put" or "post" or "patch", operation.TryGetProperty("requestBody", out _));
+        }
+
+        var list = paths.GetProperty("/api/v1/visitas").GetProperty("get").GetProperty("parameters");
+        Assert.Equal(
+            ["cursor", "limite", "rol"],
+            list.EnumerateArray().Select(parameter => parameter.GetProperty("name").GetString()).Order());
     }
 
     [Fact]

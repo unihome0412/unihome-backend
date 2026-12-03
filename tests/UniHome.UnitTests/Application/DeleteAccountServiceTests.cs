@@ -1,3 +1,4 @@
+using UniHome.Domain.Visits;
 using UniHome.Application.AdminAudit;
 using UniHome.Application.Identity.Abstractions;
 using UniHome.Application.Identity.DeleteAccount;
@@ -155,7 +156,8 @@ public sealed class DeleteAccountServiceTests
             new AdminAuditRecorder(new FakeAdminAuditRepository(), new FixedClock(Now)),
             new FakeAdminAccessChecker(),
             new FixedClock(Now),
-            new FakeDevicePushTokenRepository());
+            new FakeDevicePushTokenRepository(),
+            new InMemoryVisitRequestRepository());
 
         var result = await service.DeleteAsync(
             new DeleteAccountCommand(account.Id, Password, ConfirmedDataLoss: false));
@@ -346,7 +348,8 @@ public sealed class DeleteAccountServiceTests
         FakeUnitInvitationRepository? invitations = null,
         FakePublicCacheInvalidator? publicCache = null,
         FakeAdminAuditRepository? auditRepository = null,
-        FakeDevicePushTokenRepository? pushTokens = null)
+        FakeDevicePushTokenRepository? pushTokens = null,
+        InMemoryVisitRequestRepository? visits = null)
     {
         var resolvedUnits = units ?? new FakeUnitRepository();
         return new(
@@ -363,7 +366,8 @@ public sealed class DeleteAccountServiceTests
             new AdminAuditRecorder(auditRepository ?? new FakeAdminAuditRepository(), new FixedClock(Now)),
             adminAccess ?? new FakeAdminAccessChecker(),
             new FixedClock(Now),
-            pushTokens ?? new FakeDevicePushTokenRepository());
+            pushTokens ?? new FakeDevicePushTokenRepository(),
+            visits ?? new InMemoryVisitRequestRepository());
     }
 
     private static Account CreateActiveAccount(string email) =>
@@ -436,5 +440,30 @@ public sealed class DeleteAccountServiceTests
 
         Assert.Equal(DeleteAccountStatus.IncorrectPassword, result.Status);
         Assert.Single(await pushTokens.ListByAccountAsync(account.Id));
+    }
+
+    [Fact]
+    public async Task DeleteAsync_CancelaSusVisitasActivasComoEstudianteYComoArrendador()
+    {
+        var repository = new InMemoryAccountRepository();
+        var sessions = new FakeRefreshSessionRepository();
+        var account = CreateActiveAccount("borrar.visitas@uni.edu");
+        await repository.AddAsync(account);
+        var visits = new InMemoryVisitRequestRepository();
+        var date = new DateOnly(2026, 11, 20);
+        var asStudent = VisitRequest.Create(Guid.NewGuid(), Guid.NewGuid(), account.Id, date, 10, null, Now);
+        var asLandlord = VisitRequest.Create(Guid.NewGuid(), account.Id, Guid.NewGuid(), date, 18, null, Now);
+        visits.Seed(asStudent);
+        visits.Seed(asLandlord);
+        var service = CreateService(repository, sessions, visits: visits);
+
+        var result = await service.DeleteAsync(new DeleteAccountCommand(account.Id, Password, ConfirmedDataLoss: true));
+
+        Assert.True(result.Succeeded);
+        Assert.All(visits.All, visit =>
+        {
+            Assert.Equal(VisitStatus.Cancelada, visit.Status);
+            Assert.False(visit.IsActive);
+        });
     }
 }

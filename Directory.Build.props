@@ -25,7 +25,7 @@
       La siguiente versión se sube aquí y su tag se crea hasta que esté
       desplegada a producción, no antes.
     -->
-    <Version>1.10.0</Version>
+    <Version>1.11.0</Version>
   </PropertyGroup>
 
 </Project>

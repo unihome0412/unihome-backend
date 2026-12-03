@@ -22,6 +22,8 @@ public sealed class PushNotificationDispatcher
     /// </summary>
     public const string ChatMessageBody = "Toca para ver el mensaje";
 
+    public const string VisitTitle = "Visitas";
+
     private const string FallbackSenderName = "UniHome";
 
     private readonly IDevicePushTokenRepository _tokens;
@@ -66,6 +68,7 @@ public sealed class PushNotificationDispatcher
         var (title, body, data) = job switch
         {
             ChatMessagePushJob chat => await BuildChatMessageAsync(chat, cancellationToken).ConfigureAwait(false),
+            VisitPushJob visit => BuildVisitMessage(visit),
             _ => throw new NotSupportedException($"Trabajo push no soportado: {job.GetType().Name}.")
         };
 
@@ -109,6 +112,33 @@ public sealed class PushNotificationDispatcher
         };
 
         return occupancy is null ? type : $"{type} {occupancy}";
+    }
+
+    /// <summary>
+    /// M15: texto fijo por tipo de evento. Nunca incluye nombres, correo, la
+    /// nota del estudiante ni el motivo de rechazo o cancelación: el aviso pasa
+    /// por Expo/FCM y se ve en la pantalla de bloqueo.
+    /// </summary>
+    public static string BuildVisitBody(VisitPushKind kind) => kind switch
+    {
+        VisitPushKind.NuevaSolicitud => "Tienes una nueva solicitud de visita",
+        VisitPushKind.CanceladaPorEstudiante => "Una visita fue cancelada",
+        VisitPushKind.Confirmada => "Tu visita fue confirmada",
+        VisitPushKind.Rechazada => "Tu solicitud de visita fue rechazada",
+        VisitPushKind.CanceladaPorArrendador => "Tu visita fue cancelada",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Tipo de aviso de visita no soportado.")
+    };
+
+    private static (string Title, string Body, IReadOnlyDictionary<string, string> Data) BuildVisitMessage(
+        VisitPushJob job)
+    {
+        var data = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["tipo"] = "visita",
+            ["visitaId"] = job.VisitId.ToString("D", CultureInfo.InvariantCulture)
+        };
+
+        return (VisitTitle, BuildVisitBody(job.Kind), data);
     }
 
     private async Task<(string Title, string Body, IReadOnlyDictionary<string, string> Data)> BuildChatMessageAsync(

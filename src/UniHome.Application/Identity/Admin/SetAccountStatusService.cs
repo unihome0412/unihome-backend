@@ -5,6 +5,7 @@ using UniHome.Application.Identity.Abstractions;
 using UniHome.Application.Identity.Exceptions;
 using UniHome.Application.OccupancyLinks.Abstractions;
 using UniHome.Application.Units.Abstractions;
+using UniHome.Application.Visits.Abstractions;
 using UniHome.Domain.AdminAudit;
 using UniHome.Domain.Accounts;
 
@@ -22,11 +23,16 @@ namespace UniHome.Application.Identity.Admin;
 /// para que el efecto sea inmediato y no espere el TTL. Los inquilinos ya
 /// activos no se expulsan: es una decisión deliberada, no un olvido (ver
 /// Memoria.md).
+/// M15: suspender cancela también sus visitas activas, como estudiante y como
+/// arrendador, para liberar los turnos.
 /// </summary>
 public sealed class SetAccountStatusService
 {
     private const string SuspensionReason = "account_suspended_by_admin";
     private const string ReactivationCleanupReason = "account_reactivation_cleanup";
+
+    /// <summary>Motivo visible en las visitas canceladas en cascada; no revela la causa.</summary>
+    public const string VisitCancellationReason = "Cuenta no disponible";
 
     private readonly IAccountRepository _accounts;
     private readonly IRefreshSessionRepository _sessions;
@@ -37,6 +43,7 @@ public sealed class SetAccountStatusService
     private readonly IPublicCacheInvalidator _publicCache;
     private readonly AdminAuditRecorder _audit;
     private readonly ISystemClock _clock;
+    private readonly IVisitRequestRepository _visits;
 
     public SetAccountStatusService(
         IAccountRepository accounts,
@@ -47,7 +54,8 @@ public sealed class SetAccountStatusService
         IUnitInvitationRepository invitations,
         IPublicCacheInvalidator publicCache,
         AdminAuditRecorder audit,
-        ISystemClock clock)
+        ISystemClock clock,
+        IVisitRequestRepository visits)
     {
         _accounts = accounts;
         _sessions = sessions;
@@ -58,6 +66,7 @@ public sealed class SetAccountStatusService
         _publicCache = publicCache;
         _audit = audit;
         _clock = clock;
+        _visits = visits;
     }
 
     public async Task<OperationResult<Account>> SetStatusAsync(
@@ -151,6 +160,9 @@ public sealed class SetAccountStatusService
 
         await DenySessionsAsync(revokedSessionIds, cancellationToken).ConfigureAwait(false);
         await ExpireOwnedInvitationsAsync(account.Id, cancellationToken).ConfigureAwait(false);
+        await _visits
+            .CancelActiveForAccountAsync(account.Id, VisitCancellationReason, _clock.UtcNow, cancellationToken)
+            .ConfigureAwait(false);
 
         // Saca de inmediato las unidades/propiedades del propietario del
         // contenido público (exploración, mapa, tarjeta, ficha); no espera el

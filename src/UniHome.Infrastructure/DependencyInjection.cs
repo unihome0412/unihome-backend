@@ -19,6 +19,7 @@ using UniHome.Application.Properties.Abstractions;
 using UniHome.Application.Publications.Abstractions;
 using UniHome.Application.Rentals.Abstractions;
 using UniHome.Application.Reparaciones.Abstractions;
+using UniHome.Application.Visits.Abstractions;
 using UniHome.Application.Units.Abstractions;
 using UniHome.Application.Universities.Abstractions;
 using UniHome.Application.Verification.Abstractions;
@@ -41,6 +42,7 @@ using UniHome.Infrastructure.Persistence.Mongo.Properties;
 using UniHome.Infrastructure.Persistence.Mongo.Publications;
 using UniHome.Infrastructure.Persistence.Mongo.Rentals;
 using UniHome.Infrastructure.Persistence.Mongo.Reparaciones;
+using UniHome.Infrastructure.Persistence.Mongo.Visits;
 using UniHome.Infrastructure.Persistence.Mongo.Sessions;
 using UniHome.Infrastructure.Persistence.Mongo.Units;
 using UniHome.Infrastructure.Persistence.Mongo.Universities;
@@ -272,6 +274,8 @@ public static class DependencyInjection
         // M14: tokens push y envío en segundo plano vía Expo Push API.
         services.Configure<PushOptions>(configuration.GetSection(PushOptions.SectionName));
         services.AddSingleton<IDevicePushTokenRepository, MongoDevicePushTokenRepository>();
+        services.AddSingleton<IVisitScheduleRepository, MongoVisitScheduleRepository>();
+        services.AddSingleton<IVisitRequestRepository, MongoVisitRequestRepository>();
         services.AddSingleton<PushNotificationQueue>();
         services.AddSingleton<IPushNotificationQueue>(
             serviceProvider => serviceProvider.GetRequiredService<PushNotificationQueue>());

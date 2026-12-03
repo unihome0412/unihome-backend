@@ -34,10 +34,12 @@ public abstract class AuthenticatedControllerBase : ControllerBase
                 forbiddenDetail),
             OperationStatus.Conflict => CreateProblemResult(
                 StatusCodes.Status409Conflict,
-                conflictDetail),
+                conflictDetail,
+                result.ErrorCode),
             OperationStatus.Unprocessable => CreateProblemResult(
                 StatusCodes.Status422UnprocessableEntity,
-                unprocessableDetail),
+                unprocessableDetail,
+                result.ErrorCode),
             OperationStatus.RateLimited => CreateProblemResult(
                 StatusCodes.Status429TooManyRequests,
                 rateLimitedDetail),
@@ -67,9 +69,25 @@ public abstract class AuthenticatedControllerBase : ControllerBase
     }
 
     protected ObjectResult CreateProblemResult(int statusCode, string detail) =>
-        new(ApiProblemDetails.Create(HttpContext, statusCode, detail: detail))
+        CreateProblemResult(statusCode, detail, errorCode: null);
+
+    /// <summary>
+    /// Igual que <see cref="CreateProblemResult(int, string)"/>, con la
+    /// extensión <c>code</c> cuando el caso de uso devolvió un código estable.
+    /// </summary>
+    protected ObjectResult CreateProblemResult(int statusCode, string detail, string? errorCode)
+    {
+        var problem = ApiProblemDetails.Create(HttpContext, statusCode, detail: detail);
+
+        if (!string.IsNullOrEmpty(errorCode))
+        {
+            problem.Extensions["code"] = errorCode;
+        }
+
+        return new ObjectResult(problem)
         {
             StatusCode = statusCode,
             ContentTypes = { ApiProblemDetailsWriter.ContentType }
         };
+    }
 }

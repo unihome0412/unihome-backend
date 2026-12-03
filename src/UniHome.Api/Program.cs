@@ -68,6 +68,7 @@ using UniHome.Application.Rentals.Configure;
 using UniHome.Application.Rentals.Payments;
 using UniHome.Application.Rentals.Split;
 using UniHome.Application.Reparaciones;
+using UniHome.Application.Visits;
 using UniHome.Application.Summary;
 using UniHome.Application.Units.CreateUnit;
 using UniHome.Application.Units.Detail;
@@ -327,6 +328,13 @@ builder.Services.AddScoped<SearchUniversitiesService>();
 builder.Services.AddScoped<CreateReparacionService>();
 builder.Services.AddScoped<ListReparacionesService>();
 builder.Services.AddScoped<ChangeReparacionStatusService>();
+builder.Services.AddScoped<VisitableUnitResolver>();
+builder.Services.AddScoped<VisitViewAssembler>();
+builder.Services.AddScoped<VisitScheduleService>();
+builder.Services.AddScoped<GetUnitVisitAvailabilityService>();
+builder.Services.AddScoped<RequestVisitService>();
+builder.Services.AddScoped<ListVisitsService>();
+builder.Services.AddScoped<ChangeVisitStatusService>();
 builder.Services.AddScoped<GetMySummaryService>();
 builder.Services.AddScoped<SearchAccountsService>();
 builder.Services.AddScoped<SetAccountStatusService>();
@@ -935,7 +943,10 @@ app.Use(async (context, next) =>
             path.StartsWithSegments("/api/v1/admin/expedientes") ||
             path.StartsWithSegments("/api/v1/publicaciones") ||
             path.StartsWithSegments("/api/v1/mis-propiedades") ||
-            path.StartsWithSegments("/api/v1/dispositivos"))
+            path.StartsWithSegments("/api/v1/dispositivos") ||
+            path.StartsWithSegments("/api/v1/visitas") ||
+            path.StartsWithSegments("/api/v1/mis-horarios-visita") ||
+            IsUnitVisitPath(path))
         {
             headers.CacheControl = "no-store";
         }
@@ -1081,6 +1092,14 @@ app.MapHealthChecks("/health/degraded", new HealthCheckOptions
 app.MapControllers();
 
 app.Run();
+
+// M15: /api/v1/unidades/{unitId}/horarios-visita y /visitas. No se marca
+// todo /unidades porque la tarjeta pública sí usa output cache.
+static bool IsUnitVisitPath(PathString path) =>
+    path.StartsWithSegments("/api/v1/unidades") &&
+    path.Value is { } value &&
+    (value.EndsWith("/horarios-visita", StringComparison.OrdinalIgnoreCase) ||
+     value.EndsWith("/visitas", StringComparison.OrdinalIgnoreCase));
 
 static string GetClientPartitionKey(HttpContext context, string? salt) =>
     ClientIpHasher.Hash(context.Connection.RemoteIpAddress?.ToString(), salt);

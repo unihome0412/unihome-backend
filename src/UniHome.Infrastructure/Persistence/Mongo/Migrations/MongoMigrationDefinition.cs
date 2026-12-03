@@ -90,17 +90,33 @@ public sealed class MongoMigrationDefinition
 
     private static object CreateCollectionChecksumPayload(MongoCollectionDefinition collection)
     {
-        var indexes = collection.Indexes.Select(index => new
-        {
-            name = index.Name,
-            fields = index.Fields.Select(field => new
+        // El filtro parcial solo se agrega a los índices que lo declaran
+        // (M15-001 en adelante): los anteriores conservan exactamente su forma
+        // y, con ella, su checksum publicado.
+        var indexes = collection.Indexes.Select(index => index.PartialFilterCanonicalJson is null
+            ? (object)new
             {
-                name = field.Name,
-                direction = field.Direction
-            }),
-            unique = index.Unique,
-            expireAfterSeconds = index.ExpireAfterSeconds
-        });
+                name = index.Name,
+                fields = index.Fields.Select(field => new
+                {
+                    name = field.Name,
+                    direction = field.Direction
+                }),
+                unique = index.Unique,
+                expireAfterSeconds = index.ExpireAfterSeconds
+            }
+            : new
+            {
+                name = index.Name,
+                fields = index.Fields.Select(field => new
+                {
+                    name = field.Name,
+                    direction = field.Direction
+                }),
+                unique = index.Unique,
+                expireAfterSeconds = index.ExpireAfterSeconds,
+                partialFilterExpression = index.PartialFilterCanonicalJson
+            });
 
         // M01 no declara validador. Se conserva exactamente la forma anterior para
         // no alterar su checksum publicado; el validador solo aparece en versiones

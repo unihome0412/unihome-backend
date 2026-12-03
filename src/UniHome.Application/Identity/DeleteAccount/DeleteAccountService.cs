@@ -6,6 +6,7 @@ using UniHome.Application.Identity.Exceptions;
 using UniHome.Application.OccupancyLinks;
 using UniHome.Application.OccupancyLinks.Abstractions;
 using UniHome.Application.Units.Abstractions;
+using UniHome.Application.Visits.Abstractions;
 using UniHome.Domain.AdminAudit;
 using UniHome.Domain.Accounts;
 using UniHome.Domain.OccupancyLinks;
@@ -24,6 +25,7 @@ namespace UniHome.Application.Identity.DeleteAccount;
 /// vigentes, borra sus tokens de notificaciones push y saca sus propiedades
 /// del contenido público para que las cuentas previamente enlazadas nunca
 /// queden bloqueadas ni reciban nulos o errores.
+/// M15: cancela también sus visitas activas, como estudiante y como arrendador.
 /// Un administrador (ARQ-004) no puede eliminar su propia cuenta por esta vía.
 /// </summary>
 public sealed class DeleteAccountService
@@ -44,6 +46,7 @@ public sealed class DeleteAccountService
     private readonly IAdminAccessChecker _adminAccess;
     private readonly ISystemClock _clock;
     private readonly IDevicePushTokenRepository _pushTokens;
+    private readonly IVisitRequestRepository _visits;
 
     public DeleteAccountService(
         IAccountRepository accounts,
@@ -59,7 +62,8 @@ public sealed class DeleteAccountService
         AdminAuditRecorder audit,
         IAdminAccessChecker adminAccess,
         ISystemClock clock,
-        IDevicePushTokenRepository pushTokens)
+        IDevicePushTokenRepository pushTokens,
+        IVisitRequestRepository visits)
     {
         _accounts = accounts;
         _passwordHasher = passwordHasher;
@@ -75,6 +79,7 @@ public sealed class DeleteAccountService
         _adminAccess = adminAccess;
         _clock = clock;
         _pushTokens = pushTokens;
+        _visits = visits;
     }
 
     public async Task<DeleteAccountResult> DeleteAsync(
@@ -133,8 +138,14 @@ public sealed class DeleteAccountService
             account.Id, AdminAuditAction.CuentaEliminada, account.Id, cancellationToken: cancellationToken);
         // M14: el teléfono deja de recibir notificaciones push de la cuenta eliminada.
         var pushTokensTask = _pushTokens.RemoveAllForAccountAsync(account.Id, cancellationToken);
+        // M15: libera los turnos de sus visitas activas (como estudiante y como arrendador).
+        var visitsTask = _visits.CancelActiveForAccountAsync(
+            account.Id,
+            Admin.SetAccountStatusService.VisitCancellationReason,
+            now,
+            cancellationToken);
 
-        await Task.WhenAll(revokeSessionsTask, endTenantLinksTask, ownedUnitsTask, auditTask, pushTokensTask)
+        await Task.WhenAll(revokeSessionsTask, endTenantLinksTask, ownedUnitsTask, auditTask, pushTokensTask, visitsTask)
             .ConfigureAwait(false);
 
         var revokedSessionIds = await revokeSessionsTask.ConfigureAwait(false);
