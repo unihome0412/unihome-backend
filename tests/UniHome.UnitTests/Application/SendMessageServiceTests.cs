@@ -141,7 +141,7 @@ public sealed class SendMessageServiceTests
     }
 
     [Fact]
-    public async Task SendAsync_Exitoso_EncolaPushParaElOtroParticipanteSinElTextoCompleto()
+    public async Task SendAsync_Exitoso_EncolaPushParaElOtroParticipanteSinElTextoDelMensaje()
     {
         var (conversations, conversation) = SeedConversation();
         var queue = new CapturingPushNotificationQueue();
@@ -151,16 +151,18 @@ public sealed class SendMessageServiceTests
             new InMemoryDistributedRateLimiter(new FixedClock(Now)),
             new FixedClock(Now),
             queue);
-        var longText = new string('a', 200);
+        const string secretText = "Mi CLABE es 012345678901234567";
 
-        var result = await service.SendAsync(conversation.RequesterAccountId, conversation.Id, longText);
+        var result = await service.SendAsync(conversation.RequesterAccountId, conversation.Id, secretText);
 
         Assert.Equal(OperationStatus.Success, result.Status);
         var job = Assert.IsType<ChatMessagePushJob>(Assert.Single(queue.Jobs));
         Assert.Equal(conversation.OwnerAccountId, job.RecipientAccountId);
         Assert.Equal(conversation.RequesterAccountId, job.SenderAccountId);
         Assert.Equal(conversation.Id, job.ConversationId);
-        Assert.Equal(140, job.MessagePreview.Length);
+        Assert.Equal(conversation.UnitId, job.UnitId);
+        // El trabajo encolado no transporta el texto del mensaje en ningún campo.
+        Assert.DoesNotContain("CLABE", job.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

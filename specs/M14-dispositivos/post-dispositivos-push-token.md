@@ -52,6 +52,7 @@ Body JSON `RegistrarPushTokenRequest`:
 - **Upsert por token.** El token es la llave (`_id` de `dispositivos_push`): registrar el mismo token otra vez solo actualiza `plataforma` y `actualizadoEn`.
 - **Reasignación entre cuentas.** Si el token ya estaba ligado a otra cuenta (mismo teléfono, otra sesión), pasa a la cuenta del JWT actual. La cuenta anterior deja de recibir notificaciones en ese teléfono.
 - **Tope por cuenta.** Una cuenta conserva como máximo `RegisterPushTokenService.MaxTokensPerAccount` (10) tokens; al superarlo se eliminan los más antiguos por `actualizadoEn`.
+- **Contenido del aviso de chat.** `title`: `Nuevo mensaje de <nombre>`; `body`: `Toca para ver el mensaje`; `data`: `conversationId`, `otherName`, `unitTitle` (se omite si la unidad ya no existe). La app abre `ChatThread` con `conversationId`.
 - **Uso.** Al enviar un mensaje de chat (`POST /api/v1/conversaciones/{conversationId}/mensajes`) se encola una notificación push para el otro participante. El envío se hace en segundo plano (`PushNotificationWorker`) con un `POST` a `https://exp.host/--/api/v2/push/send`: si Expo falla o tarda, el mensaje ya quedó guardado y la respuesta del chat no cambia.
 - **Limpieza automática.** Si Expo responde `DeviceNotRegistered` para un token, se elimina de `dispositivos_push`.
 - **Cascada.** `DELETE /api/v1/cuentas/mi-cuenta` borra todos los tokens de la cuenta.
@@ -64,7 +65,7 @@ Body JSON `RegistrarPushTokenRequest`:
 - `RequestSizeLimit` de 2 KB y `Cache-Control: no-store`.
 - El backend **no** guarda credenciales de Firebase: Expo entrega vía FCM V1 con la llave subida a `expo.dev`. `Push:ExpoAccessToken` es opcional (solo si se activa "Enhanced Push Security" en Expo) y se lee de configuración, nunca del repositorio.
 - Los logs del envío nunca incluyen el token ni el texto del mensaje.
-- Privacidad: el título (`Nuevo mensaje de <nombre>`) y hasta 140 caracteres del mensaje viajan a Expo y FCM para mostrarse en el teléfono del destinatario. Nunca se envía correo ni teléfono.
+- Privacidad: el aviso **no lleva el texto del mensaje**. A Expo y FCM solo viajan `title` = `Nuevo mensaje de <nombre>`, `body` fijo `Toca para ver el mensaje` y `data` = `conversationId`, `otherName` (nombre visible) y `unitTitle` (tipo y ocupación de la unidad, p. ej. `Habitación Individual`; nunca dirección). Nunca se envía correo ni teléfono.
 
 ## Configuración
 
@@ -77,7 +78,7 @@ Body JSON `RegistrarPushTokenRequest`:
 
 ## Pruebas que la cubren
 
-- Unitarias: `tests/UniHome.UnitTests/Domain/DevicePushTokenTests.cs`, `tests/UniHome.UnitTests/Application/RegisterPushTokenServiceTests.cs`, `tests/UniHome.UnitTests/Application/PushNotificationDispatcherTests.cs`, `tests/UniHome.UnitTests/Infrastructure/ExpoPushNotificationSenderTests.cs`.
+- Unitarias: `tests/UniHome.UnitTests/Domain/DevicePushTokenTests.cs`, `tests/UniHome.UnitTests/Application/RegisterPushTokenServiceTests.cs`, `tests/UniHome.UnitTests/Application/PushNotificationDispatcherTests.cs` (incluye `FlujoCompleto_ElTextoDelMensajeDeChatNuncaLlegaAlJsonQueSeEnviaAExpo`), `tests/UniHome.UnitTests/Infrastructure/ExpoPushNotificationSenderTests.cs`.
 - Integración: `tests/UniHome.IntegrationTests/DevicesEndpointTests.cs` (registro, reasignación, `400`, `401`, `413`, y entrega de la notificación push al enviar un mensaje de chat).
 - OpenAPI: `tests/UniHome.IntegrationTests/OpenApiTests.cs` (conteo de operaciones del catálogo).
 - Seguridad: cubierta dinámicamente por el DAST (`tools/ci/zap_dast.py`) y RESTler sobre el documento OpenAPI real.

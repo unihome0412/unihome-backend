@@ -172,7 +172,7 @@ public sealed class ExpoPushNotificationSenderTests
     {
         var queue = new PushNotificationQueue(Options.Create(new PushOptions { Enabled = false }));
 
-        Assert.False(queue.TryEnqueue(new ChatMessagePushJob(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Hola")));
+        Assert.False(queue.TryEnqueue(new ChatMessagePushJob(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid())));
         Assert.False(queue.Reader.TryRead(out _));
     }
 
@@ -181,9 +181,10 @@ public sealed class ExpoPushNotificationSenderTests
     {
         var queue = new PushNotificationQueue(Options.Create(new PushOptions { Enabled = true, QueueCapacity = 1 }));
 
-        Assert.True(queue.TryEnqueue(new ChatMessagePushJob(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "uno")));
-        Assert.False(queue.TryEnqueue(new ChatMessagePushJob(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "dos")));
+        var first = new ChatMessagePushJob(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        Assert.True(queue.TryEnqueue(first));
+        Assert.False(queue.TryEnqueue(new ChatMessagePushJob(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid())));
         Assert.True(queue.Reader.TryRead(out var job));
-        Assert.Equal("uno", Assert.IsType<ChatMessagePushJob>(job).MessagePreview);
+        Assert.Equal(first, job);
     }
 }

@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using UniHome.Domain.Chat;
 using UniHome.Domain.Devices;
+using UniHome.Domain.Units;
 
 namespace UniHome.IntegrationTests;
 
@@ -202,7 +203,7 @@ public sealed class DevicesEndpointTests : IClassFixture<UniHomeApiFactory>
     }
 
     [Fact]
-    public async Task EnviarMensajeDeChat_EntregaPushAlOtroParticipanteYNoAlRemitente()
+    public async Task EnviarMensajeDeChat_EntregaPushAlOtroParticipanteSinElTextoDelMensaje()
     {
         var owner = await SeedSessionAsync();
         var requester = await SeedSessionAsync();
@@ -211,7 +212,12 @@ public sealed class DevicesEndpointTests : IClassFixture<UniHomeApiFactory>
         using var ownerRegister = await SendAsync(HttpMethod.Post, owner.AccessToken, new { token = ownerPhone, plataforma = "android" });
         using var requesterRegister = await SendAsync(HttpMethod.Post, requester.AccessToken, new { token = requesterPhone, plataforma = "ios" });
 
-        var conversation = Conversation.Start(Guid.NewGuid(), owner.AccountId, requester.AccountId, DateTimeOffset.UtcNow);
+        var unit = Unit.Create(
+            Guid.NewGuid(), owner.AccountId, Guid.NewGuid(), UnitType.Departamento, Occupancy.Compartida,
+            3, 4200m, 40m, ForWhom.Mixto, BathroomType.Compartido, FurnitureType.SinMuebles,
+            furnitureItems: null, template: null, DateTimeOffset.UtcNow);
+        await _factory.Units.AddAsync(unit);
+        var conversation = Conversation.Start(unit.Id, owner.AccountId, requester.AccountId, DateTimeOffset.UtcNow);
         await _factory.Conversations.SaveAsync(conversation);
 
         using var request = new HttpRequestMessage(
@@ -228,8 +234,14 @@ public sealed class DevicesEndpointTests : IClassFixture<UniHomeApiFactory>
         var push = await _factory.PushSender.WaitForTokenAsync(ownerPhone, PushTimeout);
         Assert.NotNull(push);
         Assert.StartsWith("Nuevo mensaje de ", push!.Title, StringComparison.Ordinal);
-        Assert.Equal("Hola, ¿sigue disponible la habitación?", push.Body);
+        Assert.Equal("Toca para ver el mensaje", push.Body);
         Assert.Equal(conversation.Id, Guid.Parse(push.Data["conversationId"]));
+        Assert.Equal("Departamento Compartido", push.Data["unitTitle"]);
+        Assert.False(string.IsNullOrWhiteSpace(push.Data["otherName"]));
+        // El texto del mensaje no va en ningún campo del aviso (title, body ni data).
+        Assert.DoesNotContain("disponible", push.Title, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("disponible", push.Body, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(push.Data.Values, value => value.Contains("disponible", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(_factory.PushSender.Sent, message => message.Token == requesterPhone);
 
         // La respuesta del chat no cambia por el push.

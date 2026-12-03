@@ -497,6 +497,9 @@ llave subida en `expo.dev`.
   `DELETE /api/v1/dispositivos/push-token` (`{ token }`), ambos con Bearer;
   el `accountId` sale siempre del JWT. Detalle en
   [`specs/M14-dispositivos/`](specs/M14-dispositivos/).
+- El aviso dice `Nuevo mensaje de <nombre>` con el cuerpo fijo `Toca para ver
+  el mensaje`; el texto del mensaje nunca se envía a Expo ni a FCM. `data`
+  lleva `conversationId`, `otherName` y `unitTitle`.
 - El envío corre en segundo plano (`PushNotificationWorker`): si Expo falla o
   tarda, el mensaje de chat ya quedó guardado y la respuesta no cambia. Los
   tokens que Expo marca como `DeviceNotRegistered` se borran solos, y
