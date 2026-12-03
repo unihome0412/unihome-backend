@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using UniHome.Application.AdminAudit.Abstractions;
 using UniHome.Application.Chat.Abstractions;
+using UniHome.Application.Devices.Abstractions;
 using UniHome.Application.Favorites.Abstractions;
 using UniHome.Application.Identity.Abstractions;
 using UniHome.Application.Notifications.Abstractions;
@@ -88,6 +89,11 @@ public class UniHomeApiFactory : WebApplicationFactory<Program>
 
     public InMemoryMessageRepository Messages { get; } = new();
 
+    public InMemoryDevicePushTokenRepository PushTokens { get; } = new();
+
+    /// <summary>Sustituye a Expo en todas las pruebas: nunca se llama a exp.host.</summary>
+    public CapturingPushNotificationSender PushSender { get; } = new();
+
     public InMemoryTermsAcceptanceRepository Terms { get; } = new();
 
     public InMemoryUnitPhotoStorage PhotoStorage { get; } = new();
@@ -155,6 +161,7 @@ public class UniHomeApiFactory : WebApplicationFactory<Program>
                 ["DocumentSecurity:PublicBaseUrl"] = string.Empty,
                 ["Admin:AccountIds:0"] = TestAdminAccountId.ToString("N"),
                 ["Redis:Enabled"] = "false",
+                ["Push:Enabled"] = "true",
                 ["Auth:RateLimit:IpHashSalt"] = "unihome-dev-test-salt-0123456789-abcdef",
                 ["Auth:RateLimit:RegisterPermitLimit"] = "1000",
                 ["Auth:RateLimit:RegisterWindowSeconds"] = "60",
@@ -251,6 +258,13 @@ public class UniHomeApiFactory : WebApplicationFactory<Program>
                 services.RemoveAll<IMessageRepository>();
                 services.AddSingleton<IMessageRepository>(Messages);
             }
+
+            // El push siempre usa dobles: nunca Mongo real ni la Expo Push API.
+            services.RemoveAll<IDevicePushTokenRepository>();
+            services.AddSingleton<IDevicePushTokenRepository>(PushTokens);
+
+            services.RemoveAll<IPushNotificationSender>();
+            services.AddSingleton<IPushNotificationSender>(PushSender);
 
             services.RemoveAll<ITermsAcceptanceRepository>();
             services.AddSingleton<ITermsAcceptanceRepository>(Terms);

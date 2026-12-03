@@ -3,6 +3,7 @@ using MongoDB.Driver;
 using UniHome.Application.Identity.Exceptions;
 using UniHome.Infrastructure.Persistence.Mongo.AdminAudit;
 using UniHome.Infrastructure.Persistence.Mongo.Chat;
+using UniHome.Infrastructure.Persistence.Mongo.Devices;
 using UniHome.Infrastructure.Persistence.Mongo.Migrations;
 using UniHome.Infrastructure.Persistence.Mongo.Exploration;
 using UniHome.Infrastructure.Persistence.Mongo.Notifications;
@@ -40,7 +41,8 @@ internal static class MongoIdentitySchemaGuard
         .. MongoRentalsIndexes.Definitions,
         .. MongoNotificationsIndexes.Definitions,
         .. MongoReparacionesIndexes.Definitions,
-        .. MongoAdminAuditMigration.Definition.Collections
+        .. MongoAdminAuditMigration.Definition.Collections,
+        .. MongoDevicesMigration.Collections
     ];
 
     public static async Task EnsureAsync<TDocument>(

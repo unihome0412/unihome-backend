@@ -766,14 +766,14 @@
           "Microsoft.AspNetCore.Authentication.JwtBearer": "[10.0.14, )",
           "Microsoft.AspNetCore.OpenApi": "[10.0.14, )",
           "Swashbuckle.AspNetCore.SwaggerUI": "[10.3.1, )",
-          "UniHome.Application": "[1.9.0, )",
-          "UniHome.Infrastructure": "[1.9.0, )"
+          "UniHome.Application": "[1.10.0, )",
+          "UniHome.Infrastructure": "[1.10.0, )"
         }
       },
       "unihome.application": {
         "type": "Project",
         "dependencies": {
-          "UniHome.Domain": "[1.9.0, )"
+          "UniHome.Domain": "[1.10.0, )"
         }
       },
       "unihome.domain": {
@@ -789,8 +789,8 @@
           "PdfPig": "[0.1.16, )",
           "SkiaSharp": "[4.156.1, )",
           "SkiaSharp.NativeAssets.Linux.NoDependencies": "[4.156.1, )",
-          "UniHome.Application": "[1.9.0, )",
-          "UniHome.Domain": "[1.9.0, )"
+          "UniHome.Application": "[1.10.0, )",
+          "UniHome.Domain": "[1.10.0, )"
         }
       }
     }

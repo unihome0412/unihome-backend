@@ -45,9 +45,35 @@ public sealed class OpenApiTests : IClassFixture<SwaggerEnabledApiFactory>
             .Order(StringComparer.Ordinal)
             .ToArray();
 
-        Assert.Equal(71, operations.Length);
+        Assert.Equal(73, operations.Length);
         Assert.Contains("POST /api/v1/exploracion/busqueda-ia", operations);
         Assert.Contains("POST /api/v1/asistente/redaccion-espacio", operations);
+    }
+
+    [Fact]
+    public async Task OpenApi_DebeIncluirRegistroYBajaDeTokenPushConBearerYBody()
+    {
+        using var response = await _client.GetAsync("/openapi/v1.json");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var pushToken = document.RootElement.GetProperty("paths").GetProperty("/api/v1/dispositivos/push-token");
+
+        foreach (var method in new[] { "post", "delete" })
+        {
+            var operation = pushToken.GetProperty(method);
+            Assert.Contains(
+                operation.GetProperty("security").EnumerateArray(),
+                requirement => requirement.TryGetProperty("Bearer", out _));
+            Assert.True(operation.TryGetProperty("requestBody", out _));
+            var responses = operation.GetProperty("responses");
+            Assert.True(responses.TryGetProperty("204", out _));
+            Assert.True(responses.TryGetProperty("400", out _));
+            Assert.True(responses.TryGetProperty("401", out _));
+        }
+
+        Assert.True(pushToken.GetProperty("post").GetProperty("responses").TryGetProperty("429", out _));
     }
 
     [Fact]

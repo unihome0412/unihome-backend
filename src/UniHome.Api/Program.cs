@@ -35,6 +35,7 @@ using UniHome.Application.Chat.ListConversations;
 using UniHome.Application.Chat.ListMessages;
 using UniHome.Application.Chat.SendMessage;
 using UniHome.Application.Chat.StartConversation;
+using UniHome.Application.Devices;
 using UniHome.Application.Identity.Abstractions;
 using UniHome.Application.Exploration;
 using UniHome.Application.Favorites;
@@ -305,6 +306,9 @@ builder.Services.AddScoped<GetMyRentSummaryService>();
 builder.Services.AddScoped<ListMyNotificationsService>();
 builder.Services.AddScoped<StartConversationService>();
 builder.Services.AddScoped<SendMessageService>();
+builder.Services.AddScoped<RegisterPushTokenService>();
+builder.Services.AddScoped<UnregisterPushTokenService>();
+builder.Services.AddScoped<PushNotificationDispatcher>();
 builder.Services.AddScoped<ListConversationMessagesService>();
 builder.Services.AddScoped<ListMyConversationsService>();
 builder.Services.AddScoped<UploadVerificationDocumentService>();
@@ -930,7 +934,8 @@ app.Use(async (context, next) =>
             path.StartsWithSegments("/api/v1/expedientes") ||
             path.StartsWithSegments("/api/v1/admin/expedientes") ||
             path.StartsWithSegments("/api/v1/publicaciones") ||
-            path.StartsWithSegments("/api/v1/mis-propiedades"))
+            path.StartsWithSegments("/api/v1/mis-propiedades") ||
+            path.StartsWithSegments("/api/v1/dispositivos"))
         {
             headers.CacheControl = "no-store";
         }

@@ -1,6 +1,7 @@
 using UniHome.Application.Abstractions.RateLimiting;
 using UniHome.Application.Chat.Abstractions;
 using UniHome.Application.Common;
+using UniHome.Application.Devices.Abstractions;
 using UniHome.Application.Identity.Abstractions;
 using UniHome.Domain.Chat;
 
@@ -27,17 +28,20 @@ public sealed class SendMessageService
     private readonly IMessageRepository _messages;
     private readonly IDistributedRateLimiter _rateLimiter;
     private readonly ISystemClock _clock;
+    private readonly IPushNotificationQueue _pushNotifications;
 
     public SendMessageService(
         IConversationRepository conversations,
         IMessageRepository messages,
         IDistributedRateLimiter rateLimiter,
-        ISystemClock clock)
+        ISystemClock clock,
+        IPushNotificationQueue pushNotifications)
     {
         _conversations = conversations;
         _messages = messages;
         _rateLimiter = rateLimiter;
         _clock = clock;
+        _pushNotifications = pushNotifications;
     }
 
     public async Task<OperationResult<MessageView>> SendAsync(
@@ -99,6 +103,16 @@ public sealed class SendMessageService
             : trimmed;
         conversation.RegisterMessage(preview, now);
         await _conversations.SaveAsync(conversation, cancellationToken).ConfigureAwait(false);
+
+        // M14: aviso push al otro participante, sin el texto del mensaje. Solo
+        // se encola (nunca lanza ni espera); el envío a Expo ocurre en segundo
+        // plano, así que si falla o tarda el mensaje ya quedó guardado y esta
+        // respuesta no cambia.
+        _pushNotifications.TryEnqueue(new ChatMessagePushJob(
+            conversation.OtherParticipant(senderAccountId),
+            senderAccountId,
+            conversation.Id,
+            conversation.UnitId));
 
         return OperationResult<MessageView>.Success(new MessageView(
             message.Id,
