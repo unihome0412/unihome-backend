@@ -1,7 +1,7 @@
 # Matriz de pruebas por operación
 
-Las 69 operaciones del catálogo OpenAPI real (`/openapi/v1.json`, confirmado
-por `tests/UniHome.IntegrationTests/OpenApiTests.cs::OpenApi_DebeExponerLas69OperacionesDelCatalogoVigente`
+Las 71 operaciones del catálogo OpenAPI real (`/openapi/v1.json`, confirmado
+por `tests/UniHome.IntegrationTests/OpenApiTests.cs::OpenApi_DebeExponerLas71OperacionesDelCatalogoVigente`
 y, por construcción, por `tests/UniHome.IntegrationTests/SpecsCoverageTests.cs`),
 con su cobertura real de pruebas unitarias, de integración y de seguridad. El
 detalle completo de cada fila vive en `specs/<modulo>/<archivo>.md`; esta
@@ -43,16 +43,16 @@ tabla resume y enlaza, no sustituye la spec.
 `tools/ci/zap_dast.py` (DAST pasivo con OWASP ZAP) y
 `tools/ci/restler/normalize_openapi.py` + `restler_prepare.py` (fuzzing
 RESTler) construyen su recorrido/gramática a partir del documento OpenAPI
-real en runtime, no de una lista fija — por construcción cubren las 69
+real en runtime, no de una lista fija — por construcción cubren las 71
 operaciones. `POST /api/v1/auth/logout` y `DELETE /api/v1/cuentas/mi-cuenta`
 se aíslan en pasadas RESTler separadas (`logout-settings`/`delete-settings`
 en `restler_prepare.py`, con `destructive_operations_isolated: true` en su
 resumen) para no invalidar la sesión/cuenta que usa el resto de la
 secuencia principal; igual quedan cubiertas, solo en una corrida distinta
 del mismo job. `tools/ci/test_zap_dast.py` tiene una prueba real
-(`test_openapi_operations_incluyen_69_operaciones_y_auth`,
-`test_run_scan_genera_evidencia_y_cobertura_69_de_69`) que fija esta
-cobertura en 69/69 para el fixture local del repo — eso es verificable hoy
+(`test_openapi_operations_incluyen_71_operaciones_y_auth`,
+`test_run_scan_genera_evidencia_y_cobertura_71_de_71`) que fija esta
+cobertura en 71/71 para el fixture local del repo — eso es verificable hoy
 ejecutando esa suite Python. Es cobertura **por diseño de la herramienta**,
 no el resultado de un run de CI ya ejecutado contra el catálogo completo en
 GitHub Actions: ese run real, su *run id* y su reporte son evidencia del
@@ -60,7 +60,7 @@ GitHub Actions: ese run real, su *run id* y su reporte son evidencia del
 
 ### Pact (contrato de consumidor)
 
-Ninguna de las 69 operaciones tiene hoy un contrato Pact real: `pacts/`
+Ninguna de las 71 operaciones tiene hoy un contrato Pact real: `pacts/`
 solo contiene `pacts/README.md`, que documenta que los contratos deben
 venir de pruebas de consumidor reales de la app Android (nunca generados
 desde el propio OpenAPI) y que el job `pact-contract` permanece
@@ -140,6 +140,8 @@ se inventó ningún contrato para esta auditoría.
 | M13-administracion | `GET /api/v1/admin/cuentas` | Sí | Sí | — | [M13-administracion/get-admin-cuentas.md](../specs/M13-administracion/get-admin-cuentas.md) |
 | M13-administracion | `PUT /api/v1/admin/cuentas/{accountId}` | Sí | Sí | — | [M13-administracion/put-admin-cuentas-accountId.md](../specs/M13-administracion/put-admin-cuentas-accountId.md) |
 | M13-administracion | `PUT /api/v1/admin/cuentas/{accountId}/estado` | Sí | Sí | — | [M13-administracion/put-admin-cuentas-accountId-estado.md](../specs/M13-administracion/put-admin-cuentas-accountId-estado.md) |
+| M14-dispositivos | `POST /api/v1/dispositivos/push-token` | Sí | Sí | `Registrar_IgnoraCualquierAccountIdEnElBody` | [M14-dispositivos/post-dispositivos-push-token.md](../specs/M14-dispositivos/post-dispositivos-push-token.md) |
+| M14-dispositivos | `DELETE /api/v1/dispositivos/push-token` | Sí | Sí | `Eliminar_TokenDeOtraCuenta_Responde204SinBorrarlo` | [M14-dispositivos/delete-dispositivos-push-token.md](../specs/M14-dispositivos/delete-dispositivos-push-token.md) |
 
 ## Hallazgos de seguridad detectados al construir esta matriz (no son huecos de prueba; son de producto/código, para el Bloque 4)
 
