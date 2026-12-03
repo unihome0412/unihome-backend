@@ -61,6 +61,13 @@ public sealed class AccountDocument
     /// <summary>HU-087: universidad actual elegida desde el perfil o el mapa; null hasta fijarla.</summary>
     [BsonElement("universidadActualId")]
     public string? CurrentUniversityId { get; set; }
+
+    /// <summary>
+    /// Teléfono de contacto opcional en E.164. Los documentos anteriores a este
+    /// campo se leen como null; no requiere migración ni validador nuevo.
+    /// </summary>
+    [BsonElement("telefono")]
+    public string? Phone { get; set; }
 }
 
 [BsonIgnoreExtraElements]

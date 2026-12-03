@@ -51,7 +51,8 @@ internal static class AccountTestData
             account.VerificationResendAttempts,
             account.DeletedAt,
             account.CurrentUniversityId,
-            account.Version);
+            account.Version,
+            phone: account.Phone);
 
     public static Account WithEmailConfirmed(Account account, bool confirmed) =>
         Account.Restore(
@@ -70,7 +71,8 @@ internal static class AccountTestData
             account.VerificationResendAttempts,
             account.DeletedAt,
             account.CurrentUniversityId,
-            account.Version);
+            account.Version,
+            phone: account.Phone);
 }
 
 internal sealed class FixedAuthTokenSettings : IAuthTokenSettings

@@ -422,6 +422,7 @@ internal sealed class MongoAccountRepository : IAccountRepository
                 .ToList(),
             DeletedAtUtc = account.DeletedAt?.UtcDateTime,
             CurrentUniversityId = account.CurrentUniversityId?.ToString("N", CultureInfo.InvariantCulture),
+            Phone = account.Phone?.Value,
             Version = account.Version
         };
 
@@ -463,7 +464,8 @@ internal sealed class MongoAccountRepository : IAccountRepository
             document.CurrentUniversityId is null
                 ? null
                 : Guid.ParseExact(document.CurrentUniversityId, "N"),
-            version: document.Version is > 0 ? document.Version.Value : 1);
+            version: document.Version is > 0 ? document.Version.Value : 1,
+            phone: document.Phone is null ? null : PhoneNumber.Create(document.Phone));
     }
 
     private static DateTimeOffset ToDateTimeOffset(DateTime value) =>

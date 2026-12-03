@@ -49,6 +49,22 @@ public sealed class ConcurrencyConflictEndpointTests
     }
 
     [Fact]
+    public async Task ActualizarMiPerfil_ConflictoDeVersion_DebeResponder409()
+    {
+        var email = AuthTestHelpers.UniqueEmail();
+        await AuthTestHelpers.SeedAccountAsync(_factory, email);
+        await AuthenticateAsync(email);
+
+        _factory.AccountsWithConflict.FailNextUpdate();
+
+        using var response = await _client.PatchAsJsonAsync(
+            "/api/v1/perfil/mi-perfil",
+            new { nombreCompleto = "Ana María López" });
+
+        await AssertConflictAsync(response);
+    }
+
+    [Fact]
     public async Task EditarCuenta_ConflictoDeVersion_DebeResponder409()
     {
         await AuthenticateAsAdminAsync();

@@ -56,5 +56,6 @@ public static class TestAccountFactory
             account.VerificationResendAttempts,
             account.DeletedAt,
             account.CurrentUniversityId,
-            account.Version);
+            account.Version,
+            phone: account.Phone);
 }
