@@ -67,6 +67,21 @@ Body JSON `RegistrarPushTokenRequest`:
 - Los logs del envío nunca incluyen el token ni el texto del mensaje.
 - Privacidad: el aviso **no lleva el texto del mensaje**. A Expo y FCM solo viajan `title` = `Nuevo mensaje de <nombre>`, `body` fijo `Toca para ver el mensaje` y `data` = `conversationId`, `otherName` (nombre visible) y `unitTitle` (tipo y ocupación de la unidad, p. ej. `Habitación Individual`; nunca dirección). Nunca se envía correo ni teléfono.
 
+## Revisión de seguridad (PR #87, `revision-seguridad`)
+
+| OWASP API | Resultado |
+|---|---|
+| API1 BOLA | `accountId` solo del JWT. La baja filtra por token **y** cuenta: un token ajeno no se borra y la respuesta es igual (`Eliminar_TokenDeOtraCuenta_Responde204SinBorrarlo`). |
+| API2 Autenticación | `[Authorize]` en ambas operaciones y `security: Bearer` en el OpenAPI real (`OpenApi_DebeIncluirRegistroYBajaDeTokenPushConBearerYBody`); `401` sin sesión (`SinSesion_AmbasOperaciones_Responden401`). |
+| API3 Asignación masiva | DTOs `record` con solo `token`/`plataforma`; un `accountId` extra en el body se ignora (`Registrar_IgnoraCualquierAccountIdEnElBody`). |
+| API4 Consumo de recursos | `RequestSizeLimit` 2 KB (`413`), 20 registros/min y 10 tokens por cuenta, cola acotada a 1000 avisos. |
+| API5 Autorización por función | No aplica: no es ruta `/admin`. |
+| API8 Configuración | `no-store` también desde el middleware global para `/api/v1/dispositivos` (cubre `400`/`401`); endpoint de Expo solo desde configuración y solo `https` (sin SSRF). |
+| Inyección NoSQL | Token validado con regex estricta y consultas con `Builders<>.Filter` tipados. |
+| Datos personales | El aviso no lleva el texto del mensaje (`FlujoCompleto_ElTextoDelMensajeDeChatNuncaLlegaAlJsonQueSeEnviaAExpo`); nunca correo ni teléfono; los logs no incluyen tokens ni contenido. |
+
+**Riesgo aceptado (bajo):** registrar un token ya ligado a otra cuenta lo reasigna. Es el comportamiento esperado cuando otra persona inicia sesión en el mismo teléfono. Para abusarlo, un atacante necesitaría el ExpoPushToken de la víctima (un secreto del dispositivo). Lo peor que lograría es que ese teléfono deje de recibir los avisos de la víctima y reciba avisos de la cuenta del atacante; nunca recibe los avisos de la víctima. Endurecimiento posible a futuro: ligar el token a la sesión que lo registró.
+
 ## Configuración
 
 | Clave | Valor por defecto | Uso |

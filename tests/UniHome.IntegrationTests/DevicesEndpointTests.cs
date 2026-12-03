@@ -107,6 +107,7 @@ public sealed class DevicesEndpointTests : IClassFixture<UniHomeApiFactory>
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
     }
 
     [Fact]
@@ -135,6 +136,9 @@ public sealed class DevicesEndpointTests : IClassFixture<UniHomeApiFactory>
 
         Assert.Equal(HttpStatusCode.Unauthorized, post.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, delete.StatusCode);
+        // El middleware global marca no-store en toda la ruta, también en errores.
+        Assert.Equal("no-store", post.Headers.CacheControl?.ToString());
+        Assert.Equal("no-store", delete.Headers.CacheControl?.ToString());
         Assert.Null(_factory.PushTokens.Find(token));
     }
 

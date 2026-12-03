@@ -931,7 +931,8 @@ app.Use(async (context, next) =>
             path.StartsWithSegments("/api/v1/expedientes") ||
             path.StartsWithSegments("/api/v1/admin/expedientes") ||
             path.StartsWithSegments("/api/v1/publicaciones") ||
-            path.StartsWithSegments("/api/v1/mis-propiedades"))
+            path.StartsWithSegments("/api/v1/mis-propiedades") ||
+            path.StartsWithSegments("/api/v1/dispositivos"))
         {
             headers.CacheControl = "no-store";
         }
