@@ -150,6 +150,96 @@ se inventó ningún contrato para esta auditoría.
 | M15-visitas | `GET /api/v1/visitas` | Sí | Sí | `Listar_ConCursor_PaginaSinRepetirYSoloVisitasPropias` | [M15-visitas/get-visitas.md](../specs/M15-visitas/get-visitas.md) |
 | M15-visitas | `PATCH /api/v1/visitas/{requestId}/estado` | Sí | Sí | `CambiarEstado_VisitaAjenaOInexistente_DebeResponder404` | [M15-visitas/patch-visitas-requestId-estado.md](../specs/M15-visitas/patch-visitas-requestId-estado.md) |
 
+## Reconciliación 52 vs 21 (cierre 2026-12-04)
+
+La columna **Seguridad dedicada** marca **52 operaciones con `—`**. El PR
+#100 hizo una búsqueda por ruta + verbo + `401`/`403`/`429` y encontró **31
+con prueba negativa**, dejando **21 candidatas sin ella**. Esa cifra de 21
+**no es definitiva**: el heurístico de literales de ruta no distingue
+endpoints públicos por diseño y puede tener falsos negativos si la prueba
+arma la ruta desde una constante o un helper.
+
+La revisión focalizada de cierre encontró que **8 de las 21 sí tienen una
+prueba negativa dedicada**:
+
+| Operación | Método de prueba y archivo |
+|---|---|
+| `PUT /api/v1/perfil/mi-universidad` | `CambiarMiUniversidad_SinSesion_DebeResponder401` — `ProfileEndpointTests.cs` |
+| `PUT /api/v1/admin/universidades/{id}` | `Editar_SinPrivilegioAdmin_DebeResponder403` — `AdminUniversitiesEndpointTests.cs` |
+| `POST /api/v1/publicaciones/primera/terminos` | `MenorDeEdad_NoPuedeCrearPropiedadNiAceptarTerminos` (403) — `PublicationEndpointTests.cs` |
+| `PUT /api/v1/unidades/{unitId}/servicios` | `OperacionesSobreRecursoAjeno_DebenResponder403` — `PublicationEndpointTests.cs` |
+| `PUT /api/v1/unidades/{unitId}/zona-reglas` | `OperacionesSobreRecursoAjeno_DebenResponder403` — `PublicationEndpointTests.cs` |
+| `PUT /api/v1/unidades/{unitId}/renta/{periodo}` | `Configurar_SinSesion_DebeResponder401` y `Configurar_UnidadAjena_DebeResponder403` — `RentEndpointTests.cs` |
+| `PUT /api/v1/unidades/{unitId}/renta/{periodo}/division` | `Dividir_SinSesion_DebeResponder401` y `Dividir_UnidadAjena_DebeResponder403` — `RentEndpointTests.cs` |
+| `PUT /api/v1/admin/cuentas/{accountId}` | `Editar_SinPrivilegioAdministrativo_DebeResponder403` — `AdminCuentasEndpointTests.cs` |
+
+La columna **Seguridad dedicada** no se reescribe para estas 8: su definición
+original marca casos *adicionales* (claim de admin falso, BOLA/IDOR,
+anti-enumeración), no toda prueba ordinaria de `401/403`. Esta reconciliación
+es sobre la métrica del PR #100 (ruta + verbo + 401/403/429), no sobre esa
+columna. La distinción evita contar dos veces la misma prueba.
+
+**La diferencia de cuatro operaciones.** El conjunto de 31 del PR #100
+incluía **tres falsos positivos**: `GET /exploracion/lista`,
+`GET /exploracion/mapa` y `GET /unidades/{unitId}/tarjeta`. Son públicas y
+sus métodos afirman `200/404`, no `401/403/429` para su propia ruta; el
+`401` que el heurístico detectó en el mismo método pertenece a
+`GET /unidades/{unitId}/ficha`, que sí exige sesión. La cuarta,
+`DELETE /api/v1/favoritos/{unitId}`, **ya estaba en las 21** y solo tiene
+cobertura compartida `GET`/`PUT`; no debe sumarse otra vez como si fuera
+externa a las 21. Por eso `21 − 8 + 3 = 16`, no 17; y
+`31 − 3 + 8 = 36`, no 35.
+
+**Quedan 9 operaciones autenticadas sin prueba negativa 401/403/429**
+(la autorización existe en código, pero no está acreditada por operación):
+
+| Módulo | Operación | Cobertura existente |
+|---|---|---|
+| M05 | `POST /api/v1/publicaciones/primera/enviar` | `VerificationEndpointTests`: 422/404/200 |
+| M06 | `GET /api/v1/expedientes/mi-expediente` | `VerificationEndpointTests`: 404/200 |
+| M06 | `POST /api/v1/expedientes/mi-expediente/ine` | `VerificationEndpointTests`: 400/200 |
+| M06 | `POST /api/v1/expedientes/mi-expediente/comprobante` | `VerificationEndpointTests`: 400/200 |
+| M06 | `POST /api/v1/admin/expedientes/{id}/rechazar` | `VerificationEndpointTests`: 400/200, sin caso no-admin |
+| M07 | `DELETE /api/v1/favoritos/{unitId}` | `Favoritos_SinSesion_DebenResponder401` cubre GET/PUT; DELETE solo 404/204 |
+| M08 | `GET /api/v1/conversaciones` | `ChatEndpointTests`: 200, sin caso 401 |
+| M09 | `PUT /api/v1/unidades/{unitId}/mantenimiento` | `UnitOccupancyEndpointTests`: 400/200 |
+| M09 | `DELETE /api/v1/unidades/{unitId}/mi-vinculo` | `UnitOccupancyEndpointTests`: 404/200 |
+
+Además, **7 operaciones son públicas por diseño** y no cabe esperar un
+`401/403`: `POST /auth/confirmacion-correo/reenvio`,
+`POST /auth/recuperacion/solicitud`,
+`POST /auth/recuperacion/confirmacion`, `GET /universidades`,
+`GET /exploracion/lista`, `GET /exploracion/mapa` y
+`GET /unidades/{unitId}/tarjeta`. Su control relevante es rate
+limiting/anti-enumeración o validación de entrada, no autenticación.
+`GET /unidades/{unitId}/ficha` **no** es pública: exige sesión y tiene prueba
+`401`, por eso cuenta entre las 36.
+
+**Resultado reconciliado:** **36 de las 52** tienen al menos una prueba
+negativa 401/403/429; quedan **16**, de las cuales **7 son públicas por
+diseño** y **9 autenticadas**. En el total de 80 operaciones, **64/80**
+tienen alguna prueba de seguridad dedicada (28 filas ya marcadas + 36 de las
+52 con prueba negativa); no se afirma que las 64 sean todas negativas. No se
+agregaron pruebas ficticias ni se declaró cobertura por similitud de
+nombres: cada fila anterior cita el método y el archivo.
+
+**Tipos de prueba dentro de las 36** (una operación puede pertenecer a más de
+uno; no se suman):
+
+| Tipo | Ejemplos |
+|---|---|
+| Autenticación `401` | `GET /perfil/mi-perfil`, `GET /mi-resumen`, `GET/PUT /favoritos/...`, `GET /mi-resumen-renta/...`, `GET /ficha` |
+| Autorización `403` | `PUT /admin/universidades/{id}`, `POST /admin/expedientes/...`, `PUT /servicios`, `PUT /zona-reglas`, `PUT /admin/cuentas/{id}` |
+| BOLA/IDOR | `GET /unidades/{unitId}/detalle`, `PUT /renta/...`, `GET/POST /reparaciones`, `GET /inquilinos`, `GET /pagos` |
+| Rate limiting `429` | `POST /auth/login`, `POST /auth/refresh`, `POST /auth/registro` |
+| Seguridad general | `POST /propiedades` y `POST /publicaciones/primera/terminos` (rechazo a menor de edad, 403), validaciones de entrada de los DTOs |
+
+**Limitaciones que se conservan:** ZAP solo cubre baseline pasivo y su
+última corrida es de `0c3afd9`, no de `f3940d7`; RESTler es fuzz-lean y su
+última corrida también es de `0c3afd9`; Pact no tiene contratos reales y
+sigue desactivado; Semgrep analiza 6 archivos C# de forma parcial por
+limitaciones del parser. Nada de esto se presenta como cobertura completa.
+
 ## Hallazgos de seguridad detectados al construir esta matriz (actualizados en Paquete B)
 
 - **Autosuspensión de administrador:** cerrada. `SetAccountStatusService`

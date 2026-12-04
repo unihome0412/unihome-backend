@@ -40,6 +40,47 @@ prueba, job de CI, comando, o PR) y un estado:
 
 ---
 
+## Resumen de las 34 preguntas
+
+| # | Pregunta (resumen) | Respuesta breve | Estado | Evidencia principal |
+|---:|---|---|---|---|
+| 1 | Nube usada | Microsoft Azure, `rg-unihome-dev` (East US) | Cumple | `infra/main.bicep`; `docs/azure-infraestructura.md` |
+| 2 | ¿Se despliega en la nube? | Sí, Azure Container Apps + ACR | Cumple | Run `47404272389`; revisión `unihome-api--sha-47404272389-1` |
+| 3 | Servicios externos | MongoDB Atlas, Upstash, Cloudinary, Brevo, Gemini, Expo y GitHub Pages | Cumple con justificación | `docs/azure-infraestructura.md`; código de integraciones |
+| 4 | % de seguridad DevSecOps | 82 % (matriz de 25 controles); ASVS 81.82 % separado | Cumple con justificación | `docs/ci-cd-devsecops.md`; `docs/auditoria-owasp.md` |
+| 5 | Controles y faltantes OWASP | SAST, DAST, SCA, secretos, validación; faltan MFA, Key Vault, firma, DAST activo | Cumple con justificación | Pregunta 5; `docs/auditoria-owasp.md` |
+| 6 | ¿Nivel bancario/fintech? | No | Pendiente | Pregunta 6 |
+| 7 | Vulnerabilidades críticas | 0 Critical/High vigentes; 5 High históricas corregidas | Cumple con justificación | Run `47404272389`; §"Evidencias de producción" |
+| 8 | Herramientas CI | CodeQL, Semgrep, Sonar, Gitleaks, SCA, Docker, Dockle, Trivy, Smoke, OpenAPI, ZAP, RESTler, Stryker | Cumple | `.github/workflows/ci.yml`; run `47404272389` |
+| 9 | Herramientas CD | OIDC, aprobación humana, digest, rollback, health checks | Cumple | Run `47404272389`; `infra/main.bicep` |
+| 10 | Endpoints y specs | 86 acciones = 80 de negocio + 6 Swagger; 80 specs | Cumple con justificación | Pregunta 10; `specs/`; `OpenApiTests` |
+| 11 | Agentes de IA | 2 agentes (Claude Code, OpenCode) + 1 herramienta (Chrome); Gemini es del producto | Cumple con justificación | Pregunta 11; `docs/ia-desarrollo.md` |
+| 12 | Skills | 4: `nuevo-endpoint`, `promocion-migracion`, `despliegue-azure`, `revision-seguridad` | Cumple | `.claude/skills/` |
+| 13 | Memoria.md | Sí, 11 incidentes con causa y aprendizaje | Cumple | `Memoria.md` |
+| 14 | Pruebas unitarias | 1474/1474 PASS | Cumple | Run `47404272389`; `unit.trx` |
+| 15 | Pruebas de seguridad | 251 métodos con patrón amplio; 132 con patrón estricto; no es categoría formal | Cumple con justificación | Pregunta 15; suites dedicadas |
+| 16 | Pruebas de integración | 522/546 PASS, 24 skipped opt-in; 22/22 Mongo | Cumple | Run `47404272389`; `integration.trx` |
+| 17 | Endpoints sin pruebas | 64/80 con seguridad dedicada; 16 sin negativa 401/403/429 (7 públicas, 9 autenticadas) | Cumple con justificación | Pregunta 17; `docs/matriz-pruebas-endpoints.md` |
+| 18 | Otras pruebas | Mutación 60.34 %, Mongo 22/22, ZAP/RESTler, aceptación, arquitectura, OpenAPI, smoke, 346 Python | Cumple | Pregunta 18; runs citados |
+| 19 | Instancias | 1 (`min=1`, `max=1`); no cumple "al menos 2" | Pendiente | `infra/main.bicep`; pregunta 19 |
+| 20 | Caché | Output cache Redis, denylist, rate limit; sin caché intermedia de Mongo | Cumple con justificación | Pregunta 20 |
+| 21 | Redis | Upstash Redis | Cumple | `infra/main.bicep`; `Redis/*` |
+| 22 | Logout | Sí, revoca refresh y deniega access token | Cumple | `LogoutService`; `LogoutEndpointTests` |
+| 23 | MCP | NV: sin evidencia versionada ni uso efectivo verificado | NV | Pregunta 23; `docs/ia-desarrollo.md` |
+| 24 | Bases de datos | MongoDB Atlas y Redis, ambas NoSQL | Cumple | Pregunta 24 |
+| 25 | Optimización de BD | Índices, TTL, `$jsonSchema`, pooling, paginación por cursor | Cumple | Pregunta 25; migraciones |
+| 26 | Load balancer | Ingress L7 de Container Apps; con 1 réplica no reparte carga | Cumple con justificación | Pregunta 26; `infra/main.bicep` |
+| 27 | Terraform/IaC | Bicep; Terraform no implementado; hay drift documentado | Cumple con justificación | Pregunta 27; `infra/main.bicep` |
+| 28 | SSL/TLS | Sí, TLS forzado y HSTS | Cumple | Pregunta 28; `curl` producción |
+| 29 | Monolito o microservicios | Monolito modular con Clean Architecture | Cumple | Pregunta 29; `ArchitectureTests` |
+| 30 | CDN de imágenes | Cloudinary con proxy autenticado | Cumple | Pregunta 30; `docs/dec-04-cloudinary.md` |
+| 31 | Observabilidad | Application Insights + OpenTelemetry + Log Analytics; sin alertas | Cumple con justificación | Pregunta 31; `infra/main.bicep` |
+| 32 | JWT con Redis | JWT stateless; denylist de revocación en Redis con respaldo Mongo | Cumple | Pregunta 32; `RedisSessionDenylist` |
+| 33 | 7 elementos | Caching, rate limiting, middleware, pagination, indexing, JSON, compresión: los 7 | Cumple | Pregunta 33 |
+| 34 | Versionamiento | SemVer 1.11.0 + `/api/v1` + `X-UniHome-Version` | Cumple | Pregunta 34; `Directory.Build.props` |
+
+---
+
 ## 1. ¿Cuál es el nombre de la nube que se usa en el proyecto?
 
 **Respuesta:** Microsoft Azure, grupo de recursos `rg-unihome-dev` (East US).
@@ -104,44 +145,31 @@ se agregaron con M04/M05 (IA) y M14 (dispositivos)).
 
 ## 4. ¿Qué porcentaje de seguridad tiene el proyecto de acuerdo con las mejores prácticas de DevSecOps?
 
-**Respuesta:** **85.7 %**, calculado contra una muestra representativa de 56
-requisitos de **OWASP ASVS 4.0.3 Nivel 2** aplicables a una API REST (11 de
-los 14 capítulos del estándar; se excluyen los capítulos sin aplicación
-directa a un backend API: V6 criptografía de alto nivel ya cubierta dentro de
-V8/V9, V10 código malicioso como proceso de revisión ya cubierto por SAST,
-V11 lógica de negocio ya cubierta por las specs operación por operación). No
-es el checklist completo de ASVS (~200 verificaciones); es una muestra
-deliberada de los puntos más relevantes para esta API. Ver la tabla completa
-en la sección **"Cumplimiento OWASP ASVS Nivel 2"** más abajo, con 44
-cumplidos, 8 parciales y 4 no cumplidos.
+**Respuesta:** **82 %** como indicador principal de DevSecOps, calculado con
+la matriz propia de **25 controles** acordada con el evaluador (18 PASS, 5
+PARTIAL y 2 FAIL):
 
-**Historial del número (sin inflar):** en la v1.11 la producción quedó en
-**84.8 %** porque Trivy mostró que la imagen desplegada (`aspnet:10.0.14`)
-tenía **5 HIGH con corrección disponible**, lo que dejaba **14.2.1**
-(dependencias sin vulnerabilidades conocidas) en Parcial. Esa imagen ya no
-está en producción: el `Dockerfile` usa `aspnet:10.0.15` y `apt-get upgrade`
-(líneas 16 y 26), y el job `Container Scan (Trivy)` del run `47404272389`
-(`--severity CRITICAL,HIGH --ignore-unfixed --exit-code 1`) pasó antes de
-desplegar `f3940d7`. Con 14.2.1 de vuelta en **Cumple**:
-`(44×1 + 8×0.5 + 4×0) / 56 = 48/56 =` **85.7 % en producción**.
+`(18×1 + 5×0.5 + 2×0) / 25 × 100 = 20.5 / 25 = 82 %`.
 
-El Paquete B (PR #99) no cambia ningún requisito de la muestra de estado:
-`ImageContentInspector` rechaza imágenes JPEG/PNG truncadas, pero no es un
-antimalware (12.2.1 sigue en No cumple), y la contraseña mínima sigue en 8
-(2.1.1).
+La matriz completa, con evidencia y limitación por control, está en
+`docs/ci-cd-devsecops.md` §"Matriz DevSecOps de 25 controles (2026-12-04)".
+No es una certificación oficial ni una métrica de una herramienta: es un
+índice interno de cobertura del pipeline y la operación.
 
-**Lectura DevSecOps (pipeline + operación): ≈84 %.** El porcentaje ASVS
-mide controles de aplicación. Desde la v1.11 la cadena DevSecOps cerró
-cuatro huecos, todos verificados en el run `47404272389`: Semgrep analiza
-C# (550 archivos, 66 reglas, 0 hallazgos), Trivy escanea la imagen, se genera
-SBOM CycloneDX del mismo tar escaneado y las alertas de Dependabot están
-activadas. Siguen faltando firma/atestación de la imagen (cosign), secretos
-en Key Vault, alertas de Azure Monitor y DAST activo, y ZAP/RESTler no
-corren en cada cambio (están apagados por variable y no corrieron sobre
-`f3940d7`). Es una estimación cualitativa, no una métrica de herramienta.
+**ASVS es un resultado separado.** La matriz histórica de 56 requisitos
+ASVS 4.0.3 tenía identificadores y descripciones cruzados (2.1.7, 12.2.1,
+12.4.2, 14.2.1, 14.2.5, 14.3.3, 14.4.1, 14.4.4, 14.5.3, entre otros). Se
+corrigió contra el texto oficial del tag `v4.0.3` y el resultado recalculado
+es **81.82 %** (41 PASS, 8 PARTIAL, 6 FAIL, 1 N/A: 14.5.3 CORS; 45.0/55
+aplicables). El
+**85.71 %** histórico queda como antecedente documental, no como resultado
+acreditado. El detalle, la trazabilidad de las 56 filas y la explicación de
+por qué ASVS no otorga un porcentaje oficial están en
+[`docs/auditoria-owasp.md`](auditoria-owasp.md).
 
-**Estado:** Cumple con justificación (no es 100 % — ver tabla con los
-requisitos específicos que no se cumplen).
+**Estado:** Cumple con justificación. El 82 % no es 100 %: los controles
+PARTIAL/FAIL y sus brechas están en la matriz; el 81.82 % de ASVS no es
+certificación L2 y no se presenta como tal.
 
 ## 5. Controles de seguridad implementados (SAST, DAST, gestión de secretos, validación de entradas) y cuáles faltan según OWASP
 
@@ -156,7 +184,7 @@ requisitos específicos que no se cumplen).
 | Gestión de secretos | User Secrets / variables de entorno de Container Apps, nunca en el repo | `Memoria.md` incidente 5 (única vez que falló: credencial en `scratch/`, rotada y `scratch/` en `.gitignore` desde entonces) |
 | Dependencias vulnerables (SCA) | `dotnet list package --vulnerable --include-transitive` (bloquea High/Critical) | Job `Dependencias vulnerables (dotnet list package)`, run `47404272389`: `success` (sin High/Critical directas o transitivas; `ci.yml:264`) |
 | Contenedor | Dockle (lint de imagen) + Container Smoke | Jobs `Docker Container Lint (Dockle)` y `Container Smoke (imagen real, Linux)`, run `47404272389`: `success` |
-| Contenedor (CVE) | Trivy 0.77.0 (binario fijado por SHA-256), job `container-scan`: falla con CRITICAL/HIGH que tengan corrección disponible (`--ignore-unfixed`); reporte completo de todas las severidades como artefacto | Run `47404272389` (`f3940d7`, imagen desplegada): **`success`, 0 CRITICAL/HIGH con corrección** (`Dockerfile:16` `aspnet:10.0.15`, `Dockerfile:26` `apt-get upgrade`). Historial: la imagen de `0c3afd9` (`aspnet:10.0.14`) tenía **5 HIGH con corrección** — CVE-2026-114146, CVE-2026-114147 y CVE-2026-114149 en `Microsoft.AspNetCore.App.Runtime` 10.0.14 (corregidas en 10.0.15) y CVE-2026-109518 en `apt`/`libapt-pkg6.0t64` 2.8.3 (corregida en 2.8.4ubuntu0.1). Con `aspnet:10.0.15`, `sdk:10.0.404` y `apt-get upgrade` (lectura local de la v1.11 sobre la rama del PR #95): **0 CRITICAL, 0 HIGH**; quedaban 84 MEDIUM y 12 LOW, todas sin corrección publicada (no se recontaron sobre `f3940d7`) |
+| Contenedor (CVE) | Trivy 0.77.0 (binario fijado por SHA-256), job `container-scan`: falla con CRITICAL/HIGH que tengan corrección disponible (`--ignore-unfixed`); reporte completo de todas las severidades como artefacto | Run `47404272389` (`f3940d7`, imagen desplegada): **`success`, 0 CRITICAL/HIGH con corrección** (`Dockerfile:16` `aspnet:10.0.15`, `Dockerfile:26` `apt-get upgrade`). Historial: la imagen de `0c3afd9` (`aspnet:10.0.14`) tenía **5 HIGH con corrección** — CVE-2026-114146, CVE-2026-114147 y CVE-2026-114149 en `Microsoft.AspNetCore.App.Runtime` 10.0.14 (corregidas en 10.0.15) y CVE-2026-109518 en `apt`/`libapt-pkg6.0t64` 2.8.3 (corregida en 2.8.4ubuntu0.1). Con `aspnet:10.0.15`, `sdk:10.0.404` y `apt-get upgrade`: **0 CRITICAL, 0 HIGH**; el artefacto `trivy.json` del run `47404272389` confirma 84 MEDIUM y 12 LOW, todas sin corrección publicada en esa base |
 | Cadena de suministro | SBOM CycloneDX con el mismo Trivy fijado, sobre el mismo tar escaneado; `tools/ci/supply_chain.py` registra la identidad del artefacto (SHA-256 del tar, engine ID, config/manifest/index digest) y la promoción a ACR se hace por digest | `ci.yml:1065-1084` ("Generar SBOM CycloneDX de la imagen real"); run `47404272389`: "Identidad, escaneo y SBOM anotados; checksum generado". **Sin firma ni atestación cosign** (0 coincidencias de `cosign` en `.github/workflows/`) |
 | Dependencias (GitHub) | Dependabot alerts + dependency graph + PR de versión (`.github/dependabot.yml`) | Lectura 2026-12-03: `GET /dependabot/alerts` responde `200` con 0 alertas (en la revisión v1.11 respondía `403 Dependabot alerts are disabled`), y `GET /dependency-graph/sbom` devuelve 29 paquetes (NuGet + GitHub Actions). La configuración de *security updates* no se pudo leer: la cuenta usada no es admin del repositorio |
 | DAST | OWASP ZAP baseline pasivo | Job `dast-zap`, run `47233144396` (`0c3afd9`): WARN, 80/80 operaciones visitadas, ver sección dedicada abajo. **No corrió sobre `f3940d7`** (`skipped` en `47404272389`, `UNIHOME_ENABLE_ZAP=false`) |
@@ -174,16 +202,21 @@ requisitos específicos que no se cumplen).
 - **OWASP ASVS V4.3.1** (segundo factor o paso adicional en interfaces
   administrativas): no hay MFA; `/admin/*` solo depende de la allowlist
   `Admin__AccountIds`.
-- **OWASP ASVS V12.2.1** (análisis antimalware de archivos subidos): las
-  fotos/documentos se validan por firma, integridad (`ImageContentInspector`,
-  Paquete B) y tamaño, pero sin *sandboxing* ni antivirus (0 coincidencias de
-  `antivirus`/`clamav`/`malware` en `src/`).
-- **OWASP API Top 10 — API6 (asignación masiva/exposición excesiva de
-  datos) y API9 (gestión de inventario)** no tienen una revisión dedicada
-  documentada aparte del catálogo OpenAPI versionado; se mitigan de forma
-  indirecta (contratos `record` explícitos, specs por operación) pero no hay
-  una checklist API6/API9 dedicada como sí existe para API1/API2/API5 (ver
-  `.claude/skills/revision-seguridad/SKILL.md`).
+- **OWASP ASVS V12.4.2** (análisis antimalware de archivos subidos): las
+  fotos/documentos se validan por tipo real, integridad
+  (`ImageContentInspector`, Paquete B) y tamaño, pero sin *sandboxing* ni
+  antivirus (0 coincidencias de `antivirus`/`clamav`/`malware` en `src/`).
+  La validación de tipo por contenido es **12.2.1** y sí se cumple; no
+  confundir ambas.
+- **OWASP API Top 10 2023 — API3 (propiedades del objeto), API6 (flujos de
+  negocio sensibles) y API9 (inventario)** tienen revisión documental en
+  `docs/auditoria-owasp.md`, pero no una checklist operación por operación
+  dentro de `.claude/skills/revision-seguridad/SKILL.md`. **Corrección de la
+  clasificación heredada:** en 2023 API6 ya no es asignación masiva; ese
+  riesgo pertenece a **API3**. API6 es acceso no restringido a flujos de
+  negocio sensibles (registro, publicación, visitas, chat, pagos) y se
+  evalúa como PARTIAL por falta de cuotas de negocio/detección de
+  automatización.
 - **DAST activo (Active Scan) y pruebas de penetración manuales:** el ZAP de
   CI solo corre en modo *baseline pasivo* (`dast-zap` lo declara
   explícitamente: "no se ejecuta Active Scan ni Full Scan"); no hay un
@@ -233,13 +266,20 @@ PR sensible, y una bitácora de auditoría administrativa (M13-001).
 ## 7. ¿Existen vulnerabilidades críticas en la aplicación según las mejores prácticas de DevSecOps? ¿Cuáles son?
 
 **Respuesta:** **No hay ninguna Critical ni High abierta** en el commit
-desplegado (`f3940d7`). Las **5 High** que Trivy encontró en la v1.11 (tres
-CVE del runtime ASP.NET Core 10.0.14 y una de `apt`) **ya están corregidas en
-el código y desplegadas**: el `Dockerfile` usa `aspnet:10.0.15` (línea 16) y
-`apt-get upgrade` (línea 26), entró a `main` con el PR #95 (`c6382ff`), se
-desplegó primero en el run `47303943180` y de nuevo con el Paquete B en el
-run `47404272389`, cuyo `Container Scan (Trivy)` con `--severity
-CRITICAL,HIGH --ignore-unfixed --exit-code 1` pasó antes de `deploy-azure`.
+desplegado (`f3940d7`). El antecedente histórico de la v1.11 fue de **5
+hallazgos HIGH y 4 CVE únicas**: CVE-2026-114146, CVE-2026-114147 y
+CVE-2026-114149 en el runtime ASP.NET Core 10.0.14 (tres hallazgos), más
+CVE-2026-109518 en `apt` y `libapt-pkg6.0t64` (el mismo CVE en dos paquetes,
+dos hallazgos). Esa imagen ya no está en producción: el `Dockerfile` usa
+`aspnet:10.0.15` (línea 16) y `apt-get upgrade` (línea 26); el cambio entró
+a `main` con el PR #95 (`c6382ff`), se desplegó primero en el run
+`47303943180` y de nuevo con el Paquete B en el run `47404272389`, cuyo
+`Container Scan (Trivy)` con `--severity CRITICAL,HIGH --ignore-unfixed
+--exit-code 1` pasó antes de `deploy-azure`. El reporte histórico del run
+`47233144396` no se reconstruye aquí; las versiones corregidas por paquete
+se conservan solo como antecedente documental de la v1.11 y el estado
+vigente se acredita con el escaneo del run `47404272389` (0 CRITICAL, 0 HIGH,
+84 MEDIUM, 12 LOW).
 
 Estado por herramienta:
 
@@ -405,26 +445,31 @@ spec).
 
 ## 11. ¿Cuál es el número de agentes de IA usados en el proyecto?
 
-**Respuesta:** **2**: Claude Code (terminal, agente principal — escribe
-código/pruebas/docs, corre `dotnet build/format/test`, crea ramas, hace
-commits, abre PR con `gh pr create`, nunca mergea ni hace push a `main`) y
-Claude en Chrome (automatización de navegador para Sprint Planning, portal de
-Azure, MongoDB Atlas y GitHub — nunca contra el panel de administración de
-UniHome en producción). Ningún MCP de terceros contra el repositorio o la
-infraestructura productiva (ver pregunta de MCP más abajo).
+**Respuesta:** **2 agentes** de IA de desarrollo (Claude Code y OpenCode) y
+**1 herramienta** de automatización de navegador (Claude en Chrome), es
+decir, **3 entornos** de IA de desarrollo. Se distingue agente, herramienta
+y modelo:
 
-Si se cuenta también la IA **dentro del producto**, se suma Google Gemini,
-que atiende la búsqueda en lenguaje natural y el asistente de redacción
+| Entorno | Tipo | Uso real | Evidencia |
+|---|---|---|---|
+| Claude Code | Agente de terminal | Escribe código/pruebas/docs, corre `dotnet build/format/test`, crea ramas, hace commits y abre PR; nunca mergea ni hace push a `main` | `git log`: 37 commits con `Co-Authored-By` de Claude (24 Sonnet 5, 13 Opus 5.5); `.claude/skills/` |
+| Claude en Chrome | Herramienta de automatización de navegador | Sprint Planning, portal de Azure, MongoDB Atlas y GitHub; nunca contra el panel de administración de UniHome en producción | `docs/ia-desarrollo.md`; no deja huella en git |
+| OpenCode | Agente de terminal | Sesión de cierre documental del 2026-12-04; lectura de repositorio/artefactos y edición documental, sin cambios funcionales | Sesión actual y `docs/ia-desarrollo.md`; no se atribuye a commits históricos |
+
+**Modelo:** DeepSeek (V4.1 Flash) es el modelo configurado en OpenCode; no es
+un agente separado. **IA del producto:** Google Gemini atiende la búsqueda en
+lenguaje natural y el asistente de redacción
 (`GeminiGenerativeAiClient.cs`); no es un agente de desarrollo.
 
 **Evidencia en el repositorio:** `git log` registra a Claude Code como
-coautor en **35 commits** (`Co-Authored-By: Claude Sonnet 5`: 24; `Claude
-Opus 5.5`: 11). El uso de Claude en Chrome no deja rastro en git: su
-evidencia es documental (`docs/ia-desarrollo.md`). No hay configuración de
-otros agentes en el repo (sin `AGENTS.md`, `.cursor/` ni
+coautor en **37 commits** (`Co-Authored-By: Claude Sonnet 5`: 24; `Claude
+Opus 5.5`: 13). El uso de Claude en Chrome y de OpenCode no deja rastro en
+git: su evidencia es documental y de sesión (`docs/ia-desarrollo.md`). No hay
+configuración de otros agentes en el repo (sin `AGENTS.md`, `.cursor/` ni
 `copilot-instructions.md`).
 
-**Estado:** Cumple.
+**Estado:** Cumple con justificación (3 entornos, 2 agentes y 1 herramienta;
+no se inventa historial de uso para OpenCode).
 
 ## 12. ¿Cuál es el número de Skills usados en el proyecto?
 
@@ -540,14 +585,14 @@ esa matriz: `GET /api/v1/unidades/{unitId}/inquilinos` no tenía prueba
 unitaria dedicada — se agregó `ListUnitTenantsServiceTests.cs` (4 casos) en
 el mismo bloque.
 
-**Revisión v1.11 (por endpoint, qué tipo falta):**
+**Revisión v1.11 (histórica, superada por la revisión de cierre de abajo):**
 
 | Endpoint(s) | Unitaria | Integración | Seguridad dedicada |
 |---|---|---|---|
 | `GET /api/v1/fotos/{photoRef}` | N/A directa (lógica en el controlador); `PhotoReferenceTests`, `UnitPhotoValidatorTests` e `ImageContentInspectorTests` cubren sus piezas | Sí | `UnitPhotoEndpointTests`: borrador/ocupada solo propietario, ajeno `404`, inexistente `404`, pública sin sesión sin exponer Cloudinary; `ReparacionesEndpointTests`: foto de reparación con owner/tenant/ajeno |
 | `POST /api/v1/exploracion/busqueda-ia`, `POST /api/v1/asistente/redaccion-espacio` | Sí (`AiAssistantServicesTests`, `GeminiGenerativeAiClientTests`) | Sí (`AiAssistantEndpointTests`) | Sí (`401` sin sesión, `503` sin filtrar secretos, `400`/`429` por rate limit en `AiAssistantEndpointTests`) |
 | Las 6 de Swagger (`/swagger/login`, `/swagger/logout`, `/api/v1/auth/swagger-session`) | **Falta** | Sí (`SwaggerAccessTests`) | Sí (`SwaggerAccessTests`, `SwaggerForwardedHeadersTests`) |
-| Resto de operaciones sin fila "Seguridad dedicada" en la matriz (p. ej. M06 verificación, M08 chat, M10 renta, M11 reparaciones, M12 notificaciones, M13 administración) | Sí | Sí | Falta prueba dedicada; solo cobertura dinámica ZAP/RESTler |
+| Resto de operaciones sin fila "Seguridad dedicada" en la matriz v1.11 (p. ej. M06 verificación, M08 chat, M10 renta, M11 reparaciones, M12 notificaciones, M13 administración) | Sí | Sí | En la v1.11 faltaba prueba *adicional*; la revisión de cierre encontró 36 de las 52 con prueba negativa 401/403/429 y 16 sin ella (ver abajo) |
 | Las 80 operaciones | — | — | **Pact (contrato de consumidor): falta en las 80** |
 
 **Verificación v1.12 desde el código:**
@@ -555,34 +600,79 @@ el mismo bloque.
 - **Integración:** las 86 rutas de los controladores aparecen en al menos un
   archivo de `tests/UniHome.IntegrationTests` (búsqueda de cada ruta, con
   sus parámetros como comodín, sobre los literales de las pruebas).
-- **Seguridad dedicada:** de las 52 operaciones que la matriz marca con `—`,
-  se buscó un método de prueba de integración que llame a la ruta con su
-  verbo **y** espere `401`/`403`/`429` (`Unauthorized`, `Forbidden`,
-  `TooManyRequests`). **31 sí lo tienen** (por ejemplo `MiResumen_SinSesion_DebeResponder401`,
-  `ListarPagos_UnidadAjena_DebeResponder403`, `Favoritos_SinSesion_DebenResponder401`),
-  así que la matriz subestima esa cobertura. **21 no tienen ninguna prueba
-  de 401/403/429 dedicada**:
+- **Cifra del PR #100:** la matriz marca **52 operaciones con `—`** en
+  "Seguridad dedicada". La búsqueda por ruta + verbo + `401`/`403`/`429`
+  encontró **31 con prueba negativa** y dejó **21 candidatas sin ella**.
+  Esa cifra de 21 **no es definitiva**: el conjunto de 31 no era limpio.
+- **Revisión focalizada de cierre (2026-12-04):** de las 21 candidatas,
+  **8 sí tienen una prueba negativa dedicada** y quedaron mal clasificadas:
 
-| Módulo | Operaciones sin prueba 401/403/429 dedicada (solo ZAP/RESTler) |
+| Operación | Prueba y archivo |
 |---|---|
-| M01 | `POST /api/v1/auth/confirmacion-correo/reenvio`, `POST /api/v1/auth/recuperacion/solicitud`, `POST /api/v1/auth/recuperacion/confirmacion` |
-| M02 | `PUT /api/v1/perfil/mi-universidad` |
-| M03 | `GET /api/v1/universidades`, `PUT /api/v1/admin/universidades/{id}` |
-| M05 | `POST /api/v1/publicaciones/primera/terminos`, `POST /api/v1/publicaciones/primera/enviar`, `PUT /api/v1/unidades/{unitId}/servicios`, `PUT /api/v1/unidades/{unitId}/zona-reglas` |
-| M06 | `GET /api/v1/expedientes/mi-expediente`, `POST /api/v1/expedientes/mi-expediente/ine`, `POST /api/v1/expedientes/mi-expediente/comprobante`, `POST /api/v1/admin/expedientes/{id}/rechazar` |
-| M07 | `DELETE /api/v1/favoritos/{unitId}` |
-| M08 | `GET /api/v1/conversaciones` |
-| M09 | `PUT /api/v1/unidades/{unitId}/mantenimiento`, `DELETE /api/v1/unidades/{unitId}/mi-vinculo` |
-| M10 | `PUT /api/v1/unidades/{unitId}/renta/{periodo}`, `PUT /api/v1/unidades/{unitId}/renta/{periodo}/division` |
-| M13 | `PUT /api/v1/admin/cuentas/{accountId}` |
+| `PUT /api/v1/perfil/mi-universidad` | `ProfileEndpointTests.cs::CambiarMiUniversidad_SinSesion_DebeResponder401` |
+| `PUT /api/v1/admin/universidades/{id}` | `AdminUniversitiesEndpointTests.cs::Editar_SinPrivilegioAdmin_DebeResponder403` |
+| `POST /api/v1/publicaciones/primera/terminos` | `PublicationEndpointTests.cs::MenorDeEdad_NoPuedeCrearPropiedadNiAceptarTerminos` (403) |
+| `PUT /api/v1/unidades/{unitId}/servicios` | `PublicationEndpointTests.cs::OperacionesSobreRecursoAjeno_DebenResponder403` |
+| `PUT /api/v1/unidades/{unitId}/zona-reglas` | `PublicationEndpointTests.cs::OperacionesSobreRecursoAjeno_DebenResponder403` |
+| `PUT /api/v1/unidades/{unitId}/renta/{periodo}` | `RentEndpointTests.cs::Configurar_SinSesion_DebeResponder401` y `Configurar_UnidadAjena_DebeResponder403` |
+| `PUT /api/v1/unidades/{unitId}/renta/{periodo}/division` | `RentEndpointTests.cs::Dividir_SinSesion_DebeResponder401` y `Dividir_UnidadAjena_DebeResponder403` |
+| `PUT /api/v1/admin/cuentas/{accountId}` | `AdminCuentasEndpointTests.cs::Editar_SinPrivilegioAdministrativo_DebeResponder403` |
 
-Algunas de estas son públicas por diseño (`GET /universidades`, las de
-recuperación y reenvío, donde aplica rate limit y no 401/403). La búsqueda
-es por patrones: una prueba que arme la ruta desde una constante o un
-helper puede no detectarse, así que la lista puede tener falsos negativos.
-`docs/matriz-pruebas-endpoints.md` no se recalculó en esta revisión.
+- **Quedan 9 operaciones autenticadas sin prueba negativa 401/403/429**
+  (la autorización existe en código, pero no está acreditada por una prueba
+  por operación):
 
-**Estado:** Cumple con justificación.
+| Módulo | Operación | Cobertura existente (sin 401/403/429) |
+|---|---|---|
+| M05 | `POST /api/v1/publicaciones/primera/enviar` | `VerificationEndpointTests`: 422/404/200 |
+| M06 | `GET /api/v1/expedientes/mi-expediente` | `VerificationEndpointTests`: 404/200 |
+| M06 | `POST /api/v1/expedientes/mi-expediente/ine` | `VerificationEndpointTests`: 400/200 |
+| M06 | `POST /api/v1/expedientes/mi-expediente/comprobante` | `VerificationEndpointTests`: 400/200 |
+| M06 | `POST /api/v1/admin/expedientes/{id}/rechazar` | `VerificationEndpointTests`: 400/200, sin caso no-admin |
+| M07 | `DELETE /api/v1/favoritos/{unitId}` | `Favoritos_SinSesion_DebenResponder401` cubre GET/PUT; DELETE solo 404/204 |
+| M08 | `GET /api/v1/conversaciones` | `ChatEndpointTests`: 200, sin caso 401 |
+| M09 | `PUT /api/v1/unidades/{unitId}/mantenimiento` | `UnitOccupancyEndpointTests`: 400/200 |
+| M09 | `DELETE /api/v1/unidades/{unitId}/mi-vinculo` | `UnitOccupancyEndpointTests`: 404/200 |
+
+- **Tres falsos positivos del conjunto de 31:** `GET /exploracion/lista`,
+  `GET /exploracion/mapa` y `GET /unidades/{unitId}/tarjeta` son públicas y
+  sus métodos de prueba afirman `200/404`, no `401/403/429` para su propia
+  ruta. El `401` que el heurístico vio en el mismo método corresponde a
+  `GET /unidades/{unitId}/ficha`, que sí exige sesión y sí tiene prueba
+  negativa. Por eso estos tres pasan de "con prueba" a "sin prueba".
+- **Una operación con cobertura parcial:** `DELETE /api/v1/favoritos/{unitId}`
+  ya estaba en las 21; `Favoritos_SinSesion_DebenResponder401` cubre `GET` y
+  `PUT`, pero no el `DELETE`. Sigue pendiente y **no** debe sumarse otra vez
+  como si fuera un cuarto falso positivo externo a las 21.
+- **Otras 7 operaciones son públicas por diseño** y no cabe esperar un
+  `401/403` en ellas: `POST /auth/confirmacion-correo/reenvio`,
+  `POST /auth/recuperacion/solicitud`,
+  `POST /auth/recuperacion/confirmacion`, `GET /universidades`,
+  `GET /exploracion/lista`, `GET /exploracion/mapa` y
+  `GET /unidades/{unitId}/tarjeta`. Su control relevante es rate
+  limiting/anti-enumeración o validación de entrada, no autenticación.
+
+**Resultado reconciliado:** **36 de las 52** tienen al menos una prueba
+negativa 401/403/429; quedan **16 sin ella**, de las cuales **7 son públicas
+por diseño** y **9 autenticadas**. La aritmética correcta es
+`31 − 3 falsos positivos + 8 falsos negativos = 36`, y
+`21 − 8 + 3 = 16`; `52 − 31 − 8 = 13` no aplica porque los conjuntos 31/21
+no eran disjuntos respecto de la realidad. El 17 anterior sumaba otra vez
+`DELETE /favoritos/{unitId}`, que ya estaba dentro de las 21.
+Las 36 incluyen pruebas de **autenticación** (401), **autorización**
+(403), **BOLA/IDOR**, **rate limiting** (429) y **seguridad general**
+(rechazo a menor de edad, validaciones); una operación puede pertenecer a
+más de un tipo y no se suman. En el total de 80 operaciones, **64/80** tienen
+alguna prueba de seguridad dedicada (28 filas ya marcadas en la matriz + 36
+de las 52 con prueba negativa); no se afirma que las 64 sean todas
+negativas. El heurístico puede
+tener falsos negativos si una prueba arma la ruta desde una constante o un
+helper; por eso se registran los métodos y archivos concretos, no solo el
+conteo. La matriz se actualizó con esta revisión en
+`docs/matriz-pruebas-endpoints.md`.
+
+**Estado:** Cumple con justificación (cobertura negativa amplia, no
+exhaustiva; 9 operaciones autenticadas sin prueba negativa dedicada).
 
 ## 18. ¿Qué otras pruebas, además de las unitarias, de seguridad e integración, se realizaron?
 
@@ -711,19 +801,21 @@ igual que `SetAccountStatusService`, `DeleteAccountService` y
 
 ## 23. ¿Qué MCP (Model Context Protocols) se ocupan en el proyecto?
 
-**Respuesta:** Ninguno de terceros contra este repositorio ni contra
-infraestructura productiva. La automatización de navegador (Claude en
-Chrome) y las herramientas de archivos/shell del agente principal cubren el
-flujo real; si en el futuro se incorpora un MCP real, debe documentarse con
-la misma evidencia verificable, no antes.
+**Respuesta:** **NV (no verificado).** No hay evidencia versionada de ningún
+servidor MCP del proyecto ni de su uso efectivo contra este repositorio o
+infraestructura productiva. La automatización de navegador (Claude en Chrome)
+y las herramientas de archivos/shell de los agentes cubren el flujo real; no
+se instaló ni se declaró ningún MCP en esta sesión. Si en el futuro se
+incorpora uno, debe documentarse con evidencia verificable, no antes.
 
 **Evidencia:** el repositorio no tiene `.mcp.json` ni otra configuración de
 servidores MCP; de `.claude/` solo se versionan los 4 `SKILL.md` (`git
 ls-files .claude`); `docs/ia-desarrollo.md` §"MCP". Los conectores MCP que
 trae la app de Claude en la máquina de desarrollo (por ejemplo, Claude in
-Chrome) son del entorno del agente, no del proyecto.
+Chrome) son del entorno del agente, no del proyecto. No se pudo verificar
+uso efectivo, por eso NV y no "Cumple".
 
-**Estado:** Cumple.
+**Estado:** NV.
 
 ## 24. ¿Qué bases de datos se utilizan en el proyecto? ¿Son de tipo NoSQL?
 
@@ -943,8 +1035,9 @@ v1.12 (verificado desde el código de `f3940d7`):
 - **80/80** con prueba de integración (y las 6 de Swagger también);
   **79/80** con prueba unitaria (`GET /fotos/{photoRef}` es la excepción de
   arquitectura).
-- **59/80** con prueba dedicada de `401`/`403`/`429` en integración; 21 sin
-  ella (lista en la pregunta 17).
+- **64/80** con alguna prueba de seguridad dedicada en integración
+  (incluye 36 de las 52 con prueba negativa `401`/`403`/`429`); 16 sin prueba
+  negativa (7 públicas por diseño y 9 autenticadas; detalle en la pregunta 17).
 - **80/80** con spec en `specs/<módulo>/*.md`, verificado por
   `SpecsCoverageTests` y por el cruce ruta↔archivo de esta revisión.
 - Cobertura dinámica real, no solo por diseño: en el run `47233144396`
@@ -1044,6 +1137,70 @@ intentadas porque la fixture de CI no elevaba
 corrigió en PR #83 (`0e83ea8`); la corrida siguiente (`46588738711`) dio
 69/69 intentadas, 44/69 con 2xx, 0 `5xx` y 0 *bug buckets*.
 
+## Evidencias de producción y cadena de suministro (2026-12-04)
+
+Esta sección distingue **evidencia histórica acreditada** de **comprobaciones
+actuales**. No se realizó otro despliegue al redactarla; los datos de
+producción se contrastaron con los artefactos del run `47404272389`
+descargados en esta sesión (`azure-cd-evidence`, `trivy-container-scan`,
+`test-results`) y con `docs/azure-infraestructura.md`.
+
+### Paquete A (PR #95)
+
+- PR #95 MERGED; commit `c6382ffa64c9d1cfe9c56a966361bbed52b11141`.
+- CI de `main`: run `47300076470` (`success`).
+- CodeQL de `main`: run `47300076417` (`success`).
+- CD: run `47303943180` (`success`), primera imagen con
+  `aspnet:10.0.15` + `apt-get upgrade`.
+
+### Paquete B (PR #99)
+
+- PR #99 MERGED; commit productivo `f3940d7d0ea8fe5370e1089ef205df3f8037c25f`.
+- CI final del PR: run `47398267642` (`success`, head `ec91537`).
+- CI de `main`: run `47401729239` (`success`, head `f3940d7`).
+- CodeQL de `main`: run `47401729189` (`success`).
+- CD definitivo: run `47404272389` (`success`), revisión
+  `unihome-api--sha-47404272389-1`.
+
+### Producción acreditada
+
+| Dato | Valor |
+|---|---|
+| Commit | `f3940d7d0ea8fe5370e1089ef205df3f8037c25f` |
+| Resource group | `rg-unihome-dev` |
+| Container App | `unihome-api` |
+| ACR | `acrunihomedev` |
+| Región | East US |
+| Revisión | `unihome-api--sha-47404272389-1` |
+| Estado | `Healthy`; `/health/live` y `/health/ready` en 200 |
+| Réplicas | 1 (`min=1`, `max=1`); sin alta disponibilidad real |
+| CPU / memoria | 0.25 vCPU / 0.5 GiB; perfil Consumption |
+| Versión reportada | `1.11.0` |
+| IaC | Bicep (`infra/main.bicep`); Terraform no implementado |
+| Observabilidad | Application Insights + OpenTelemetry + Log Analytics |
+| Alertas | Sin `metricAlerts`/`actionGroups` acreditados en el resource group consultado |
+| Redundancia | No implementada (una réplica, sin zona redundante) |
+
+**Digest productivo:** `sha256:5fcdc8ce1083da1f184a5bafc4b9b725483966c8185002f849a70511ae636089`.
+**OCI config digest:** `sha256:80d275f0ed1d9b092ff141cc46ff392c545eb6194e9f89aa4d77e64eca413c13`.
+**OCI manifest digest:** `sha256:5594f6690956af6540af8351f6263f2b28de35f578e6abed1d3de962b64a0a64`.
+**SHA-256 del TAR:** `752f4ff9663d4b284fa7c8e84434260a7256116ce0a92a57ee522199706a2c02`.
+
+**SBOM:** CycloneDX **1.7**, **223 componentes**, SHA-256
+`23c3e80ded3201d91a15b89e1c074e3f32156fe183726ccb7e61565380fc156a`.
+**Trivy productivo:** CRITICAL **0**, HIGH **0**, MEDIUM **84**, LOW **12**.
+Los 84 MEDIUM y 12 LOW se conservan; no se ocultan ni se reclasifican.
+
+**Antecedente histórico de las 5 HIGH:** el reporte de la v1.11 (run
+`47233144396`, imagen `aspnet:10.0.14`) registró 5 hallazgos HIGH y 4 CVE
+únicas: CVE-2026-114146, CVE-2026-114147 y CVE-2026-114149 en el runtime
+ASP.NET Core 10.0.14 (3 hallazgos) y CVE-2026-109518 en `apt` y
+`libapt-pkg6.0t64` (2 hallazgos del mismo CVE). Ese es un **antecedente**;
+no es el estado vigente. El estado vigente es 0 CRITICAL / 0 HIGH en
+`f3940d7`, con el escaneo del run `47404272389`. El reporte histórico del
+run `47233144396` no se reconstruyó fila por fila en esta sesión: se conserva
+la cifra y la relación 5/4 documentada, y se marca la limitación.
+
 ## Arquitectura y infraestructura
 
 **Clean Architecture:** `Domain` sin dependencias externas, `Application`
@@ -1109,8 +1266,8 @@ Claude en Chrome), 4 skills del proyecto, candados `deny` en
 `.claude/settings.local.json` (no versionado) que impiden merges de PR, push
 a `main`, operaciones destructivas de git y cambios a la Container App de
 producción sin confirmación explícita caso por caso. Coautoría visible en
-`git log`: 35 commits con `Co-Authored-By` de Claude (24 `Claude Sonnet 5`,
-11 `Claude Opus 5.5`).
+`git log`: 37 commits con `Co-Authored-By` de Claude (24 `Claude Sonnet 5`,
+13 `Claude Opus 5.5`).
 `Memoria.md` como memoria institucional de incidentes reales.
 
 ## Incidentes con lo aprendido
@@ -1147,89 +1304,53 @@ verificable del Paquete B.
 | **Mutación con margen estrecho** | 60.34 % sobre un umbral mínimo de 60 % — margen de 0.34 puntos (60.90 % → 60.09 % → 60.34 %); un cambio pequeño sin pruebas puede romper el umbral | Job `Mutation Test (Stryker.NET, manual)`, run `47404272389` | Pendiente |
 | ~~**Semgrep no analiza C#**~~ (resuelto en `ci/semgrep-csharp-trivy`) | `Targets scanned: 0`: ninguna de las 48 reglas de `p/security-audit` aplica a los archivos de `src`/`tests`; el job pasa sin aportar análisis real | Job `Semgrep SAST`, run `47233144396` | Resuelto y desplegado (PR #95): `p/csharp` + `p/secrets`, **538/538 archivos C# de `src` analizados, 66 reglas sobre 550 archivos, 0 hallazgos** (run `47404272389`); gate de cobertura y fixtures en `tools/ci/semgrep_guard.py` y `tools/semgrep/` |
 | **SBOM y trazabilidad de imagen** | El Paquete B agrega SBOM CycloneDX del mismo tar escaneado, `image-identity.json` (SHA-256/engine ID/config digest/commit/run) y promoción por digest verificado contra ACR. Sigue sin firma cosign/attestation y el SBOM no se adjunta al manifiesto OCI | `.github/workflows/ci.yml:1065-1084`, `tools/ci/supply_chain.py`; run `47404272389` ("Identidad, escaneo y SBOM anotados; checksum generado") | SBOM e identidad: Cumple (validado en CI y desplegado). Firma cosign/attestation: Pendiente |
-| ~~**5 High en la imagen de producción**~~ (resuelto y desplegado) | Runtime ASP.NET Core 10.0.14 (3 CVE) y `apt` 2.8.3 (1 CVE), todas con corrección. El PR #95 subió a `aspnet:10.0.15` y aplicó `apt-get upgrade` | `Dockerfile:16`, `:26`; Trivy en `success` y despliegue en los runs `47303943180` y `47404272389` | Resuelto |
+| ~~**5 High en la imagen de producción**~~ (antecedente histórico, resuelto y desplegado) | Runtime ASP.NET Core 10.0.14 (3 CVE) y `apt` 2.8.3 (1 CVE, 2 paquetes), todas con corrección. El PR #95 subió a `aspnet:10.0.15` y aplicó `apt-get upgrade` | `Dockerfile:16`, `:26`; Trivy en `success` y despliegue en los runs `47303943180` y `47404272389` | Resuelto; no es el estado vigente |
 | ~~**Alertas de Dependabot desactivadas**~~ (ya activadas: `GET /dependabot/alerts` responde 200, 0 alertas) | El repositorio no tiene activadas las alertas de seguridad de Dependabot; solo hay PR de versión por `.github/dependabot.yml` | `gh api .../dependabot/alerts` → `403` en v1.11; `200` con 0 alertas en la lectura posterior (2026-12-03) | Resuelto |
 | **Swagger habilitado en producción** | `Api__EnableSwagger=true` en el despliegue actual; el valor recomendado fuera de una ventana autorizada es `false`; está protegido (login propio, CSRF, cookie `__Host-`) pero sigue siendo una superficie adicional sin una decisión formal de "dejarlo siempre encendido" | `infra/main.bicep:78`; `docs/sprint-01-hardening-cierre-20261129.md` §2 | Pendiente |
 | **ZAP y RESTler no corrieron sobre el código desplegado** (nuevo en v1.12) | Su última corrida es de `0c3afd9`; los PR #95 y #99 cambiaron controladores y validadores. `UNIHOME_ENABLE_ZAP` y `UNIHOME_ENABLE_RESTLER` están en `false` desde 2026-12-04T00:21Z | `gh variable list`; run `47404272389` (`skipped`) | Pendiente (re-ejecutar por `workflow_dispatch`) |
 | **`UNIHOME_ENABLE_AZURE_CD` quedó en `true`** (nuevo en v1.12) | Antes se regresaba a `false` tras cada despliegue; desde 2026-12-04T09:09Z sigue en `true`, así que el despliegue depende solo de `inputs.deploy_to_azure` y de la aprobación del environment `azure-dev` | `gh variable list` | Pendiente (decidir si se regresa a `false`) |
 | **Drift entre Bicep y configuración real** (nuevo en v1.12) | El código lee `Ai__*` (Gemini) y `Push__*` (Expo), que el Bicep no declara; el Bicep sí conserva `legacyAcrCredential` aunque el *pull* es por identidad | `infra/main.bicep:68-123`; `GeminiGenerativeAiClient.cs:172`; `appsettings.json:12` | Pendiente |
 | **Versión sin subir tras los PR #95 y #99** (nuevo en v1.12) | Producción reporta `X-UniHome-Version: 1.11.0` con tres imágenes distintas desde el 2026-12-04 | `Directory.Build.props`; `curl` a `/health/live` | Pendiente |
-| **21 operaciones sin prueba dedicada de 401/403/429** (nuevo en v1.12) | Solo tienen la cobertura dinámica de ZAP/RESTler | Pregunta 17 | Pendiente |
+| **9 operaciones autenticadas sin prueba negativa 401/403/429 dedicada** (corregido en el cierre) | La cifra de 21 del PR #100 incluía 8 operaciones que sí tienen prueba; quedan 9 autenticadas y 8 públicas por diseño. La autorización existe en código, pero no está acreditada por operación | Pregunta 17; `docs/matriz-pruebas-endpoints.md` §3 | Pendiente (cobertura de pruebas, no vulnerabilidad confirmada) |
 
 ## Cumplimiento OWASP ASVS Nivel 2
 
-Muestra representativa de **56 requisitos** de ASVS 4.0.3 Nivel 2,
-aplicables a una API REST, en los 11 capítulos relevantes (se excluyen V6,
-V10, V11, V15 por no tener verificaciones propias distintas de las ya
-cubiertas en V8/V9 o en el proceso de SAST/specs). **No es el checklist
-completo (~200 verificaciones)** — es deliberadamente una muestra de los
-puntos más determinantes para esta API, evaluados contra el código real.
+La matriz histórica de 56 requisitos ASVS 4.0.3 tenía identificadores y
+descripciones cruzados. Se corrigió contra el texto oficial del tag
+`v4.0.3`; el detalle completo, la trazabilidad de las 56 filas, las
+correcciones de identificadores y las limitaciones están en
+[`docs/auditoria-owasp.md`](auditoria-owasp.md) §2.
 
-**Metodología del porcentaje:** Cumple = 1 punto, Cumple con justificación/
-Parcial = 0.5 puntos, Pendiente/No cumple = 0 puntos. `(44×1 + 8×0.5 + 4×0) /
-56 = 48/56 = 85.7 %`.
+**Resultado recalculado:** 41 PASS, 8 PARTIAL, 6 FAIL, 1 N/A; 45.0 puntos
+sobre 55 requisitos aplicables = **81.82 %**. El N/A es 14.5.3 (CORS), con
+justificación verificable: la API no habilita CORS y el cliente es una app
+Android no navegador. El **85.71 %** histórico y el 65 % de la muestra
+provisional de 20 controles no se conservan como resultados acreditados.
 
-| # ASVS | Requisito (resumen) | Estado | Evidencia |
-|---|---|---|---|
-| 1.1.1 | SDLC con puntos de control de seguridad | Cumple | Spec-driven dev; `.claude/skills/revision-seguridad` |
-| 1.2.1 | Identidades únicas, sin credenciales compartidas entre componentes de distinta confianza | **No cumple** | `Memoria.md` incidente 1 (usuario Atlas compartido API/migrador, sin separar) |
-| 1.4.1 | Decisiones de control de acceso forzadas en servidor | Cumple | `AdminAccessChecker` revalida `Admin__AccountIds` |
-| 1.5.1 | Un único control de validación de entradas reutilizado | Cumple | DTOs `record` + validadores centralizados |
-| 1.6.1 | Política de gestión de claves documentada | Parcial | Rotación de clave de documentos sí; clave de firma JWT sin rotación |
-| 1.7.1 | Registro centralizado y resistente a manipulación | Parcial | App Insights recién agregado (2026-11-30), sin alertas |
-| 1.9.1 | Arquitectura de comunicaciones documentada | Cumple | `docs/azure-infraestructura.md` |
-| 1.14.1 | Segregación de componentes por nivel de confianza | Cumple | Clean Architecture + `ArchitectureTests` |
-| 2.1.1 | Contraseña mínima de 12 caracteres | **No cumple** | `RegisterAccountService.cs:13` (`MinPasswordLength = 8`) |
-| 2.1.7 | Sin truncar la contraseña | Cumple | `MaxPasswordLength = 128`, respetada entera |
-| 2.1.9 | Sin reglas de rotación periódica forzada | Cumple | No existe expiración de contraseña por tiempo |
-| 2.2.1 | Antiautomatización en autenticación | Cumple | Rate limit login/registro (umbrales provisionales) |
-| 2.4.1 | Hash de contraseña aprobado (PBKDF2/bcrypt/Argon2) | Cumple | `AspNetCorePasswordHasher` (PBKDF2-HMACSHA256) |
-| 2.5.1 | Recuperación de contraseña segura, de un solo uso | Cumple | Token opaco 256 bits, hash SHA-256, TTL 30 min |
-| 2.5.5 | Revocar otras sesiones al recuperar contraseña | Cumple | `ConfirmPasswordResetService` revoca todas las sesiones |
-| 3.2.1 | Tokens de sesión impredecibles (256 bits) | Cumple | Refresh token opaco de 256 bits |
-| 3.2.3 | Tokens de sesión almacenados de forma segura (hash) | Cumple | SHA-256 del refresh en Mongo |
-| 3.3.1 | Logout invalida la sesión en servidor | Cumple | Revocación + denylist |
-| 3.3.2 | Acciones sensibles revocan todas las sesiones | Cumple | Suspender/eliminar/reset de contraseña |
-| 3.5.2 | Sin tokens de sesión sensibles en la URL | Cumple | Solo cabecera `Authorization: Bearer` |
-| 4.1.1 | Puntos de aplicación confiables, denegar por defecto | Cumple | `[Authorize]`; allowlist vacía deniega todo `/admin/*` |
-| 4.1.3 | Principio de mínimo privilegio | Parcial | Autoedición de admin no bloqueada (autosuspensión sí) |
-| 4.2.1 | Protección contra IDOR/BOLA en datos/funciones sensibles | Parcial | Prueba dedicada de `401`/`403` en 59 de las 80 operaciones; 21 sin ella (pregunta 17) |
-| 4.2.2 | Control de acceso a nivel de registro forzado en servidor | Cumple | `accountId` del claim, nunca del cliente |
-| 4.3.1 | MFA o paso adicional en interfaces administrativas | **No cumple** | Solo allowlist de `accountId`, sin segundo factor |
-| 5.1.1 | Validación de entradas en servidor, en todas las entradas | Cumple | DTOs + validadores |
-| 5.1.3 | Validación contra especificaciones positivas/allowlist | Cumple | Enums estrictos, `record` explícitos |
-| 5.2.3 | Nombres de archivo/ruta de usuario saneados | Cumple | `PhotoReference` opaco, nunca ruta real |
-| 5.3.3 | Codificación de salida para prevenir XSS | Cumple | API JSON; sin render HTML de datos de usuario (salvo Swagger, con CSP propia) |
-| 5.5.3 | Deserialización segura | Cumple | `System.Text.Json`, sin deserialización insegura |
-| 7.1.1 | Sin información sensible en logs | Cumple | Confirmado, incl. fix del log de bitácora sin ids |
-| 7.1.2 | Sin información sensible en respuestas de error | Cumple | `ProblemDetails` genérico |
-| 7.4.1 | Mensajes de error genéricos, sin *stack traces* al cliente | Cumple | `GlobalExceptionHandler` |
-| 7.4.3 | Lógica de manejo de errores centralizada | Cumple | `GlobalExceptionHandler.cs` |
-| 8.1.1 | Control de acceso a datos sensibles en reposo | Parcial | Documentos con AES-256-GCM; campos básicos de `cuentas` sin cifrado de campo |
-| 8.2.1 | Sin datos sensibles cacheados sin intención | Cumple | `Cache-Control: no-store` en datos privados |
-| 8.3.4 | Datos sensibles solo por canal cifrado | Cumple | HTTPS forzado en el *ingress* |
-| 8.3.7 | Minimizar parámetros/cookies con datos sensibles | Cumple | Cookies mínimas, solo las necesarias |
-| 9.1.1 | TLS para toda la conectividad, sin *fallback* inseguro | Cumple | `allowInsecure: false` |
-| 9.1.2 | Solo *cipher suites* fuertes y modernas | Cumple | Gestionado por el certificado administrado de Azure |
-| 9.1.3 | Versiones antiguas/débiles de TLS deshabilitadas | Cumple | Gestionado por la plataforma (Container Apps) |
-| 12.1.1 | Límites de tamaño de archivo aplicados | Cumple | `RequestSizeLimit`, límite de 5 MB en fotos |
-| 12.2.1 | Archivos subidos escaneados contra malware | **No cumple** | Validación de firma, integridad (`ImageContentInspector`, Paquete B) y tamaño, sin AV/sandbox |
-| 12.3.1 | Nombre/ruta de archivo de usuario no usado directamente | Cumple | `storageKey`/`PhotoReference` opacos |
-| 12.5.2 | Archivos servidos vía proxy seguro, no acceso directo | Cumple | Proxy autenticado de Cloudinary |
-| 13.1.1 | Todos los endpoints de la API usan el mismo esquema de auth/control de acceso | Cumple | Policies consistentes, `[Authorize]` |
-| 13.1.4 | La URL de la API no incluye información sensible | Parcial | Hallazgo ZAP: correo en `?buscar=` (ver justificación en DAST) |
-| 13.2.1 | Se exige *content-type*/esquema de la solicitud | Cumple | Contratos OpenAPI/`record` |
-| 13.2.3 | Se valida *content-type* contra *Accept* | Cumple | *Model binding* de ASP.NET Core |
-| 13.4.1 | Límite de consumo de recursos por endpoint | Cumple | Rate limiting (umbrales provisionales) |
-| 14.1.2 | Sin cuentas por defecto/de ejemplo en producción | Cumple | Cuentas sintéticas solo en CI efímero |
-| 14.2.1 | Dependencias libres de vulnerabilidades conocidas | Cumple | NuGet: `dependency-scan`, 0 High/Critical. Imagen desplegada (`f3940d7`, `aspnet:10.0.15`): Trivy sin CRITICAL/HIGH con corrección (run `47404272389`). En la v1.11 estaba en Parcial por las 5 HIGH de `aspnet:10.0.14` (ver pregunta 4) |
-| 14.3.2 | Errores detallados deshabilitados en producción | Parcial | `ProblemDetails` genérico sí, pero Swagger (con su propio riesgo de superficie) sigue habilitado en producción sin decisión formal |
-| 14.3.3 | Cabeceras de seguridad HTTP presentes | Cumple | HSTS, CSP, `X-Content-Type-Options`, `X-Frame-Options` |
-| 14.4.1 | El servidor no revela información de versión/stack innecesaria | Parcial | `X-UniHome-Version` y cabecera `Server: Kestrel` visibles (confirmado por ZAP) |
-| 14.5.1 | CORS configurado de forma restrictiva | Cumple | Sin CORS (cliente único no-navegador, decisión documentada) |
+**Lo que esto no significa:** no es una certificación ASVS L2, no es el
+checklist completo (~200 verificaciones) y no convierte el 82 % de DevSecOps
+en un porcentaje ASVS. Son métricas distintas y se presentan separadas.
 
-**Total (producción, `f3940d7`): 44 Cumple, 8 Parcial, 4 No cumple → 48/56 = 85.7 %.**
-(Historial: 84.8 % con la imagen `0c3afd9` de la v1.11, por 14.2.1 en Parcial.)
+---
+
+## Referencias verificables
+
+- PR #95: <https://github.com/unihome0412/unihome-backend/pull/95>
+- PR #99: <https://github.com/unihome0412/unihome-backend/pull/99>
+- PR #100: <https://github.com/unihome0412/unihome-backend/pull/100>
+- Commit Paquete A: `c6382ffa64c9d1cfe9c56a966361bbed52b11141`
+- Commit productivo: `f3940d7d0ea8fe5370e1089ef205df3f8037c25f`
+- CI `main` Paquete A: <https://github.com/unihome0412/unihome-backend/actions/runs/47300076470>
+- CodeQL Paquete A: <https://github.com/unihome0412/unihome-backend/actions/runs/47300076417>
+- CD Paquete A: <https://github.com/unihome0412/unihome-backend/actions/runs/47303943180>
+- CI final PR #99: <https://github.com/unihome0412/unihome-backend/actions/runs/47398267642>
+- CI `main` Paquete B: <https://github.com/unihome0412/unihome-backend/actions/runs/47401729239>
+- CodeQL Paquete B: <https://github.com/unihome0412/unihome-backend/actions/runs/47401729189>
+- CD productivo: <https://github.com/unihome0412/unihome-backend/actions/runs/47404272389>
+- Run histórico DAST/RESTler: <https://github.com/unihome0412/unihome-backend/actions/runs/47233144396>
+- Artefactos del run productivo: <https://github.com/unihome0412/unihome-backend/actions/runs/47404272389/artifacts>
+- Auditoría OWASP API/ASVS: [`docs/auditoria-owasp.md`](auditoria-owasp.md)
+- Matriz de pruebas: [`docs/matriz-pruebas-endpoints.md`](matriz-pruebas-endpoints.md)
 
 ---
 

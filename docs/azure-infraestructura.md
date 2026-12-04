@@ -21,6 +21,34 @@ con `az resource list --resource-group rg-unihome-dev` el 2026-11-27, y
 reconfirmado tras agregar Application Insights el 2026-11-30): ni un
 Application Gateway/Front Door independiente, ni una cuenta de CDN de Azure.
 
+## Estado vigente del despliegue (2026-12-04)
+
+El inventario anterior describe el grupo; este bloque fija la revisión
+productiva y evita confundir el HEAD documental de `main` con la imagen
+desplegada.
+
+| Dato | Valor |
+|---|---|
+| Commit desplegado | `f3940d7d0ea8fe5370e1089ef205df3f8037c25f` |
+| Revisión | `unihome-api--sha-47404272389-1` |
+| Estado | `Healthy`; `/health/live` y `/health/ready` en 200 |
+| Réplicas | 1 (`min=1`, `max=1`), `activeRevisionsMode=Single` |
+| CPU / memoria | 0.25 vCPU / 0.5 GiB, perfil Consumption |
+| Versión reportada | 1.11.0 (`X-UniHome-Version`) |
+| Imagen | `acrunihomedev.azurecr.io/unihome-api@sha256:5fcdc8ce...` |
+| Digest de configuración OCI | `sha256:80d275f0ed1d9b092ff141cc46ff392c545eb6194e9f89aa4d77e64eca413c13` |
+| Digest de manifiesto OCI | `sha256:5594f6690956af6540af8351f6263f2b28de35f578e6abed1d3de962b64a0a64` |
+| IaC | Bicep; Terraform no implementado |
+| Observabilidad | Application Insights + OpenTelemetry + Log Analytics |
+| Alertas | Sin `metricAlerts`/`actionGroups` acreditados |
+| Redundancia | No implementada; una réplica, sin zona redundante |
+
+**Trivy de la imagen desplegada:** 0 CRITICAL, 0 HIGH, 84 MEDIUM, 12 LOW.
+**SBOM:** CycloneDX 1.7, 223 componentes. **Antecedente histórico:** las 5
+HIGH de `aspnet:10.0.14` (4 CVE únicas) están corregidas y desplegadas; no
+son el estado vigente. No se realizó otro despliegue al escribir esta
+sección.
+
 ## Balanceador de carga: el ingress de Container Apps
 
 UniHome no tiene un Application Gateway ni un Front Door propio. El punto de
