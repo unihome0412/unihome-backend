@@ -435,14 +435,10 @@ el mismo bloque.
 | Endpoint(s) | Unitaria | Integración | Seguridad dedicada |
 |---|---|---|---|
 | `GET /api/v1/fotos/{photoRef}` | **Falta** (lógica en el controlador) | Sí | Falta (solo ZAP/RESTler) |
-| `POST /api/v1/exploracion/busqueda-ia`, `POST /api/v1/asistente/redaccion-espacio` | Sí (`AiAssistantServicesTests`, `GeminiGenerativeAiClientTests`) | Sí (`AiAssistantEndpointTests`) | Falta (solo ZAP/RESTler, que reciben `503` porque CI no tiene clave de Gemini) |
+| `POST /api/v1/exploracion/busqueda-ia`, `POST /api/v1/asistente/redaccion-espacio` | Sí (`AiAssistantServicesTests`, `GeminiGenerativeAiClientTests`) | Sí (`AiAssistantEndpointTests`) | Sí (`401` sin sesión, `503` sin filtrar secretos, `400`/`429` por rate limit en `AiAssistantEndpointTests`) |
 | Las 6 de Swagger (`/swagger/login`, `/swagger/logout`, `/api/v1/auth/swagger-session`) | **Falta** | Sí (`SwaggerAccessTests`) | Sí (`SwaggerAccessTests`, `SwaggerForwardedHeadersTests`) |
 | Resto de operaciones sin fila "Seguridad dedicada" en la matriz (p. ej. M06 verificación, M08 chat, M10 renta, M11 reparaciones, M12 notificaciones, M13 administración) | Sí | Sí | Falta prueba dedicada; solo cobertura dinámica ZAP/RESTler |
 | Las 80 operaciones | — | — | **Pact (contrato de consumidor): falta en las 80** |
-
-Nota: `docs/matriz-pruebas-endpoints.md` todavía no tiene filas para los 2
-endpoints de IA (tiene 78 filas aunque declara 80 operaciones); ambos sí
-tienen spec y pruebas, como muestra la tabla.
 
 **Estado:** Cumple con justificación.
 
@@ -735,8 +731,6 @@ v1.11:
   `SpecsCoverageTests` y por el cruce ruta↔archivo de esta revisión.
 - Cobertura dinámica real, no solo por diseño: en el run `47233144396`
   ZAP visitó **80/80** operaciones y RESTler intentó **80/80**.
-- La matriz tiene 78 filas: le faltan los 2 endpoints de IA (que sí tienen
-  spec, unitarias e integración).
 
 ## Resultados de seguridad (CodeQL, Semgrep, SonarCloud, Gitleaks, Dockle, ZAP, RESTler, OWASP API Top 10)
 
@@ -925,7 +919,6 @@ despliegue de v1.9.0 (estado de la base, no de la migración objetivo).
 | **Semgrep no analiza C#** | `Targets scanned: 0`: ninguna de las 48 reglas de `p/security-audit` aplica a los archivos de `src`/`tests`; el job pasa sin aportar análisis real | Job `Semgrep SAST`, run `47233144396` | Pendiente (usar un ruleset con reglas C# o retirar el job) |
 | **Sin análisis de CVE, SBOM ni firma de la imagen** | La imagen se publica en ACR sin Trivy/Grype, sin SBOM y sin cosign; Dockle solo hace lint de buenas prácticas | `.github/workflows/*` (0 coincidencias) | Pendiente |
 | **Alertas de Dependabot desactivadas** | El repositorio no tiene activadas las alertas de seguridad de Dependabot; solo hay PR de versión por `.github/dependabot.yml` | `gh api .../dependabot/alerts` → `403 Dependabot alerts are disabled` (2026-12-03) | Pendiente |
-| **Matriz de pruebas desactualizada** | `docs/matriz-pruebas-endpoints.md` declara 80 operaciones pero tiene 78 filas: faltan `POST /exploracion/busqueda-ia` y `POST /asistente/redaccion-espacio` | `docs/matriz-pruebas-endpoints.md` | Pendiente (solo documentación) |
 | **Swagger habilitado en producción** | `Api__EnableSwagger=true` en el despliegue actual; el valor recomendado fuera de una ventana autorizada es `false`; está protegido (login propio, CSRF, cookie `__Host-`) pero sigue siendo una superficie adicional sin una decisión formal de "dejarlo siempre encendido" | `docs/sprint-01-hardening-cierre-20261129.md` §2 | Pendiente |
 
 ## Cumplimiento OWASP ASVS Nivel 2
