@@ -18,6 +18,7 @@ OPTIONAL = {
     "cloudinary-integration": ("UNIHOME_ENABLE_CLOUDINARY_INTEGRATION", {"workflow_dispatch"}),
     "docker-build": ("UNIHOME_ENABLE_DOCKER", {"pull_request", "push", "workflow_dispatch"}),
     "container-lint": ("UNIHOME_ENABLE_DOCKER", {"pull_request", "push", "workflow_dispatch"}),
+    "container-scan": ("UNIHOME_ENABLE_DOCKER", {"pull_request", "push", "workflow_dispatch"}),
     "container-smoke": ("UNIHOME_ENABLE_DOCKER", {"pull_request", "push", "workflow_dispatch"}),
     "dast-zap": ("UNIHOME_ENABLE_ZAP", {"workflow_dispatch"}),
     "restler-fuzzing": ("UNIHOME_ENABLE_RESTLER", {"workflow_dispatch"}),

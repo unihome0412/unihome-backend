@@ -30,19 +30,33 @@ class GateTests(unittest.TestCase):
             "detect-changes", "dependency-scan", "secret-scan", "semgrep-sast", "build-test", "contract-test")}
         needs["docker-build"] = {"result": "skipped"}
         needs["container-lint"] = {"result": "skipped"}
+        needs["container-scan"] = {"result": "skipped"}
         needs["container-smoke"] = {"result": "skipped"}
         _, issues = evaluate(needs, True, {"UNIHOME_ENABLE_DOCKER": "true"}, "pull_request")
-        self.assertEqual(3, len(issues))
+        self.assertEqual(4, len(issues))
 
     def test_container_smoke_exitoso_cumple(self):
         needs = self._base_needs()
         needs["docker-build"] = {"result": "success"}
         needs["container-lint"] = {"result": "success"}
+        needs["container-scan"] = {"result": "success"}
         needs["container-smoke"] = {"result": "success"}
         required, issues = evaluate(
             needs, True, {"UNIHOME_ENABLE_DOCKER": "true"}, "pull_request")
         self.assertEqual([], issues)
         self.assertIn("container-smoke", required)
+        self.assertIn("container-scan", required)
+
+    def test_container_scan_fallido_bloquea(self):
+        needs = self._base_needs()
+        needs["docker-build"] = {"result": "success"}
+        needs["container-lint"] = {"result": "success"}
+        needs["container-scan"] = {"result": "failure"}
+        needs["container-smoke"] = {"result": "success"}
+        _, issues = evaluate(
+            needs, True, {"UNIHOME_ENABLE_DOCKER": "true"}, "pull_request")
+        self.assertEqual(1, len(issues))
+        self.assertIn("container-scan", issues[0])
 
     def test_fallo_en_prueba_obligatoria_bloquea(self):
         needs = {x: {"result": "success"} for x in (

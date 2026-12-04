@@ -11,6 +11,11 @@ incluido `deploy-azure`) y de una corrida local de `dotnet test` + `pytest
 tools/ci` sobre el mismo commit. Las cifras de la versión anterior (commit
 `f3c9435`, runs `46580999014`/`46588738711`, 69 operaciones) quedan
 superadas por esta.
+**Actualización 2026-12-03 (rama `ci/semgrep-csharp-trivy`):** Semgrep con
+reglas de C#, escaneo de la imagen con Trivy, corrección de la imagen base,
+estado de Dependabot/dependency graph y recálculo de ASVS. Estos puntos se
+verificaron con Semgrep 1.188.0 y Trivy 0.77.0 en local sobre esa rama y con
+el CI de su PR; el resto de cifras siguen siendo las del run `47233144396`.
 **Alcance:** solo backend (`unihome-backend`). No se escribió nada en Azure
 ni en MongoDB Atlas al redactar este documento; no se hizo merge ni push a
 `main`; no se muestra ningún secreto.
@@ -83,20 +88,31 @@ deliberada de los puntos más relevantes para esta API. Ver la tabla completa
 en la sección **"Cumplimiento OWASP ASVS Nivel 2"** más abajo, con 44
 cumplidos, 8 parciales y 4 no cumplidos.
 
-**Lectura DevSecOps (pipeline + operación), revisión v1.11: ≈80 %.** El
-85.7 % mide controles de aplicación (ASVS). Si se suman los controles de la
-cadena DevSecOps que todavía faltan, la cifra honesta baja a ≈80 %: no hay
-análisis de CVE de la imagen de contenedor (Trivy/Grype — Dockle solo hace
-*lint*), ni SBOM, ni firma de imagen (cosign); los secretos viven en
-Container Apps y no en Key Vault; no hay alertas de Azure Monitor; el DAST
-es solo pasivo; Semgrep recorre 549 archivos con 48 reglas pero reporta
-`Targets scanned: 0` / `Ran 48 rules on 0 files` (ninguna regla de
-`p/security-audit` aplica a los archivos C# de `src`/`tests`, así que en la
-práctica el SAST de C# lo hacen CodeQL y SonarCloud); y las alertas de Dependabot están
-desactivadas en el repositorio (`gh api .../dependabot/alerts` → `403
-Dependabot alerts are disabled`; Dependabot solo abre PR de versión vía
-`.github/dependabot.yml`). Es una estimación cualitativa, no una métrica de
-herramienta.
+**Recálculo 2026-12-03 (sin inflar):** el número **no sube**. Semgrep con
+reglas de C#, Trivy y las alertas de Dependabot son controles del proceso
+DevSecOps, no requisitos de la muestra ASVS, así que ningún requisito cambia
+de estado por ellos. El único requisito afectado es **14.2.1**
+(dependencias sin vulnerabilidades conocidas), y en sentido contrario:
+Trivy mostró que la imagen desplegada (`aspnet:10.0.14`) tenía **5 HIGH con
+corrección disponible**, que el escaneo de paquetes NuGet no veía. Por eso:
+
+- **Producción hoy** (imagen `0c3afd9`, runtime 10.0.14): 14.2.1 pasa a
+  **Parcial** → `(43×1 + 9×0.5 + 4×0) / 56 = 47.5/56 =` **84.8 %**.
+- **Código de esta rama** (imagen con `aspnet:10.0.15` + `apt-get upgrade`,
+  0 CRITICAL/HIGH con corrección): 14.2.1 vuelve a **Cumple** → **85.7 %**.
+  Solo vale para producción una vez que esa imagen se despliegue.
+
+El 85.7 % publicado antes sobreestimaba la producción, porque 14.2.1 se
+marcó como cumplido sin escanear la imagen.
+
+**Lectura DevSecOps (pipeline + operación): ≈80 % → ≈83 % con esta rama.**
+El porcentaje ASVS mide controles de aplicación. En la revisión v1.11 la
+cadena DevSecOps tenía tres huecos que esta rama cierra: Semgrep no
+analizaba ningún archivo C# (`Targets scanned: 0`), la imagen no tenía
+análisis de CVE y las alertas de Dependabot estaban desactivadas (ya
+activadas, ver pregunta 5). Siguen faltando SBOM y firma de imagen, secretos
+en Key Vault, alertas de Azure Monitor y DAST activo. Es una estimación
+cualitativa, no una métrica de herramienta.
 
 **Estado:** Cumple con justificación (no es 100 % — ver tabla con los
 requisitos específicos que no se cumplen).
@@ -108,12 +124,14 @@ requisitos específicos que no se cumplen).
 | Categoría | Herramienta | Evidencia |
 |---|---|---|
 | SAST | CodeQL (workflow propio `.github/workflows/codeql.yml` + GitHub Advanced Security *Default setup*, "CodeQL ×2") | `gh api repos/unihome0412/unihome-backend/code-scanning/alerts?state=open` → `0` (2026-12-03); corrigidas 2 *high-severity* en commit `396f352` |
-| SAST | Semgrep (`p/security-audit`) | Job `Semgrep SAST`, run `47233144396`: "0 findings", **pero `Targets scanned: 0`** — ninguna de las 48 reglas aplica a C#; aporta poco hoy (ver pregunta 4) |
+| SAST | Semgrep (`p/security-audit` + `p/csharp` + `p/secrets`, sin filtro de severidad: cualquier hallazgo falla) | Antes: `Targets scanned: 0` (run `47233144396`). Con esta rama, en local: **66 reglas (27 de C#) sobre 549 archivos de `src`, 0 hallazgos** en cualquier severidad; `tests/` queda fuera por el `.semgrepignore` por defecto. 6 archivos se analizan de forma parcial porque Semgrep no reconoce sintaxis C# reciente (cadenas `$"""`, `partial class Program`). El job ahora falla si analiza 0 archivos `.cs` |
 | SAST + calidad | SonarCloud (.NET + Python) | Quality Gate `OK` (API pública de SonarCloud, 2026-12-01T05:13Z, revisión `f3c9435`); `new_coverage=90.4 %` (umbral >80 %); `new_security_hotspots=0`; **pero 20 `new_violations`** (5 `BLOCKER` de falso positivo `S2699` — "Add at least one assertion" en pruebas que sí aseveran pero vía helpers propios, no `Assert` directo — y 15 `INFO` de estilo `CA18xx`/`ASP0015`/`SYSLIB1045`) — contradice la convención de "0 avisos nuevos" documentada en sprints anteriores, ver sección de riesgos |
 | Gestión de secretos | Gitleaks (historial completo, 8.30.1 fijado por checksum) | Job `Gitleaks`, run `47233144396`: "no leaks found"; `.gitleaks.toml`/`.gitleaksignore` con *allowlist* acotado por regla+patrón+ruta (`Memoria.md` incidentes 4 y 5) |
 | Gestión de secretos | User Secrets / variables de entorno de Container Apps, nunca en el repo | `Memoria.md` incidente 5 (única vez que falló: credencial en `scratch/`, rotada y `scratch/` en `.gitignore` desde entonces) |
 | Dependencias vulnerables (SCA) | `dotnet list package --vulnerable --include-transitive` (bloquea High/Critical) | Job `Dependencias vulnerables`, run `47233144396`: "Sin vulnerabilidades High/Critical en dependencias directas o transitivas" |
 | Contenedor | Dockle (lint de imagen) + Container Smoke | Jobs `Docker Container Lint` y `Container Smoke`, run `47233144396`: éxito |
+| Contenedor (CVE) | Trivy 0.77.0 (binario fijado por SHA-256), job `container-scan`: falla con CRITICAL/HIGH que tengan corrección disponible (`--ignore-unfixed`); reporte completo de todas las severidades como artefacto | Imagen de `main` (`aspnet:10.0.14`): **5 HIGH con corrección** — CVE-2026-114146, CVE-2026-114147 y CVE-2026-114149 en `Microsoft.AspNetCore.App.Runtime` 10.0.14 (corregidas en 10.0.15) y CVE-2026-109518 en `apt`/`libapt-pkg6.0t64` 2.8.3 (corregida en 2.8.4ubuntu0.1). Con esta rama (`aspnet:10.0.15`, `sdk:10.0.404`, `apt-get upgrade`): **0 CRITICAL, 0 HIGH**; quedan 84 MEDIUM y 12 LOW, todas sin corrección publicada |
+| Dependencias (GitHub) | Dependabot alerts + dependency graph + PR de versión (`.github/dependabot.yml`) | Lectura 2026-12-03: `GET /dependabot/alerts` responde `200` con 0 alertas (en la revisión v1.11 respondía `403 Dependabot alerts are disabled`), y `GET /dependency-graph/sbom` devuelve 29 paquetes (NuGet + GitHub Actions). La configuración de *security updates* no se pudo leer: la cuenta usada no es admin del repositorio |
 | DAST | OWASP ZAP baseline pasivo | Job `dast-zap`, run `47233144396`: WARN, 80/80 operaciones visitadas, ver sección dedicada abajo |
 | Fuzzing de API | RESTler | Job `restler-fuzzing`, run `47233144396`: WARN, 80/80 intentadas, ver sección dedicada abajo |
 | Mutación | Stryker.NET | Job `Mutation Test`, run `47233144396`: **60.09 %** (umbral mínimo 60 %, margen de 0.09 puntos) |
@@ -146,15 +164,10 @@ requisitos específicos que no se cumplen).
   nativos de Container Apps, no en Azure Key Vault (`infra/main.bicep`,
   `secretDefinitions`; `docs/sprint-01-hardening-cierre-20261129.md` §2,
   fila "Secretos").
-- **Cadena de suministro del contenedor (OWASP SCVS / Top 10 CI/CD):** no hay
-  análisis de CVE de la imagen (Trivy/Grype), ni SBOM (Syft/CycloneDX), ni
-  firma/atestación de la imagen (cosign) antes de publicarla en el ACR —
-  `grep -iE "trivy|grype|syft|cosign|sbom" .github/workflows/*` → 0
-  coincidencias.
-- **SAST de C# con Semgrep sin efecto real:** `Targets scanned: 0` (ver
-  pregunta 4); el SAST efectivo de C# depende de CodeQL y SonarCloud.
-- **Alertas de Dependabot desactivadas** en la configuración del repositorio
-  (solo PR de versión vía `.github/dependabot.yml`).
+- **Cadena de suministro del contenedor (OWASP SCVS / Top 10 CI/CD):** ya
+  hay análisis de CVE con Trivy, pero no hay SBOM de la imagen
+  (Syft/CycloneDX) ni firma/atestación (cosign) antes de publicarla en el
+  ACR.
 
 **Estado:** Cumple con justificación.
 
@@ -176,7 +189,7 @@ fintech/bancario real (PCI-DSS, ASVS Nivel 3, o equivalente):
 - Sin alertas/`action groups` configurados en Azure Monitor
   (`docs/sprint-01-hardening-cierre-20261129.md` §2).
 - DAST solo pasivo, nunca activo, en CI.
-- Sin análisis de CVE, SBOM ni firma de la imagen de contenedor.
+- Sin SBOM ni firma de la imagen de contenedor.
 
 Lo que sí está al nivel esperado de un backend serio (no fintech, pero
 cuidado): Clean Architecture con capas verificadas por prueba, fail-closed
@@ -189,8 +202,14 @@ PR sensible, y una bitácora de auditoría administrativa (M13-001).
 
 ## 7. ¿Existen vulnerabilidades críticas en la aplicación según las mejores prácticas de DevSecOps? ¿Cuáles son?
 
-**Respuesta:** No, ninguna **Critical** o **High** abierta hoy en las
-herramientas que las detectarían:
+**Respuesta:** No hay ninguna **Critical**. **Sí hay 5 High en la imagen
+que corre en producción**, encontradas al agregar Trivy: tres CVE del
+runtime ASP.NET Core 10.0.14 y una de `apt`, todas con corrección
+disponible. Esta rama las corrige (imagen con 0 CRITICAL/HIGH); producción
+queda expuesta hasta que se despliegue una imagen construida desde ella.
+Detalle en la pregunta 5, fila "Contenedor (CVE)".
+
+En el resto de herramientas no hay Critical ni High abiertas:
 
 - CodeQL: 0 alertas abiertas (`gh api .../code-scanning/alerts?state=open`
   → `0`, 2026-12-03).
@@ -207,7 +226,7 @@ herramientas que las detectarían:
 **Riesgos no críticos que siguen abiertos** (detalle en "Riesgos y
 pendientes"): Swagger habilitado en producción (`Api__EnableSwagger=true`,
 protegido por login propio); panel `/admin/*` sin MFA; contraseña mínima de
-8 caracteres; imagen de contenedor sin análisis de CVE.
+8 caracteres; 84 MEDIUM y 12 LOW en la imagen sin corrección publicada.
 
 **Único hallazgo histórico Critical real:** la credencial de MongoDB Atlas
 expuesta en texto plano en `scratch/update_passwords.py` (commit `0d7ba2a`),
@@ -215,8 +234,9 @@ ya **rotada** (inválida) y eliminada del árbol de trabajo en PR #64. Sigue
 siendo recuperable en el historial de git (no se reescribió el historial) —
 riesgo residual documentado, no oculto, en `Memoria.md` incidente 5.
 
-**Estado:** Cumple con justificación (0 vulnerabilidades críticas abiertas
-hoy; 1 histórica, ya mitigada por rotación, con residuo documentado en git
+**Estado:** Pendiente hasta desplegar la imagen corregida (0 críticas
+abiertas, 5 High en producción con corrección lista en esta rama; 1
+histórica, ya mitigada por rotación, con residuo documentado en git
 history).
 
 ## 8. ¿Qué herramientas de mejores prácticas de DevSecOps se usan en Integración Continua (CI)?
@@ -231,19 +251,22 @@ Pact inventado), Docker Build + Dockle (lint) + Container Smoke (imagen real
 con control negativo de `Proxy__KnownProxies`), MongoDB efímero real (no
 *mocks*), Mutation Testing (Stryker.NET), DAST (OWASP ZAP baseline), RESTler
 Fuzzing, PR Quality Gate (consolida todos los anteriores, *skipped* ≠
-*passed*) y Hardening Report. Además: Dependabot (PR de versiones,
+*passed*) y Hardening Report. Desde la rama `ci/semgrep-csharp-trivy`:
+Semgrep con `p/csharp` + `p/secrets` y **Container Scan (Trivy)** sobre la
+imagen construida, ambos obligatorios en el PR Quality Gate. Además: Dependabot (PR de versiones,
 `.github/dependabot.yml`), Cloudinary Integration (manual, credenciales
 dedicadas), Pact (desactivado hasta tener contratos reales) y el workflow
 `ocr-documental.yml` (OCR real con Tesseract).
 
 **Nota operativa:** en `push`/`pull_request` corren los controles base
 (Gitleaks, build+pruebas, SonarCloud, dependencias, Semgrep, Docker, Dockle,
-Container Smoke, contrato OpenAPI, PR Quality Gate). ZAP y RESTler están
+Trivy, Container Smoke, contrato OpenAPI, PR Quality Gate). ZAP y RESTler están
 apagados por variable desde 2026-12-04T00:21Z (`UNIHOME_ENABLE_ZAP=false`,
 `UNIHOME_ENABLE_RESTLER=false`) y, junto con Mongo efímero y mutación, corren
 en `workflow_dispatch`; el último run completo es `47233144396`.
 
-**Evidencia:** `.github/workflows/ci.yml` (2821 líneas, 20 jobs) y
+**Evidencia:** `.github/workflows/ci.yml` (20 jobs con `container-scan`; la
+revisión v1.11 decía 20 por error, eran 19) y
 `codeql.yml`; `gh variable list`; run `47233144396` (todos los jobs en
 `success`, salvo Pact y Cloudinary, `skipped` por diseño).
 
@@ -264,7 +287,8 @@ crear la revisión nueva verifica `runningState`/`healthState` y
 `/health/live` + `/health/ready` por HTTPS; si no queda sana, ejecuta un
 **rollback automático** a la imagen anterior (revisión con sufijo
 `rb-<run>`) y verifica también que el rollback quede `Healthy`. Otros
-controles: `publish-acr.yml` (publicar en ACR sin desplegar, con guard de
+controles: desde la rama `ci/semgrep-csharp-trivy`, el despliegue exige
+también `container-scan` (Trivy) en `success`; `publish-acr.yml` (publicar en ACR sin desplegar, con guard de
 autorización) y `tools/ci/azure_cd_guard.py` con sus pruebas
 (`test_azure_cd_workflow.py`).
 
@@ -916,9 +940,10 @@ despliegue de v1.9.0 (estado de la base, no de la migración objetivo).
 | **`ci.yml` no aplica `M13-001` en sus fixtures efímeras** | `mongo-db-test`, `dast-zap` y `restler-fuzzing` aplican `M01`–`M12`, `M14` y `M15`, pero no `M13-001` (sigue igual en v1.11); durante esos jobs, cualquier escritura a `bitacora_admin` falla silenciosamente (capturada, sin bloquear la acción administrativa, por diseño) | `.github/workflows/ci.yml` (0 coincidencias de `M13-001`); `MongoAdminAuditRepository.cs` (catch genérico) | Pendiente (no afecta los códigos HTTP observados en DAST/RESTler del run `47233144396`) |
 | **20 `new_violations` en SonarCloud** | Contradice la convención de "0 avisos nuevos" de sprints anteriores: 5 `BLOCKER` son falso positivo de `S2699` (pruebas con helpers de aserción), 15 son `INFO` de estilo (`CA18xx`, `ASP0015`, `SYSLIB1045`) | SonarCloud API, 2026-12-01T05:13Z, revisión `f3c9435` (no se reverificó el conteo en v1.11; el job `SonarCloud SAST` del run `47233144396` pasó el Quality Gate) | Pendiente |
 | **Mutación con margen estrecho** | 60.09 % sobre un umbral mínimo de 60 % — margen de 0.09 puntos (bajó desde 60.90 %); un cambio pequeño sin pruebas puede romper el umbral | Job `Mutation Test`, run `47233144396` | Pendiente |
-| **Semgrep no analiza C#** | `Targets scanned: 0`: ninguna de las 48 reglas de `p/security-audit` aplica a los archivos de `src`/`tests`; el job pasa sin aportar análisis real | Job `Semgrep SAST`, run `47233144396` | Pendiente (usar un ruleset con reglas C# o retirar el job) |
-| **Sin análisis de CVE, SBOM ni firma de la imagen** | La imagen se publica en ACR sin Trivy/Grype, sin SBOM y sin cosign; Dockle solo hace lint de buenas prácticas | `.github/workflows/*` (0 coincidencias) | Pendiente |
-| **Alertas de Dependabot desactivadas** | El repositorio no tiene activadas las alertas de seguridad de Dependabot; solo hay PR de versión por `.github/dependabot.yml` | `gh api .../dependabot/alerts` → `403 Dependabot alerts are disabled` (2026-12-03) | Pendiente |
+| ~~**Semgrep no analiza C#**~~ (resuelto en `ci/semgrep-csharp-trivy`) | `Targets scanned: 0`: ninguna de las 48 reglas de `p/security-audit` aplica a los archivos de `src`/`tests`; el job pasa sin aportar análisis real | Job `Semgrep SAST`, run `47233144396` | Resuelto: `p/csharp` + `p/secrets`, 549 archivos analizados, 0 hallazgos |
+| **Sin SBOM ni firma de la imagen** | El análisis de CVE ya existe (Trivy, job `container-scan`), pero la imagen se publica en ACR sin SBOM y sin cosign | `.github/workflows/*` | Pendiente |
+| **5 High en la imagen de producción** | Runtime ASP.NET Core 10.0.14 (3 CVE) y `apt` 2.8.3 (1 CVE), todas con corrección. La rama `ci/semgrep-csharp-trivy` sube a `aspnet:10.0.15` y aplica `apt-get upgrade`; producción sigue expuesta hasta desplegar | Trivy 0.77.0 sobre la imagen de `main` | Pendiente (requiere despliegue) |
+| ~~**Alertas de Dependabot desactivadas**~~ (ya activadas: `GET /dependabot/alerts` responde 200, 0 alertas) | El repositorio no tiene activadas las alertas de seguridad de Dependabot; solo hay PR de versión por `.github/dependabot.yml` | `gh api .../dependabot/alerts` → `403` en v1.11; `200` con 0 alertas en la lectura posterior (2026-12-03) | Resuelto |
 | **Swagger habilitado en producción** | `Api__EnableSwagger=true` en el despliegue actual; el valor recomendado fuera de una ventana autorizada es `false`; está protegido (login propio, CSRF, cookie `__Host-`) pero sigue siendo una superficie adicional sin una decisión formal de "dejarlo siempre encendido" | `docs/sprint-01-hardening-cierre-20261129.md` §2 | Pendiente |
 
 ## Cumplimiento OWASP ASVS Nivel 2
@@ -987,13 +1012,14 @@ Parcial = 0.5 puntos, Pendiente/No cumple = 0 puntos. `(44×1 + 8×0.5 + 4×0) /
 | 13.2.3 | Se valida *content-type* contra *Accept* | Cumple | *Model binding* de ASP.NET Core |
 | 13.4.1 | Límite de consumo de recursos por endpoint | Cumple | Rate limiting (umbrales provisionales) |
 | 14.1.2 | Sin cuentas por defecto/de ejemplo en producción | Cumple | Cuentas sintéticas solo en CI efímero |
-| 14.2.1 | Dependencias libres de vulnerabilidades conocidas | Cumple | `dependency-scan`, 0 High/Critical |
+| 14.2.1 | Dependencias libres de vulnerabilidades conocidas | Cumple en esta rama / **Parcial en producción** | NuGet: `dependency-scan`, 0 High/Critical. Imagen: Trivy encontró 5 HIGH con corrección en la imagen desplegada (`aspnet:10.0.14`); la imagen de esta rama tiene 0 CRITICAL/HIGH (ver pregunta 4) |
 | 14.3.2 | Errores detallados deshabilitados en producción | Parcial | `ProblemDetails` genérico sí, pero Swagger (con su propio riesgo de superficie) sigue habilitado en producción sin decisión formal |
 | 14.3.3 | Cabeceras de seguridad HTTP presentes | Cumple | HSTS, CSP, `X-Content-Type-Options`, `X-Frame-Options` |
 | 14.4.1 | El servidor no revela información de versión/stack innecesaria | Parcial | `X-UniHome-Version` y cabecera `Server: Kestrel` visibles (confirmado por ZAP) |
 | 14.5.1 | CORS configurado de forma restrictiva | Cumple | Sin CORS (cliente único no-navegador, decisión documentada) |
 
-**Total: 44 Cumple, 8 Parcial, 4 No cumple → 48/56 = 85.7 %.**
+**Total (código de la rama `ci/semgrep-csharp-trivy`): 44 Cumple, 8 Parcial, 4 No cumple → 48/56 = 85.7 %.**
+**Total (producción hoy, imagen `0c3afd9`): 43 Cumple, 9 Parcial, 4 No cumple → 47.5/56 = 84.8 %.**
 
 ---
 

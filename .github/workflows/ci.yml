@@ -87,13 +87,28 @@ jobs:
           python3 -m venv /tmp/semgrep-ci
           /tmp/semgrep-ci/bin/pip install --disable-pip-version-check semgrep
       - name: Analizar reglas de seguridad de C#
+        # p/csharp aporta las reglas específicas de C# (p/security-audit no
+        # tiene ninguna que aplique a estos archivos) y p/secrets busca
+        # credenciales. Sin filtro de severidad: cualquier hallazgo falla.
         run: |
           mkdir -p reports
           /tmp/semgrep-ci/bin/semgrep scan \
             --config p/security-audit \
-            --error --severity ERROR --metrics=off \
+            --config p/csharp \
+            --config p/secrets \
+            --error --metrics=off \
             --json --output reports/semgrep.json \
             src tests
+      - name: Exigir que Semgrep analice código C# real
+        # Evita volver a un análisis que pasa en verde sin revisar archivos.
+        run: |
+          set -euo pipefail
+          scanned_cs="$(jq '[.paths.scanned[] | select(endswith(".cs"))] | length' reports/semgrep.json)"
+          echo "Archivos C# analizados por Semgrep: ${scanned_cs}"
+          if [ "${scanned_cs}" -lt 1 ]; then
+            echo "::error::Semgrep no analizó ningún archivo C#."
+            exit 1
+          fi
       - name: Conservar evidencia
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -931,6 +946,77 @@ jobs:
           tar -xzf dockle.tar.gz dockle
           chmod +x dockle
           ./dockle --exit-code 1 --exit-level FATAL unihome-ci:${GITHUB_SHA::12}
+
+  container-scan:
+    name: Container Scan (Trivy)
+    needs: [detect-changes, docker-build]
+    if: ${{ needs.detect-changes.outputs.code == 'true' && vars.UNIHOME_ENABLE_DOCKER == 'true' && needs.docker-build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TRIVY_VERSION: 0.77.0
+      TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+    steps:
+      - name: Descargar imagen construida
+        # v4.3.0 lee artefactos v4 de upload-artifact v4.6.2 (mismo protocolo).
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ci-container-image
+      - name: Instalar Trivy fijado por checksum
+        run: |
+          set -euo pipefail
+          curl -fsSL -o trivy.tar.gz \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  trivy.tar.gz" | sha256sum -c -
+          tar -xzf trivy.tar.gz trivy
+          chmod +x trivy
+          ./trivy --version
+      - name: Descargar base de vulnerabilidades
+        # Dos registros públicos de la misma base oficial; se intenta el
+        # siguiente solo si el anterior falla. Nunca se escanea sin base.
+        run: |
+          set -euo pipefail
+          for repo in mirror.gcr.io/aquasec/trivy-db:2 ghcr.io/aquasecurity/trivy-db:2; do
+            for attempt in 1 2 3; do
+              if ./trivy image --download-db-only --db-repository "$repo"; then
+                exit 0
+              fi
+              echo "Fallo al descargar la base desde $repo (intento ${attempt}/3)."
+              sleep 10
+            done
+          done
+          echo "::error::No se pudo descargar la base de vulnerabilidades de Trivy."
+          exit 1
+      - name: Reporte completo (todas las severidades)
+        run: |
+          set -euo pipefail
+          mkdir -p reports
+          ./trivy image --skip-db-update --skip-java-db-update --scanners vuln \
+            --format json --output reports/trivy.json --input unihome-ci.tar
+          ./trivy image --skip-db-update --skip-java-db-update --scanners vuln \
+            --format table --output reports/trivy.txt --input unihome-ci.tar
+          {
+            echo "## Trivy - imagen unihome-ci"
+            echo
+            echo '```'
+            cat reports/trivy.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Bloquear CRITICAL/HIGH con corrección disponible
+        # --ignore-unfixed solo excluye CVE sin versión corregida publicada;
+        # cualquier CRITICAL o HIGH que tenga corrección falla el job.
+        run: |
+          ./trivy image --skip-db-update --skip-java-db-update --scanners vuln \
+            --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 \
+            --input unihome-ci.tar
+      - name: Conservar evidencia
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: trivy-container-scan
+          path: reports/
+          if-no-files-found: ignore
+          retention-days: 7
 
   container-smoke:
     name: Container Smoke (imagen real, Linux)
@@ -2404,7 +2490,7 @@ jobs:
 
   pr-quality-gate:
     name: PR Quality Gate (controles obligatorios)
-    needs: [detect-changes, semgrep-sast, build-test, contract-test, dependency-scan, secret-scan, sonarcloud-sast, mongo-db-test, mutation-test, pact-contract, cloudinary-integration, docker-build, container-lint, container-smoke, dast-zap, restler-fuzzing]
+    needs: [detect-changes, semgrep-sast, build-test, contract-test, dependency-scan, secret-scan, sonarcloud-sast, mongo-db-test, mutation-test, pact-contract, cloudinary-integration, docker-build, container-lint, container-scan, container-smoke, dast-zap, restler-fuzzing]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -2429,7 +2515,7 @@ jobs:
 
   hardening-report:
     name: Hardening Report (Combinado)
-    needs: [detect-changes, semgrep-sast, build-test, contract-test, dependency-scan, secret-scan, sonarcloud-sast, mongo-db-test, mutation-test, pact-contract, cloudinary-integration, docker-build, container-lint, container-smoke, dast-zap, restler-fuzzing, pr-quality-gate]
+    needs: [detect-changes, semgrep-sast, build-test, contract-test, dependency-scan, secret-scan, sonarcloud-sast, mongo-db-test, mutation-test, pact-contract, cloudinary-integration, docker-build, container-lint, container-scan, container-smoke, dast-zap, restler-fuzzing, pr-quality-gate]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -2465,8 +2551,8 @@ jobs:
     # Explícito para no heredar el success() implícito del job: los skips de
     # jobs opcionales transitivos (por ejemplo Pact) no deben omitir el deploy.
     # Los needs obligatorios se exigen uno a uno como success.
-    needs: [detect-changes, build-test, contract-test, docker-build, container-lint, container-smoke, pr-quality-gate, hardening-report]
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.UNIHOME_ENABLE_AZURE_CD == 'true' && inputs.deploy_to_azure == true && github.event.inputs.run_mongo_only != 'true' && needs.detect-changes.outputs.code == 'true' && needs.build-test.result == 'success' && needs.contract-test.result == 'success' && needs.docker-build.result == 'success' && needs.container-lint.result == 'success' && needs.container-smoke.result == 'success' && needs.pr-quality-gate.result == 'success' && needs.hardening-report.result == 'success' }}
+    needs: [detect-changes, build-test, contract-test, docker-build, container-lint, container-scan, container-smoke, pr-quality-gate, hardening-report]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.UNIHOME_ENABLE_AZURE_CD == 'true' && inputs.deploy_to_azure == true && github.event.inputs.run_mongo_only != 'true' && needs.detect-changes.outputs.code == 'true' && needs.build-test.result == 'success' && needs.contract-test.result == 'success' && needs.docker-build.result == 'success' && needs.container-lint.result == 'success' && needs.container-scan.result == 'success' && needs.container-smoke.result == 'success' && needs.pr-quality-gate.result == 'success' && needs.hardening-report.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: azure-dev
