@@ -1,0 +1,12 @@
+using System.IO;
+using System.Runtime.Serialization.Formatters.Binary;
+
+namespace UniHome.SemgrepFixtures;
+
+// Fixture sintetico, nunca compilado ni desplegado. Se copia a un directorio
+// temporal con extension .cs para probar que p/csharp detecta BinaryFormatter.
+public static class BinaryFormatterFixture
+{
+    public static object Deserialize(Stream stream) =>
+        new BinaryFormatter().Deserialize(stream);
+}

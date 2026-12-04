@@ -422,6 +422,65 @@ v190-20261130`, y verificación posterior: `/health/live`/`/health/ready`
 revisión nueva sin errores, y una consulta Kusto confirmando telemetría real
 en Application Insights.
 
+### 9. El PR #95 no podía pasar el Quality Gate: `curl -L` sin HTTPS y un gate de Semgrep que solo contaba archivos
+
+**Qué pasó:** el 2026-12-04, con el PR #95 (`ci/semgrep-csharp-trivy`,
+commit `c3392ac`) abierto, el run `47252733290` mostró SonarCloud en
+`ERROR`: la única condición fallida era `new_security_rating=3` (umbral 1)
+por un solo issue `githubactions:S6506` en `.github/workflows/ci.yml:968`.
+El resto del gate estaba bien (`new_coverage=100 %`, duplicación 0 %,
+reliability/maintainability 1, hotspots revisados 100 %). Semgrep y Trivy sí
+pasaban: Semgrep 1.188.0 analizó 537 archivos C# de `src` con 66 reglas
+(27 de C#) y 0 hallazgos; Trivy 0.77.0 sobre la imagen final
+(`aspnet:10.0.15`, `sdk:10.0.404`) reportó 0 CRITICAL/HIGH y 96 residuales
+(84 MEDIUM, 12 LOW), todas sin corrección publicada.
+
+**Causa raíz:** la descarga de Trivy usaba `curl -fsSL` sin restringir el
+protocolo; `-L` permite que una redirección baje a HTTP. Sonar lo marca como
+vulnerabilidad, no como hotspot. Además, el paso de cobertura de Semgrep
+solo comprobaba `scanned_cs >= 1`: no comparaba elegibles contra analizados,
+no exigía reglas C# en el log y no fallaba si el parser dejaba archivos
+parciales. Un job verde podía no demostrar lo que decía demostrar.
+
+**Decisión y corrección:** forzar HTTPS en las tres descargas con `-L`
+(Gitleaks, Dockle, Trivy) con `--proto '=https' --proto-redir '=https'`;
+fijar Semgrep en `1.188.0`; escanear explícitamente `src` (código
+productivo; tests/tools no se despliegan); agregar
+`tools/ci/semgrep_guard.py`, que compara los 537 C# elegibles contra los
+analizados, exige al menos una regla C# y cero errores operativos, y mantiene
+una allowlist exacta de los 6 archivos con parsing parcial (razones: raw
+strings `$$"""`, collection expressions de C# 12 y `partial class Program`).
+Se agregaron fixtures sintéticos seguro/inseguro para probar `p/csharp` y
+pruebas estáticas de los invariantes de CI. No se relajó ningún umbral ni se
+excluyó código productivo; `--ignore-unfixed` sigue solo en el gate de
+Trivy, mientras el reporte completo conserva las 96 vulnerabilidades.
+
+**Pruebas:** `dotnet build -c Release` 0 warnings/0 errores; unitarias
+1450/1450; integración 520 pasadas y 24 omitidas (Mongo/Cloudinary reales
+fuera del entorno local); contrato OpenAPI 66/66; 247 pruebas Python con
+cobertura 95 % del guard nuevo; `actionlint` y YAML válidos; el guard real
+sobre el artefacto de Semgrep del run `47252733290` dio PASS 537/537;
+inventario móvil 73/73 rutas coincidentes contra 80 operaciones de negocio
+del backend.
+
+**Riesgos y pendientes:** la verificación remota de SonarCloud y del nuevo
+run de CI queda pendiente de que el usuario haga push (no se hicieron
+operaciones remotas de escritura). Los 6 archivos con parsing parcial no
+están totalmente cubiertos por el parser de Semgrep, aunque sí por el
+compilador, CodeQL y Sonar. Producción sigue con la imagen `10.0.14` hasta
+que se despliegue una construida desde `main` con este cambio. Las 96
+vulnerabilidades residuales de la imagen son MEDIUM/LOW sin fix publicado.
+
+**Aprendizaje:** un SAST en verde no equivale a cobertura; el gate debe
+verificar qué archivos y reglas se ejecutaron, no solo que el proceso terminó
+con código 0. Una bandera como `curl -L` es parte de la superficie de
+seguridad de la cadena de suministro y Sonar la bloquea correctamente.
+
+**Evidencia:** rama `ci/semgrep-csharp-trivy`, SHA `c3392ac` + cambios
+locales del 2026-12-04; PR #95; run `47252733290`; artefactos
+`semgrep-sast-report`, `trivy-container-scan` y `test-results`; carpeta
+local `_evidencia-paquete-a-20261204` fuera del repositorio.
+
 ## Dónde mirar para más contexto
 
 - Decisiones de producto/seguridad abiertas: `DEC-09`, `DEC-10`, `ADR-005`

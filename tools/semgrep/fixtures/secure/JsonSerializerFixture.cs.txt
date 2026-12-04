@@ -1,0 +1,11 @@
+using System.IO;
+using System.Text.Json;
+
+namespace UniHome.SemgrepFixtures;
+
+// Fixture sintetico seguro: no usa deserializacion binaria.
+public static class JsonSerializerFixture
+{
+    public static T? Deserialize<T>(Stream stream) =>
+        JsonSerializer.Deserialize<T>(stream);
+}
