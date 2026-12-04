@@ -594,10 +594,14 @@ ventana de gracia ni se redujo la expiración.
 errores; `dotnet format --verify-no-changes` correcto; unitarias 1474/1474;
 integración 522 aprobadas, 24 omitidas (546 descubiertas; las omitidas son
 Mongo/Cloudinary/OCR reales fuera del entorno local y no se cuentan como
-aprobadas); Python 318 descubiertas, 316 aprobadas y 2 omitidas por symlinks
+aprobadas); Python 334 descubiertas, 332 aprobadas y 2 omitidas por symlinks
 en Windows; OpenAPI/Swagger 59/59 en el filtro local; `actionlint` y YAML
 válidos; `git diff --check` limpio; `dotnet list package --vulnerable
---include-transitive` sin paquetes vulnerables. SonarCloud, CodeQL, Semgrep,
+--include-transitive` sin paquetes vulnerables. La corrección B.1 agregó
+checkout en Dockle/Trivy, separó `scan` de `verify` (verify no reescribe el
+SBOM), verificó el checksum publicado y la coherencia de repositorio/run sin
+exigir el mismo `run_attempt`, y corrigió el aviso SonarCloud de
+`ImageContentInspectorTests` con `AsSpan`. SonarCloud, CodeQL, Semgrep,
 Trivy, Dockle, DAST, RESTler, Stryker y Container Smoke sobre esta rama siguen
 **pendientes de push y ejecución remota**; no se declaran ejecutados.
 

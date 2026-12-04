@@ -17,7 +17,7 @@ omitieron y **no se cuentan como aprobadas**.
 | `dotnet test tests/UniHome.UnitTests/UniHome.UnitTests.csproj -c Release --no-build` | 1474/1474 aprobadas, 0 omitidas |
 | `dotnet test tests/UniHome.IntegrationTests/UniHome.IntegrationTests.csproj -c Release --no-build` | 522 aprobadas, 24 omitidas, 546 descubiertas |
 | `dotnet test ... --filter "FullyQualifiedName~OpenApi|...~SpecsCoverage|...~Swagger"` | 59/59 aprobadas |
-| `python -m unittest discover -s tools/ci -p 'test_*.py'` | 318 descubiertas, 316 aprobadas, 2 omitidas (symlinks Windows) |
+| `python -m unittest discover -s tools/ci -p 'test_*.py'` | 334 descubiertas, 332 aprobadas, 2 omitidas (symlinks Windows) |
 | `actionlint` sobre los 5 workflows | Correcto |
 | `python -c "yaml.safe_load(...)"` sobre `ci.yml` y `publish-acr.yml` | Correcto |
 | `git diff --check` | Correcto |
@@ -39,6 +39,13 @@ omitieron y **no se cuentan como aprobadas**.
   `test_azure_cd_workflow.py`: identidad de artefacto, SBOM, digest, Dockle
   checksum, promoción bloqueada por discrepancia/reporte/digest inválido y
   ausencia de reconstrucción en deploy.
+- **B.1:** checkout de `container-lint`/`container-scan` antes de descargar,
+  separación `scan` (anota y genera checksum) vs `verify` (no modifica la
+  evidencia), checksum original del SBOM, metadatos contradictorios/duplicados,
+  `run_id`/repositorio y aceptación de `run_attempt` distinto en reejecuciones.
+  La corrección SonarCloud de `ImageContentInspectorTests` se compiló y sus 5
+  pruebas pasaron; no se repitieron las suites .NET completas porque el resto
+  del cambio es CI/Python.
 
 ## Limitaciones de la validación local
 

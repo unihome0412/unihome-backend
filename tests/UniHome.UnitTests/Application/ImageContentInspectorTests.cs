@@ -17,7 +17,8 @@ public sealed class ImageContentInspectorTests
     [Fact]
     public void PngSinIend_EstaTruncado()
     {
-        Assert.False(ImageContentInspector.IsCompletePng(Png[..^12]));
+        Assert.False(ImageContentInspector.IsCompletePng(
+            Png.AsSpan(0, Png.Length - 12)));
         Assert.False(ImageContentInspector.IsCompletePng([]));
     }
 

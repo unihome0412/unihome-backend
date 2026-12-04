@@ -102,6 +102,7 @@ class AzureCdWorkflowTests(unittest.TestCase):
     def test_identidad_escaneo_y_sbom_bloquean_publicacion(self):
         self.assertIn("name: trivy-container-scan", self.deploy)
         self.assertIn("cmp image-identity.json certified-scan/image-identity.json", self.deploy)
+        self.assertIn("cp certified-scan/reports/sbom.cdx.json.sha256", self.deploy)
         self.assertIn("python3 tools/ci/supply_chain.py verify", self.deploy)
         self.assertIn("La imagen cargada no coincide con la imagen escaneada", self.deploy)
         self.assertNotIn("docker build", self.deploy)

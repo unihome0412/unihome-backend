@@ -427,6 +427,14 @@ Las pruebas activadas en un contexto admisible pasan a ser **obligatorias** para
   declara implementada. La retención del artefacto es de 7 días; un despliegue
   manual posterior a esa ventana debe reconstruir y reescanear, no reutilizar
   evidencia vencida.
+- **Checkout y separación scan/verify (B.1):** `container-lint` y
+  `container-scan` hacen `actions/checkout` del mismo `github.sha` antes de
+  descargar el artefacto, porque necesitan `tools/ci/supply_chain.py`. El
+  comando `scan` anota el SBOM y genera su checksum; el comando `verify` solo
+  lee y valida el TAR, Trivy, el SBOM, sus propiedades de identidad y el
+  checksum publicado, sin reescribir nada. `verify` exige mismo repositorio,
+  commit y run, pero no el mismo `run_attempt`, para permitir la reutilización
+  de artefactos exitosos en una reejecución del mismo run.
 - Semgrep sigue resolviendo `p/csharp`, `p/secrets` y `p/security-audit` desde
   la registry externa; la CLI está fijada en 1.188.0 y el guard verifica
   cobertura/errores, pero no la procedencia de cada regla. No se amplió la

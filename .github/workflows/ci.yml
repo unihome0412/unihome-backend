@@ -977,6 +977,11 @@ jobs:
       DOCKLE_VERSION: 0.4.15
       DOCKLE_SHA256: 8bfc9183d1d3d67800edb45bea4bb63ddf1d28bec5f89944075a07007d79caad
     steps:
+      - name: Checkout del commit certificado
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - name: Descargar imagen construida
         # v4.3.0 lee artefactos v4 de upload-artifact v4.6.2 (mismo protocolo).
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -1005,6 +1010,11 @@ jobs:
       TRIVY_VERSION: 0.77.0
       TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
     steps:
+      - name: Checkout del commit certificado
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - name: Descargar imagen construida
         # v4.3.0 lee artefactos v4 de upload-artifact v4.6.2 (mismo protocolo).
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -2676,6 +2686,7 @@ jobs:
           mkdir -p reports
           cp certified-scan/reports/trivy.json reports/trivy.json
           cp certified-scan/reports/sbom.cdx.json reports/sbom.cdx.json
+          cp certified-scan/reports/sbom.cdx.json.sha256 reports/sbom.cdx.json.sha256
           python3 tools/ci/supply_chain.py verify
       - name: Publicar imagen etiquetada por SHA en ACR
         run: |

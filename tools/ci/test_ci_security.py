@@ -152,6 +152,46 @@ class DeployWorkflowTests(unittest.TestCase):
         self.assertNotIn("docker build", deploy)
 
 
+class ContainerCheckoutTests(unittest.TestCase):
+    CHECKOUT = "actions/checkout@11d5960a326750d5838078e36cf38b85af677262"
+
+    def _assert_checkout_before_download(self, job):
+        block = job_block(job)
+        checkout = block.index("Checkout del commit certificado")
+        download = block.index("Descargar imagen construida")
+        verify = block.index("Verificar identidad del artefacto")
+
+        self.assertLess(checkout, download)
+        self.assertLess(download, verify)
+        self.assertIn(self.CHECKOUT, block)
+        self.assertIn("ref: ${{ github.sha }}", block)
+        self.assertIn("persist-credentials: false", block)
+
+    def test_dockle_hace_checkout_antes_de_descargar_y_verificar(self):
+        self._assert_checkout_before_download("container-lint")
+        block = job_block("container-lint")
+        self.assertLess(
+            block.index("Verificar identidad del artefacto"),
+            block.index("Cargar y auditar imagen"),
+        )
+
+    def test_trivy_hace_checkout_antes_de_descargar_verificar_y_escanear(self):
+        self._assert_checkout_before_download("container-scan")
+        block = job_block("container-scan")
+        self.assertLess(
+            block.index("Verificar identidad del artefacto"),
+            block.index("Instalar Trivy fijado por checksum"),
+        )
+        self.assertLess(
+            block.index("Instalar Trivy fijado por checksum"),
+            block.index("Reporte completo"),
+        )
+        self.assertLess(
+            block.index("Reporte completo"),
+            block.index("Generar SBOM CycloneDX"),
+        )
+
+
 class SupplyChainWorkflowTests(unittest.TestCase):
     def test_la_imagen_se_construye_una_sola_vez_en_el_run(self):
         self.assertEqual(TEXT.count("docker build"), 1)
@@ -176,6 +216,16 @@ class SupplyChainWorkflowTests(unittest.TestCase):
         self.assertIn("name: trivy-container-scan", upload)
         self.assertIn("reports/", upload)
         self.assertIn("image-identity.json", upload)
+
+    def test_scan_anota_y_verify_solo_valida(self):
+        scan = job_block("container-scan")
+        deploy = job_block("deploy-azure")
+
+        self.assertIn("supply_chain.py scan", scan)
+        self.assertNotIn("supply_chain.py verify", scan)
+        self.assertIn("supply_chain.py verify", deploy)
+        self.assertNotIn("supply_chain.py scan", deploy)
+        self.assertIn("sbom.cdx.json.sha256", deploy)
 
 
 class CurlWorkflowTests(unittest.TestCase):

@@ -95,6 +95,8 @@ def verify_identity(
     *,
     tar_path: Path,
     expected_commit: str,
+    expected_repository: str | None = None,
+    expected_run_id: str | None = None,
 ) -> None:
     _require(identity.get("schema_version") == 1, "Version de identidad no soportada.")
     _require(tar_path.is_file(), f"No existe el artefacto {tar_path.name}.")
@@ -110,11 +112,112 @@ def verify_identity(
         bool(SHA256_PATTERN.fullmatch(str(identity.get("tar_sha256", "")))),
         "La identidad no contiene un SHA-256 de tar valido.",
     )
+    _require(
+        bool(RUN_ID_PATTERN.fullmatch(str(identity.get("run_id", "")))),
+        "La identidad no contiene un run_id valido.",
+    )
+    _require(
+        bool(RUN_ID_PATTERN.fullmatch(str(identity.get("run_attempt", "")))),
+        "La identidad no contiene un run_attempt valido.",
+    )
+    _require(
+        bool(str(identity.get("repository", "")).strip()),
+        "La identidad no contiene repositorio.",
+    )
+
+    if expected_repository is not None:
+        _require(
+            bool(expected_repository.strip()),
+            "El repositorio esperado es invalido.",
+        )
+        _require(
+            identity.get("repository") == expected_repository,
+            "La identidad fue creada para otro repositorio.",
+        )
+
+    if expected_run_id is not None:
+        _require(
+            bool(RUN_ID_PATTERN.fullmatch(expected_run_id)),
+            "El run_id esperado es invalido.",
+        )
+        _require(
+            identity.get("run_id") == expected_run_id,
+            "La identidad fue creada para otro run.",
+        )
+
+    # run_attempt no se compara a proposito: un job reejecutado puede reutilizar
+    # el artefacto exitoso de un intento anterior del mismo run.
+
     actual = sha256_file(tar_path)
     _require(
         actual == identity["tar_sha256"],
         f"El tar no coincide con la identidad certificada (real={actual}).",
     )
+
+
+def _validate_cyclonedx(sbom: dict[str, Any]) -> None:
+    _require(sbom.get("bomFormat") == "CycloneDX", "El SBOM no es CycloneDX.")
+    _require(bool(sbom.get("specVersion")), "El SBOM no declara specVersion.")
+    components = sbom.get("components")
+    _require(
+        isinstance(components, list) and len(components) > 0,
+        "El SBOM no contiene componentes.",
+    )
+
+
+def _attributable_properties(identity: dict[str, Any]) -> dict[str, str]:
+    return {
+        "unihome:commit": str(identity.get("commit", "")),
+        "unihome:run-id": str(identity.get("run_id", "")),
+        "unihome:run-attempt": str(identity.get("run_attempt", "")),
+        "unihome:artifact-sha256": str(identity.get("tar_sha256", "")),
+        "unihome:image-id": str(identity.get("image_id", "")),
+        "unihome:image-tag": str(identity.get("tag", "")),
+    }
+
+
+def _sbom_properties(sbom: dict[str, Any]) -> list[Any]:
+    metadata = sbom.get("metadata")
+    _require(isinstance(metadata, dict), "El SBOM no contiene metadata.")
+    properties = metadata.get("properties", [])
+    _require(isinstance(properties, list), "metadata.properties del SBOM es invalido.")
+    return properties
+
+
+def _validate_identity_properties(
+    sbom: dict[str, Any],
+    identity: dict[str, Any],
+    *,
+    require_all: bool,
+) -> None:
+    expected = _attributable_properties(identity)
+    found: dict[str, str] = {}
+
+    for item in _sbom_properties(sbom):
+        _require(isinstance(item, dict), "Una propiedad del SBOM no es un objeto.")
+        name = item.get("name")
+
+        if name not in expected:
+            continue
+
+        value = item.get("value")
+        _require(
+            isinstance(value, str) and bool(value),
+            f"La propiedad {name} del SBOM no tiene valor.",
+        )
+        _require(name not in found, f"Propiedad duplicada en el SBOM: {name}.")
+        _require(
+            value == expected[name],
+            f"Propiedad contradictoria en el SBOM: {name}.",
+        )
+        found[name] = value
+
+    if require_all:
+        missing = sorted(set(expected) - set(found))
+        _require(
+            not missing,
+            "Faltan propiedades de identidad en el SBOM: " + ", ".join(missing),
+        )
 
 
 def verify_scan(
@@ -148,12 +251,42 @@ def verify_scan(
         )
 
     sbom = _read_json(sbom_path)
-    _require(sbom.get("bomFormat") == "CycloneDX", "El SBOM no es CycloneDX.")
-    _require(bool(sbom.get("specVersion")), "El SBOM no declara specVersion.")
-    components = sbom.get("components")
+    _validate_cyclonedx(sbom)
+    return sbom
+
+
+def verify_sbom_evidence(
+    identity: dict[str, Any],
+    *,
+    sbom_path: Path,
+    hash_path: Path,
+) -> dict[str, Any]:
+    _require(sbom_path.is_file(), "Falta el SBOM CycloneDX de la imagen.")
+    _require(hash_path.is_file(), "Falta el SHA-256 publicado del SBOM.")
+
+    sbom = _read_json(sbom_path)
+    _validate_cyclonedx(sbom)
+    _validate_identity_properties(sbom, identity, require_all=True)
+
+    published = hash_path.read_text(encoding="utf-8").strip().split()
     _require(
-        isinstance(components, list) and len(components) > 0,
-        "El SBOM no contiene componentes.",
+        len(published) == 2,
+        "El archivo de SHA-256 del SBOM debe tener hash y nombre de archivo.",
+    )
+    published_hash, published_name = published
+    _require(
+        bool(SHA256_PATTERN.fullmatch(published_hash)),
+        "El SHA-256 publicado del SBOM es invalido.",
+    )
+    _require(
+        published_name == sbom_path.name,
+        "El SHA-256 publicado corresponde a otro archivo.",
+    )
+
+    actual = sha256_file(sbom_path)
+    _require(
+        actual == published_hash,
+        "El SBOM no coincide con el SHA-256 publicado.",
     )
 
     return sbom
@@ -170,25 +303,19 @@ def annotate_sbom(
     properties = metadata.setdefault("properties", [])
     _require(isinstance(properties, list), "metadata.properties del SBOM es invalido.")
 
-    attributable = {
-        "unihome:commit": identity.get("commit"),
-        "unihome:run-id": identity.get("run_id"),
-        "unihome:run-attempt": identity.get("run_attempt"),
-        "unihome:artifact-sha256": identity.get("tar_sha256"),
-        "unihome:image-id": identity.get("image_id"),
-        "unihome:image-tag": identity.get("tag"),
-    }
-
+    attributable = _attributable_properties(identity)
     existing = {
         item.get("name")
         for item in properties
-        if isinstance(item, dict) and isinstance(item.get("name"), str)
+        if isinstance(item, dict) and item.get("name") in attributable
     }
+    _require(
+        not existing,
+        "El SBOM ya contiene propiedades de identidad; no se reanota.",
+    )
 
     for name, value in attributable.items():
-        if name in existing:
-            continue
-        _require(isinstance(value, str) and bool(value), f"Valor ausente para {name}.")
+        _require(bool(value), f"Valor ausente para {name}.")
         properties.append({"name": name, "value": value})
 
     return sbom
@@ -222,7 +349,16 @@ def _create_from_environment() -> None:
 def _load_identity() -> dict[str, Any]:
     identity = _read_json(IDENTITY_FILE)
     expected_commit = os.environ.get("GITHUB_SHA", "")
-    verify_identity(identity, tar_path=TAR_FILE, expected_commit=expected_commit)
+    expected_repository = os.environ.get("GITHUB_REPOSITORY") or None
+    expected_run_id = os.environ.get("GITHUB_RUN_ID") or None
+
+    verify_identity(
+        identity,
+        tar_path=TAR_FILE,
+        expected_commit=expected_commit,
+        expected_repository=expected_repository,
+        expected_run_id=expected_run_id,
+    )
     return identity
 
 
@@ -231,7 +367,7 @@ def _verify_identity_only() -> None:
     print("Identidad del artefacto verificada.")
 
 
-def _verify_scan_only() -> None:
+def _scan_only() -> None:
     identity = _load_identity()
     sbom = verify_scan(
         identity,
@@ -248,14 +384,30 @@ def _verify_scan_only() -> None:
         f"{sha256_file(SBOM_FILE)}  {SBOM_FILE.name}\n",
         encoding="utf-8",
     )
-    print("Identidad, escaneo y SBOM verificados.")
+    print("Identidad, escaneo y SBOM anotados; checksum generado.")
+
+
+def _verify_only() -> None:
+    identity = _load_identity()
+    verify_scan(
+        identity,
+        trivy_path=TRIVY_REPORT,
+        sbom_path=SBOM_FILE,
+        expected_artifact=TAR_FILE.name,
+    )
+    verify_sbom_evidence(
+        identity,
+        sbom_path=SBOM_FILE,
+        hash_path=SBOM_HASH_FILE,
+    )
+    print("Identidad, escaneo y SBOM verificados sin modificar la evidencia.")
 
 
 COMMANDS = {
     "create": _create_from_environment,
     "identity": _verify_identity_only,
-    "scan": _verify_scan_only,
-    "verify": _verify_scan_only,
+    "scan": _scan_only,
+    "verify": _verify_only,
 }
 
 
