@@ -68,6 +68,11 @@ public sealed class ConfirmEmailService
                 // Nada que persistir: no existe verificador para esta cuenta.
                 return ConfirmEmailResult.IncorrectOrUnknown();
 
+            case EmailConfirmationResult.AlreadyUsed:
+                // Un código consumido (o arbitrario en una cuenta ya confirmada)
+                // no modifica el estado; persistir solo incrementaría la versión.
+                return ConfirmEmailResult.IncorrectOrUnknown();
+
             case EmailConfirmationResult.Confirmed:
                 await _accounts.UpdateAsync(account, cancellationToken).ConfigureAwait(false);
                 return ConfirmEmailResult.Confirmed();

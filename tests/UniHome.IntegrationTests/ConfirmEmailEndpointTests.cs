@@ -60,6 +60,38 @@ public sealed class ConfirmEmailEndpointTests : IClassFixture<UniHomeApiFactory>
     }
 
     [Fact]
+    public async Task Confirmar_CuentaConfirmadaConCodigoArbitrario_RespondeIgualQueCorreoInexistente()
+    {
+        var email = await RegisterAsync();
+        var code = GetLastCode(email);
+
+        using var first = await _client.PostAsJsonAsync(
+            "/api/v1/auth/confirmacion-correo",
+            new { correo = email, codigo = code });
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+
+        var arbitrary = string.Equals(code, "000000", StringComparison.Ordinal)
+            ? "111111"
+            : "000000";
+
+        using var confirmedWrong = await _client.PostAsJsonAsync(
+            "/api/v1/auth/confirmacion-correo",
+            new { correo = email, codigo = arbitrary });
+        using var unknown = await _client.PostAsJsonAsync(
+            "/api/v1/auth/confirmacion-correo",
+            new { correo = AuthTestHelpers.UniqueEmail(), codigo = arbitrary });
+
+        Assert.Equal(HttpStatusCode.BadRequest, confirmedWrong.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
+        Assert.Equal(
+            unknown.Content.Headers.ContentType?.MediaType,
+            confirmedWrong.Content.Headers.ContentType?.MediaType);
+
+        var confirmedBody = await confirmedWrong.Content.ReadAsStringAsync();
+        Assert.DoesNotContain(email, confirmedBody, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task Confirmar_ConCodigoIncorrecto_DebeResponder400SinRevelarNada()
     {
         var email = await RegisterAsync();

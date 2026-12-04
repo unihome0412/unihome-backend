@@ -69,6 +69,19 @@ public sealed class VerificationDocumentValidatorTests
     }
 
     [Fact]
+    public void PdfConFormularioAcroForm_DebeAceptarse()
+    {
+        var pdf = Encoding.ASCII.GetBytes(
+            "%PDF-1.4\n1 0 obj << /Type /Catalog /AcroForm 2 0 R >> endobj\n%%EOF\n");
+
+        var result = VerificationDocumentValidator.Validate(
+            TipoDocumentoVerificacion.Comprobante,
+            new VerificationDocumentUpload("predial.pdf", "application/pdf", pdf));
+
+        Assert.Equal("application/pdf", result.ContentType);
+    }
+
+    [Fact]
     public void PdfConJavaScript_DebeRechazarse()
     {
         var pdf = Encoding.ASCII.GetBytes(
@@ -150,8 +163,13 @@ public sealed class VerificationDocumentValidatorTests
         var launch = Encoding.ASCII.GetBytes("%PDF-1.4\n/Launch /Action\n%%EOF\n");
         var embedded = Encoding.ASCII.GetBytes("%PDF-1.4\n/EmbeddedFile\n%%EOF\n");
         var js = Encoding.ASCII.GetBytes("%PDF-1.4\n/JS (app.alert(1))\n%%EOF\n");
+        var escapedJs = Encoding.ASCII.GetBytes("%PDF-1.4\n/J#61vaScript (app.alert(1))\n%%EOF\n");
+        var openAction = Encoding.ASCII.GetBytes("%PDF-1.4\n/OpenAction 1 0 R\n%%EOF\n");
 
-        foreach (var pdf in new[] { incomplete, launch, embedded, js })
+        foreach (var pdf in new[]
+                 {
+                     incomplete, launch, embedded, js, escapedJs, openAction
+                 })
         {
             Assert.Throws<VerificationDocumentValidationException>(() =>
                 VerificationDocumentValidator.Validate(
@@ -167,6 +185,9 @@ public sealed class VerificationDocumentValidatorTests
                  {
                      "ine\u0001.png",
                      "ine?.png",
+                     "ine\u202E.pdf",
+                     "ine.pdf.",
+                     "ine.pdf ",
                      new string('x', DocumentoVerificacion.MaxOriginalFileNameLength + 1) + ".png"
                  })
         {
@@ -375,19 +396,35 @@ public sealed class VerificationDocumentValidatorTests
     }
 
     [Fact]
-    public void FirmasExactasDeTresYDeOchoBytes_DebenAceptarse()
+    public void ImagenesTruncadasConFirmaInicial_DebenRechazarse()
     {
-        var jpeg = new byte[] { 0xFF, 0xD8, 0xFF };
+        var jpegTruncado = new byte[] { 0xFF, 0xD8, 0xFF };
+        var pngTruncado = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+
+        Assert.Throws<VerificationDocumentValidationException>(() =>
+            VerificationDocumentValidator.Validate(
+                TipoDocumentoVerificacion.Ine,
+                new VerificationDocumentUpload("ine.jpg", "image/jpeg", jpegTruncado)));
+
+        Assert.Throws<VerificationDocumentValidationException>(() =>
+            VerificationDocumentValidator.Validate(
+                TipoDocumentoVerificacion.Ine,
+                new VerificationDocumentUpload("ine.png", "image/png", pngTruncado)));
+    }
+
+    [Fact]
+    public void ImagenesCompletas_DebenAceptarse()
+    {
+        var jpegCompleto = new byte[]
+        {
+            0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0xFF, 0xD9
+        };
+
         var jpegResult = VerificationDocumentValidator.Validate(
             TipoDocumentoVerificacion.Ine,
-            new VerificationDocumentUpload("ine.jpg", "image/jpeg", jpeg));
-        Assert.Equal("image/jpeg", jpegResult.ContentType);
+            new VerificationDocumentUpload("ine.jpg", "image/jpeg", jpegCompleto));
 
-        var pngSignature = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
-        var pngResult = VerificationDocumentValidator.Validate(
-            TipoDocumentoVerificacion.Ine,
-            new VerificationDocumentUpload("ine.png", "image/png", pngSignature));
-        Assert.Equal("image/png", pngResult.ContentType);
+        Assert.Equal("image/jpeg", jpegResult.ContentType);
     }
 
     [Fact]

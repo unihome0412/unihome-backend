@@ -9,7 +9,7 @@
 
 ## Autenticación y autorización
 
-`[Authorize]` (Bearer JWT obligatorio, HU-086). No existe una autorización por rol adicional: cualquier cuenta autenticada puede iniciar una conversación sobre una unidad **aprobada**, salvo el propio propietario de la unidad (ver reglas de negocio).
+`[Authorize]` (Bearer JWT obligatorio, HU-086). No existe una autorización por rol adicional: cualquier cuenta autenticada puede iniciar una conversación sobre una unidad **aprobada y disponible**, salvo el propio propietario de la unidad (ver reglas de negocio).
 
 ## Request
 
@@ -31,13 +31,13 @@
 |---|---|
 | 401 | Sesión inválida o ausente. |
 | 403 | El solicitante es el propietario de la unidad (no puede iniciar una conversación consigo mismo). |
-| 404 | La unidad no existe o no está aprobada (mismo criterio que la ficha pública, EP-M04-04; no se distingue inexistente de no aprobada). |
+| 404 | La unidad no existe, no está aprobada o no está disponible (mismo criterio que la ficha pública, EP-M04-04; no se distingue inexistente de oculta). |
 | 503 | Falla de infraestructura (MongoDB no disponible). |
 
 ## Reglas de negocio
 
 - **Identificador determinista sin backfill de datos:** el `_id` de `conversaciones` se deriva con SHA-256 de `unidad|propietario|solicitante` (`Conversation.ComputeId`). Dos solicitudes simultáneas para iniciar la misma conversación nunca duplican el documento: el upsert por `_id` en Mongo es atómico sobre un único documento (README.md, "Sprint 6 / M08: chat").
-- Solo se puede contactar una unidad **aprobada** (`PublicationState.Aprobada`); si ya existe la conversación, se reutiliza sin reiniciar su resumen de último mensaje.
+- Solo se puede contactar una unidad **aprobada y disponible** (`PublicationState.Aprobada` y `UnitAvailability.Disponible`); si ya existe la conversación, se reutiliza sin reiniciar su resumen de último mensaje.
 - No se puede iniciar una conversación con uno mismo (HU-067).
 
 ## Controles de seguridad aplicados

@@ -66,7 +66,21 @@ public sealed class ConfirmEmailServiceTests
     }
 
     [Fact]
-    public async Task Confirm_SobreCuentaYaConfirmada_EsIdempotente()
+    public async Task Confirm_SobreCuentaYaConfirmada_ConElMismoCodigo_EsIdempotente()
+    {
+        var repository = new InMemoryAccountRepository();
+        var account = CreateUnconfirmedAccount("ana@uni.edu", "123456");
+        account.ConfirmEmail(Protect("123456"), Now);
+        await repository.AddAsync(account);
+
+        var service = CreateService(repository, now: Now.AddMinutes(1));
+        var result = await service.ConfirmAsync(new ConfirmEmailCommand("ana@uni.edu", "123456"));
+
+        Assert.Equal(ConfirmEmailStatus.AlreadyConfirmed, result.Status);
+    }
+
+    [Fact]
+    public async Task Confirm_SobreCuentaYaConfirmada_ConCodigoArbitrario_NoRevelaLaCuenta()
     {
         var repository = new InMemoryAccountRepository();
         var account = CreateUnconfirmedAccount("ana@uni.edu", "123456");
@@ -76,7 +90,7 @@ public sealed class ConfirmEmailServiceTests
         var service = CreateService(repository, now: Now.AddMinutes(1));
         var result = await service.ConfirmAsync(new ConfirmEmailCommand("ana@uni.edu", "000000"));
 
-        Assert.Equal(ConfirmEmailStatus.AlreadyConfirmed, result.Status);
+        Assert.Equal(ConfirmEmailStatus.IncorrectOrUnknown, result.Status);
     }
 
     [Theory]

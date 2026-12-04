@@ -290,7 +290,13 @@ public sealed class Account
     {
         if (IsEmailConfirmed)
         {
-            return EmailConfirmationResult.AlreadyConfirmed;
+            // Solo la repetición del mismo código recién consumido es idempotente.
+            // Aceptar cualquier código aquí convertía este endpoint en un oráculo
+            // de existencia/estado de cuenta frente a un código incorrecto.
+            return EmailVerification is not null &&
+                   EmailVerification.WasConsumedBy(protectedCode, now)
+                ? EmailConfirmationResult.AlreadyConfirmed
+                : EmailConfirmationResult.AlreadyUsed;
         }
 
         if (EmailVerification is null)

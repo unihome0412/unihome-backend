@@ -1,9 +1,11 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using UniHome.Application.Identity.Abstractions;
 using UniHome.Application.OccupancyLinks.Abstractions;
 using UniHome.Application.Reparaciones.Abstractions;
 using UniHome.Application.Units.Abstractions;
 using UniHome.Application.Units.Photos;
+using UniHome.Domain.Accounts;
 using UniHome.Domain.OccupancyLinks;
 using UniHome.Domain.Properties;
 using UniHome.Domain.Units;
@@ -18,17 +20,20 @@ public sealed class UnitPhotosController : AuthenticatedControllerBase
     private readonly IUnitPhotoStorage _storage;
     private readonly IReparacionRepository _reparaciones;
     private readonly IOccupancyLinkRepository _links;
+    private readonly IAccountRepository _accounts;
 
     public UnitPhotosController(
         IUnitRepository units,
         IUnitPhotoStorage storage,
         IReparacionRepository reparaciones,
-        IOccupancyLinkRepository links)
+        IOccupancyLinkRepository links,
+        IAccountRepository accounts)
     {
         _units = units;
         _storage = storage;
         _reparaciones = reparaciones;
         _links = links;
+        _accounts = accounts;
     }
 
     /// <summary>
@@ -84,6 +89,22 @@ public sealed class UnitPhotosController : AuthenticatedControllerBase
     {
         var isPublic = unit.PublicationState == PublicationState.Aprobada &&
                        unit.Availability == UnitAvailability.Disponible;
+
+        if (isPublic)
+        {
+            // Una cuenta suspendida/eliminada saca sus unidades del contenido
+            // público; la foto no debe seguir siendo una excepción anónima.
+            var owner = await _accounts
+                .FindAccessStateAsync(unit.OwnerAccountId, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (owner is null || owner.Status != AccountStatus.Active)
+            {
+                return CreateProblemResult(
+                    StatusCodes.Status404NotFound,
+                    "La fotografía no existe.");
+            }
+        }
 
         if (!isPublic)
         {

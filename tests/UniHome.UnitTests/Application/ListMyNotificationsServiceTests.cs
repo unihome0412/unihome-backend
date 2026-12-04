@@ -1,5 +1,6 @@
 using UniHome.Application.Notifications;
 using UniHome.Application.Rentals;
+using UniHome.Domain.Notifications;
 using UniHome.Domain.OccupancyLinks;
 using UniHome.Domain.Rentals;
 using UniHome.UnitTests.TestSupport;
@@ -54,6 +55,31 @@ public sealed class ListMyNotificationsServiceTests
         var reminder = Assert.Single(result);
         Assert.Equal(unitId, reminder.UnitId);
         Assert.Equal("2026-11", reminder.Periodo);
+    }
+
+    [Fact]
+    public async Task ListAsync_SoloDevuelveNotificacionesDelDestinatarioAutenticado()
+    {
+        var sut = CreateSut();
+        var tenant = Guid.NewGuid();
+        var otherAccount = Guid.NewGuid();
+        var unitId = Guid.NewGuid();
+        var otraUnidad = Guid.NewGuid();
+
+        sut.Notifications.Items.Add(Notification.CreateReparacionStatusUpdate(
+            tenant, unitId, Guid.NewGuid(), "Tu reporte cambió de estado.", Now));
+        sut.Notifications.Items.Add(Notification.CreateReparacionStatusUpdate(
+            otherAccount, otraUnidad, Guid.NewGuid(), "Reporte de otra cuenta.", Now));
+
+        var result = await sut.Service.ListAsync(tenant);
+
+        var visible = Assert.Single(result);
+        Assert.Equal(tenant, visible.RecipientAccountId);
+        Assert.Equal(unitId, visible.UnitId);
+        Assert.Equal(2, sut.Notifications.Items.Count);
+        Assert.Contains(
+            sut.Notifications.Items,
+            notification => notification.RecipientAccountId == otherAccount);
     }
 
     [Fact]

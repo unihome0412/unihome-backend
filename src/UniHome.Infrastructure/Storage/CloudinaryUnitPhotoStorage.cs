@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
 using UniHome.Application.Identity.Exceptions;
 using UniHome.Application.Units.Abstractions;
@@ -20,16 +19,13 @@ internal sealed class CloudinaryUnitPhotoStorage : IUnitPhotoStorage
 
     private readonly ICloudinaryPhotoClient _client;
     private readonly CloudinaryOptions _options;
-    private readonly IHttpContextAccessor? _httpContextAccessor;
 
     public CloudinaryUnitPhotoStorage(
         ICloudinaryPhotoClient client,
-        IOptions<CloudinaryOptions> options,
-        IHttpContextAccessor? httpContextAccessor = null)
+        IOptions<CloudinaryOptions> options)
     {
         _client = client;
         _options = options.Value;
-        _httpContextAccessor = httpContextAccessor;
     }
 
     public async Task<StoredUnitPhoto> SaveAsync(
@@ -158,13 +154,9 @@ internal sealed class CloudinaryUnitPhotoStorage : IUnitPhotoStorage
             return publicBase.AbsoluteUri.TrimEnd('/') + path;
         }
 
-        var request = _httpContextAccessor?.HttpContext?.Request;
-
-        if (request?.Host.HasValue == true)
-        {
-            return $"{request.Scheme}://{request.Host.Value}{request.PathBase}{path}";
-        }
-
+        // Nunca se usa la cabecera Host del cliente para construir URLs: un Host
+        // manipulado envenenaría respuestas y cachés. Sin base configurada se
+        // devuelve una ruta relativa, que el cliente resuelve contra el host real.
         return path;
     }
 }

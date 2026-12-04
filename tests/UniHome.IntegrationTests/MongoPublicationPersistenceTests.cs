@@ -106,8 +106,8 @@ public sealed class MongoPublicationPersistenceTests
             Assert.Equal(3, unitJson.RootElement.GetProperty("lugares").GetInt32());
 
             using var photos = new MultipartFormDataContent();
-            var photo = new ByteArrayContent(
-                [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00]);
+            var photo = new ByteArrayContent(Convert.FromBase64String(
+                "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFElEQVR42mP4z8DAAMb//0MZUA4Aep8J9x7TI9wAAAAASUVORK5CYII="));
             photo.Headers.ContentType = new MediaTypeHeaderValue("image/png");
             photos.Add(photo, "Fotos", "foto.png");
             using var photoResponse = await http.PostAsync(

@@ -1,6 +1,7 @@
 using UniHome.Application.Chat.StartConversation;
 using UniHome.Application.Common;
 using UniHome.Domain.Properties;
+using UniHome.Domain.Units;
 using UniHome.UnitTests.TestSupport;
 
 namespace UniHome.UnitTests.Application;
@@ -93,6 +94,33 @@ public sealed class StartConversationServiceTests
         var result = await service.StartAsync(requester.Id, unit.Id);
 
         Assert.Equal(OperationStatus.NotFound, result.Status);
+    }
+
+    [Theory]
+    [InlineData(UnitAvailability.Ocupado)]
+    [InlineData(UnitAvailability.Mantenimiento)]
+    public async Task StartAsync_UnidadAprobadaPeroNoDisponible_DebeDevolverNotFound(
+        UnitAvailability availability)
+    {
+        var owner = AccountTestData.Create("owner-chat-oculta@uni.edu");
+        var requester = AccountTestData.Create("requester-chat-oculta@uni.edu");
+        var property = ExplorationTestData.CreateProperty(
+            owner.Id, "Casa Chat Oculta", 19.0, -99.0);
+        var unit = ExplorationTestData.CreateUnit(
+            owner.Id, property.Id, 3500, availability: availability);
+        var units = new FakeUnitRepository();
+        units.Items.Add(unit);
+        var conversations = new FakeConversationRepository();
+        var accounts = new InMemoryAccountRepository();
+        await accounts.AddAsync(owner);
+        await accounts.AddAsync(requester);
+        var service = new StartConversationService(
+            units, conversations, accounts, new FixedClock(Now));
+
+        var result = await service.StartAsync(requester.Id, unit.Id);
+
+        Assert.Equal(OperationStatus.NotFound, result.Status);
+        Assert.Empty(conversations.Items);
     }
 
     [Fact]

@@ -103,7 +103,34 @@ class TrivyWorkflowTests(unittest.TestCase):
     def test_artefacto_de_evidencia(self):
         block = job_block("container-scan")
         self.assertIn("name: trivy-container-scan", block)
-        self.assertIn("path: reports/", block)
+        self.assertIn("path: |", block)
+        self.assertIn("reports/", block)
+        self.assertIn("image-identity.json", block)
+        self.assertIn("if-no-files-found: error", block)
+
+    def test_genera_sbom_cyclonedx_de_la_misma_imagen(self):
+        block = job_block("container-scan")
+        self.assertIn("--format cyclonedx", block)
+        self.assertIn("reports/sbom.cdx.json", block)
+        self.assertIn("python3 tools/ci/supply_chain.py scan", block)
+        self.assertIn("reports/sbom.cdx.json.sha256", block)
+
+    def test_verifica_identidad_antes_de_escanear(self):
+        block = job_block("container-scan")
+        self.assertIn("python3 tools/ci/supply_chain.py identity", block)
+        self.assertLess(
+            block.index("supply_chain.py identity"),
+            block.index("Reporte completo"),
+        )
+
+    def test_dockle_se_descarga_con_checksum_verificado(self):
+        block = job_block("container-lint")
+        self.assertIn("DOCKLE_VERSION: 0.4.15", block)
+        self.assertIn(
+            "DOCKLE_SHA256: 8bfc9183d1d3d67800edb45bea4bb63ddf1d28bec5f89944075a07007d79caad",
+            block)
+        self.assertIn('echo "${DOCKLE_SHA256}  dockle.tar.gz" | sha256sum -c -', block)
+        self.assertIn("python3 tools/ci/supply_chain.py identity", block)
 
     def test_error_operativo_no_es_pass(self):
         block = job_block("container-scan")
@@ -123,6 +150,32 @@ class DeployWorkflowTests(unittest.TestCase):
         self.assertIn("name: ci-container-image", deploy)
         self.assertIn("docker load --input unihome-ci.tar", deploy)
         self.assertNotIn("docker build", deploy)
+
+
+class SupplyChainWorkflowTests(unittest.TestCase):
+    def test_la_imagen_se_construye_una_sola_vez_en_el_run(self):
+        self.assertEqual(TEXT.count("docker build"), 1)
+        docker_build = job_block("docker-build")
+        self.assertIn("docker build", docker_build)
+
+    def test_el_deploy_no_reconstruye_ni_reemite_identidad(self):
+        deploy = job_block("deploy-azure")
+        self.assertNotIn("docker build", deploy)
+        self.assertNotIn("supply_chain.py create", deploy)
+        self.assertIn("supply_chain.py verify", deploy)
+
+    def test_deploy_descarga_imagen_y_evidencia_certificada(self):
+        deploy = job_block("deploy-azure")
+        self.assertIn("name: ci-container-image", deploy)
+        self.assertIn("name: trivy-container-scan", deploy)
+        self.assertIn("certified-scan", deploy)
+
+    def test_sbom_se_conserva_como_artefacto_descargable(self):
+        block = job_block("container-scan")
+        upload = block.split("Conservar evidencia", 1)[1]
+        self.assertIn("name: trivy-container-scan", upload)
+        self.assertIn("reports/", upload)
+        self.assertIn("image-identity.json", upload)
 
 
 class CurlWorkflowTests(unittest.TestCase):

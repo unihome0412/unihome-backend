@@ -11,6 +11,7 @@ from azure_cd_guard import (
     cancellation_limits,
     concurrency_key,
     deploy_allowed,
+    promotion_allowed,
     recovery_actions,
     revision_is_healthy,
     rollback_outcome,
@@ -88,9 +89,22 @@ class AzureCdWorkflowTests(unittest.TestCase):
         self.assertIn("rollback_health", self.deploy)
         self.assertIn("Rollback verificado", self.deploy)
 
-    def test_no_se_declara_inmutable_el_tag(self):
-        self.assertNotIn("imagen inmutable", self.workflow)
-        self.assertIn("etiquetada por SHA", self.deploy)
+    def test_promocion_usa_digest_inmutable_no_solo_el_tag(self):
+        self.assertIn('--image "${IMAGE_REPOSITORY}@${IMAGE_DIGEST}"', self.deploy)
+        self.assertIn("Referencia inmutable (digest)", self.deploy)
+        self.assertIn("az acr manifest show-metadata", self.deploy)
+        self.assertIn('if [ "$remote_digest" != "$image_digest" ]', self.deploy)
+        self.assertIn(
+            'if [ "$recorded_image" != "${IMAGE_REPOSITORY}@${IMAGE_DIGEST}" ]',
+            self.deploy)
+        self.assertIn("image_reference=", self.deploy)
+
+    def test_identidad_escaneo_y_sbom_bloquean_publicacion(self):
+        self.assertIn("name: trivy-container-scan", self.deploy)
+        self.assertIn("cmp image-identity.json certified-scan/image-identity.json", self.deploy)
+        self.assertIn("python3 tools/ci/supply_chain.py verify", self.deploy)
+        self.assertIn("La imagen cargada no coincide con la imagen escaneada", self.deploy)
+        self.assertNotIn("docker build", self.deploy)
 
 
 class DeployGuardTests(unittest.TestCase):
@@ -235,6 +249,43 @@ class RecoverySimulationTests(unittest.TestCase):
 
     def test_limites_de_cancelacion_documentados(self):
         self.assertIn("cancelación externa", cancellation_limits())
+
+
+class ImagePromotionGuardTests(unittest.TestCase):
+    DIGEST = "sha256:" + "a" * 64
+
+    def _decide(self, **overrides):
+        values = {
+            "identity_matches": True,
+            "scan_report_present": True,
+            "sbom_present": True,
+            "digest": self.DIGEST,
+            "remote_digest_matches": True,
+        }
+        values.update(overrides)
+        return promotion_allowed(**values)
+
+    def test_identidad_escaneo_sbom_y_digest_remoto_habilitan(self):
+        self.assertTrue(self._decide().allowed)
+
+    def test_discrepancia_de_identidad_bloquea(self):
+        decision = self._decide(identity_matches=False)
+        self.assertFalse(decision.allowed)
+        self.assertIn("identidad", decision.reason)
+
+    def test_reporte_ausente_bloquea(self):
+        self.assertFalse(self._decide(scan_report_present=False).allowed)
+
+    def test_sbom_ausente_bloquea(self):
+        self.assertFalse(self._decide(sbom_present=False).allowed)
+
+    def test_digest_invalido_o_ausente_bloquea(self):
+        for digest in ("", "sha256:abc", "sha256:" + "A" * 64, "../sha256:" + "a" * 64):
+            with self.subTest(digest=digest):
+                self.assertFalse(self._decide(digest=digest).allowed)
+
+    def test_digest_remoto_distinto_bloquea(self):
+        self.assertFalse(self._decide(remote_digest_matches=False).allowed)
 
 
 if __name__ == "__main__":

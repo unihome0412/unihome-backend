@@ -292,6 +292,11 @@ public sealed class PublicationEndpointTests : IClassFixture<UniHomeApiFactory>
         using var invalid = await PostPhotosAsync(unitId, [([0x00, 0x01], "foto.jpg")]);
         Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
 
+        using var truncated = await PostPhotosAsync(
+            unitId,
+            [(PngBytes()[..^12], "foto.png")]);
+        Assert.Equal(HttpStatusCode.BadRequest, truncated.StatusCode);
+
         var tooMany = Enumerable.Range(0, Unit.MaxPhotos + 1)
             .Select(index => (PngBytes(), $"foto{index}.png"))
             .ToArray();
@@ -464,6 +469,6 @@ public sealed class PublicationEndpointTests : IClassFixture<UniHomeApiFactory>
             document.RootElement.GetProperty("informacionZona").GetString());
     }
 
-    private static byte[] PngBytes() =>
-        [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00];
+    private static byte[] PngBytes() => Convert.FromBase64String(
+        "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFElEQVR42mP4z8DAAMb//0MZUA4Aep8J9x7TI9wAAAAASUVORK5CYII=");
 }

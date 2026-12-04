@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using UniHome.Application.Common;
 
 namespace UniHome.Application.Units.Photos;
 
@@ -37,6 +38,17 @@ public static class UnitPhotoValidator
             ?? throw new ArgumentException(
                 "Solo se permiten fotografías JPG o PNG con contenido válido.",
                 nameof(upload));
+
+        var isComplete = contentType == "image/jpeg"
+            ? ImageContentInspector.IsCompleteJpeg(upload.Content)
+            : ImageContentInspector.IsCompletePng(upload.Content);
+
+        if (!isComplete)
+        {
+            throw new ArgumentException(
+                "La fotografía está incompleta o dañada.",
+                nameof(upload));
+        }
 
         return new ValidatedUnitPhoto(
             upload.Content,

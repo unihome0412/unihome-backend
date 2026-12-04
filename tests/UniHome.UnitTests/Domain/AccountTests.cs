@@ -133,6 +133,21 @@ public sealed class AccountTests
     }
 
     [Fact]
+    public void ConfirmEmail_RepetidoConCodigoDistinto_NoRevelaEstadoYNoEsIdempotente()
+    {
+        var account = CreateAccount();
+        account.IssueEmailVerification(Hash("123456"), Now);
+        account.ConfirmEmail(Hash("123456"), Now.AddMinutes(1));
+
+        var result = account.ConfirmEmail(Hash("000000"), Now.AddMinutes(2));
+        var stale = account.ConfirmEmail(Hash("123456"), Now.AddMinutes(30));
+
+        Assert.Equal(EmailConfirmationResult.AlreadyUsed, result);
+        Assert.Equal(EmailConfirmationResult.AlreadyUsed, stale);
+        Assert.True(account.IsEmailConfirmed);
+    }
+
+    [Fact]
     public void Reenvio_AplicaLimiteDeTresPorVentana()
     {
         var account = CreateAccount();

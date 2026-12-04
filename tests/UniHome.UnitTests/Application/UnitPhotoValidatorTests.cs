@@ -4,16 +4,19 @@ namespace UniHome.UnitTests.Application;
 
 public sealed class UnitPhotoValidatorTests
 {
+    private static readonly byte[] PngCompleto = Convert.FromBase64String(
+        "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFElEQVR42mP4z8DAAMb//0MZUA4Aep8J9x7TI9wAAAAASUVORK5CYII=");
+
     [Fact]
     public void Validate_PngValido_DebeDetectarTipoYHash()
     {
         var result = UnitPhotoValidator.Validate(new UnitPhotoUpload(
             "foto.png",
             "application/octet-stream",
-            [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00]));
+            PngCompleto));
 
         Assert.Equal("image/png", result.ContentType);
-        Assert.Equal(9, result.SizeBytes);
+        Assert.Equal(PngCompleto.LongLength, result.SizeBytes);
         Assert.False(string.IsNullOrWhiteSpace(result.Sha256));
     }
 
@@ -23,9 +26,27 @@ public sealed class UnitPhotoValidatorTests
         var result = UnitPhotoValidator.Validate(new UnitPhotoUpload(
             "foto.jpg",
             "image/jpeg",
-            [0xFF, 0xD8, 0xFF, 0x00]));
+            [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0xFF, 0xD9]));
 
         Assert.Equal("image/jpeg", result.ContentType);
+    }
+
+    [Fact]
+    public void Validate_PngTruncado_DebeRechazarse()
+    {
+        var truncated = PngCompleto[..^12];
+
+        Assert.Throws<ArgumentException>(() =>
+            UnitPhotoValidator.Validate(new UnitPhotoUpload(
+                "foto.png", "image/png", truncated)));
+    }
+
+    [Fact]
+    public void Validate_JpegSinMarcadorDeFin_DebeRechazarse()
+    {
+        Assert.Throws<ArgumentException>(() =>
+            UnitPhotoValidator.Validate(new UnitPhotoUpload(
+                "foto.jpg", "image/jpeg", [0xFF, 0xD8, 0xFF, 0x00])));
     }
 
     [Theory]

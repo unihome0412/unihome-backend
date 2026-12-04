@@ -67,7 +67,9 @@ public sealed class VisitableUnitResolver
     {
         var unit = await _units.FindByIdAsync(unitId, cancellationToken).ConfigureAwait(false);
 
-        if (unit is null || unit.PublicationState != PublicationState.Aprobada)
+        if (unit is null ||
+            unit.PublicationState != PublicationState.Aprobada ||
+            unit.Availability != UnitAvailability.Disponible)
         {
             return null;
         }

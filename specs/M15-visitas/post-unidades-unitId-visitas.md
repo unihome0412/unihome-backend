@@ -57,7 +57,7 @@ Los `409`/`422` traen la extensión `code` en el ProblemDetails (estable, sin da
 |---|---|---|
 | 400 | — | `fechaIso`, `time` o `note` inválidos. |
 | 401 | — | Sesión inválida o ausente. |
-| 404 | — | La unidad no existe, no está `Aprobada`, o su dueño está suspendido o eliminado. |
+| 404 | — | La unidad no existe, no está `Aprobada` y `Disponible`, o su dueño está suspendido o eliminado. |
 | 409 | `horario_ocupado` | Ya hay una visita activa del mismo arrendador en esa fecha y hora (en cualquiera de sus unidades). |
 | 413 | — | El cuerpo excede 8 KB. |
 | 422 | `visita_propia` | La unidad es de la cuenta que solicita. |
