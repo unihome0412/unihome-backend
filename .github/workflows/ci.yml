@@ -80,26 +80,69 @@ jobs:
     if: ${{ needs.detect-changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      # Version observada en el run 47252733290 (2026-12-04). Se fija para que
+      # el conteo de reglas y el comportamiento del gate sean reproducibles.
+      SEMGREP_VERSION: 1.188.0
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Instalar Semgrep en entorno aislado
         run: |
           python3 -m venv /tmp/semgrep-ci
-          /tmp/semgrep-ci/bin/pip install --disable-pip-version-check semgrep
+          /tmp/semgrep-ci/bin/pip install --disable-pip-version-check \
+            "semgrep==${SEMGREP_VERSION}"
       - name: Analizar reglas de seguridad de C#
+        # p/csharp aporta las reglas específicas de C# (p/security-audit no
+        # tiene ninguna que aplique a estos archivos) y p/secrets busca
+        # credenciales. Sin filtro de severidad: cualquier hallazgo falla.
+        # El alcance es src (código productivo); tests y tools no se despliegan.
+        # El log se conserva porque el gate valida reglas C# efectivas.
         run: |
+          set -euo pipefail
           mkdir -p reports
           /tmp/semgrep-ci/bin/semgrep scan \
             --config p/security-audit \
-            --error --severity ERROR --metrics=off \
+            --config p/csharp \
+            --config p/secrets \
+            --error --metrics=off \
             --json --output reports/semgrep.json \
-            src tests
+            src 2>&1 | tee reports/semgrep.log
+      - name: Probar que las reglas C# detectan un fixture inseguro
+        # Prueba controlada fuera del árbol productivo: si p/csharp deja de
+        # cargar reglas C# o cambia el patrón, el job falla.
+        run: |
+          set -euo pipefail
+          fixtures="$(mktemp -d)"
+          cp tools/semgrep/fixtures/insecure/BinaryFormatterFixture.cs.txt \
+            "$fixtures/Insecure.cs"
+          cp tools/semgrep/fixtures/secure/JsonSerializerFixture.cs.txt \
+            "$fixtures/Secure.cs"
+          cd "$fixtures"
+          if /tmp/semgrep-ci/bin/semgrep scan --config p/csharp --error \
+            --metrics=off --json --output insecure.json Insecure.cs; then
+            echo "::error::p/csharp no detectó BinaryFormatter en el fixture inseguro."
+            exit 1
+          fi
+          jq -e '[.results[].check_id | contains("binaryformatter")] | any' \
+            insecure.json > /dev/null
+          /tmp/semgrep-ci/bin/semgrep scan --config p/csharp --error \
+            --metrics=off --json --output secure.json Secure.cs
+          jq -e '.results | length == 0' secure.json > /dev/null
+      - name: Exigir cobertura C# y resultados íntegros
+        # Compara archivos elegibles contra analizados, exige reglas C# en el
+        # log, falla con errores operativos y mantiene visible el parsing
+        # parcial justificado. El guard no acepta rutas por CLI: deriva la raíz
+        # del script y usa las rutas fijas del workflow.
+        run: |
+          python3 tools/ci/semgrep_guard.py
       - name: Conservar evidencia
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: semgrep-sast-report
-          path: reports/semgrep.json
+          path: |
+            reports/semgrep.json
+            reports/semgrep.log
           if-no-files-found: ignore
           retention-days: 7
 
@@ -281,7 +324,7 @@ jobs:
       - name: Instalar Gitleaks (CLI fijado por versión y checksum, sin Action con licencia)
         run: |
           set -euo pipefail
-          curl -sSL -o gitleaks.tar.gz \
+          curl --proto '=https' --proto-redir '=https' -sSL -o gitleaks.tar.gz \
             "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
           echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c -
           tar -xzf gitleaks.tar.gz gitleaks
@@ -926,11 +969,93 @@ jobs:
         run: |
           set -euo pipefail
           docker load --input unihome-ci.tar
-          curl -fsSL -o dockle.tar.gz \
+          curl --proto '=https' --proto-redir '=https' -fsSL -o dockle.tar.gz \
             https://github.com/goodwithtech/dockle/releases/download/v0.4.15/dockle_0.4.15_Linux-64bit.tar.gz
           tar -xzf dockle.tar.gz dockle
           chmod +x dockle
           ./dockle --exit-code 1 --exit-level FATAL unihome-ci:${GITHUB_SHA::12}
+
+  container-scan:
+    name: Container Scan (Trivy)
+    needs: [detect-changes, docker-build]
+    if: ${{ needs.detect-changes.outputs.code == 'true' && vars.UNIHOME_ENABLE_DOCKER == 'true' && needs.docker-build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TRIVY_VERSION: 0.77.0
+      TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+    steps:
+      - name: Descargar imagen construida
+        # v4.3.0 lee artefactos v4 de upload-artifact v4.6.2 (mismo protocolo).
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ci-container-image
+      - name: Instalar Trivy fijado por checksum
+        run: |
+          set -euo pipefail
+          curl --proto '=https' --proto-redir '=https' -fsSL -o trivy.tar.gz \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  trivy.tar.gz" | sha256sum -c -
+          tar -xzf trivy.tar.gz trivy
+          chmod +x trivy
+          ./trivy --version
+      - name: Descargar base de vulnerabilidades
+        # Dos registros públicos de la misma base oficial; se intenta el
+        # siguiente solo si el anterior falla. Nunca se escanea sin base.
+        run: |
+          set -euo pipefail
+          for repo in mirror.gcr.io/aquasec/trivy-db:2 ghcr.io/aquasecurity/trivy-db:2; do
+            for attempt in 1 2 3; do
+              if ./trivy image --download-db-only --db-repository "$repo"; then
+                exit 0
+              fi
+              echo "Fallo al descargar la base desde $repo (intento ${attempt}/3)."
+              sleep 10
+            done
+          done
+          echo "::error::No se pudo descargar la base de vulnerabilidades de Trivy."
+          exit 1
+      - name: Reporte completo (todas las severidades)
+        run: |
+          set -euo pipefail
+          mkdir -p reports
+          ./trivy image --skip-db-update --skip-java-db-update --scanners vuln \
+            --format json --output reports/trivy.json --input unihome-ci.tar
+          ./trivy image --skip-db-update --skip-java-db-update --scanners vuln \
+            --format table --output reports/trivy.txt --input unihome-ci.tar
+          {
+            echo "## Trivy - imagen unihome-ci"
+            echo
+            echo '```'
+            cat reports/trivy.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Identificar la imagen escaneada
+        # El gate debe escanear exactamente el tar construido por docker-build,
+        # no otra imagen reconstruida ni un artefacto vacío.
+        run: |
+          set -euo pipefail
+          test "$(jq -r '.ArtifactName' reports/trivy.json)" = "unihome-ci.tar"
+          test -n "$(jq -r '.Metadata.ImageID // empty' reports/trivy.json)"
+          {
+            echo "## Imagen escaneada"
+            jq -r '" - Artefacto: \(.ArtifactName)\n - ImageID: \(.Metadata.ImageID)\n - Tags: \(.Metadata.RepoTags | join(", "))"' reports/trivy.json
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Bloquear CRITICAL/HIGH con corrección disponible
+        # --ignore-unfixed solo excluye CVE sin versión corregida publicada;
+        # cualquier CRITICAL o HIGH que tenga corrección falla el job.
+        run: |
+          ./trivy image --skip-db-update --skip-java-db-update --scanners vuln \
+            --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 \
+            --input unihome-ci.tar
+      - name: Conservar evidencia
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: trivy-container-scan
+          path: reports/
+          if-no-files-found: ignore
+          retention-days: 7
 
   container-smoke:
     name: Container Smoke (imagen real, Linux)
@@ -2404,7 +2529,7 @@ jobs:
 
   pr-quality-gate:
     name: PR Quality Gate (controles obligatorios)
-    needs: [detect-changes, semgrep-sast, build-test, contract-test, dependency-scan, secret-scan, sonarcloud-sast, mongo-db-test, mutation-test, pact-contract, cloudinary-integration, docker-build, container-lint, container-smoke, dast-zap, restler-fuzzing]
+    needs: [detect-changes, semgrep-sast, build-test, contract-test, dependency-scan, secret-scan, sonarcloud-sast, mongo-db-test, mutation-test, pact-contract, cloudinary-integration, docker-build, container-lint, container-scan, container-smoke, dast-zap, restler-fuzzing]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -2429,7 +2554,7 @@ jobs:
 
   hardening-report:
     name: Hardening Report (Combinado)
-    needs: [detect-changes, semgrep-sast, build-test, contract-test, dependency-scan, secret-scan, sonarcloud-sast, mongo-db-test, mutation-test, pact-contract, cloudinary-integration, docker-build, container-lint, container-smoke, dast-zap, restler-fuzzing, pr-quality-gate]
+    needs: [detect-changes, semgrep-sast, build-test, contract-test, dependency-scan, secret-scan, sonarcloud-sast, mongo-db-test, mutation-test, pact-contract, cloudinary-integration, docker-build, container-lint, container-scan, container-smoke, dast-zap, restler-fuzzing, pr-quality-gate]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -2465,8 +2590,8 @@ jobs:
     # Explícito para no heredar el success() implícito del job: los skips de
     # jobs opcionales transitivos (por ejemplo Pact) no deben omitir el deploy.
     # Los needs obligatorios se exigen uno a uno como success.
-    needs: [detect-changes, build-test, contract-test, docker-build, container-lint, container-smoke, pr-quality-gate, hardening-report]
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.UNIHOME_ENABLE_AZURE_CD == 'true' && inputs.deploy_to_azure == true && github.event.inputs.run_mongo_only != 'true' && needs.detect-changes.outputs.code == 'true' && needs.build-test.result == 'success' && needs.contract-test.result == 'success' && needs.docker-build.result == 'success' && needs.container-lint.result == 'success' && needs.container-smoke.result == 'success' && needs.pr-quality-gate.result == 'success' && needs.hardening-report.result == 'success' }}
+    needs: [detect-changes, build-test, contract-test, docker-build, container-lint, container-scan, container-smoke, pr-quality-gate, hardening-report]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.UNIHOME_ENABLE_AZURE_CD == 'true' && inputs.deploy_to_azure == true && github.event.inputs.run_mongo_only != 'true' && needs.detect-changes.outputs.code == 'true' && needs.build-test.result == 'success' && needs.contract-test.result == 'success' && needs.docker-build.result == 'success' && needs.container-lint.result == 'success' && needs.container-scan.result == 'success' && needs.container-smoke.result == 'success' && needs.pr-quality-gate.result == 'success' && needs.hardening-report.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: azure-dev

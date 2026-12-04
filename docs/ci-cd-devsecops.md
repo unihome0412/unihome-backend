@@ -7,7 +7,7 @@ Referencia de diseño: grafo de trabajos GitHub Actions compartido el 6 de novie
 | Job | Qué verifica | Cuándo |
 |---|---|---|
 | Detect changes | Detecta cambios relevantes mediante Git | Todos los PR y push a main, manual |
-| Semgrep SAST | Reglas `p/security-audit` de C#/seguridad | Código y CI modificados |
+| Semgrep SAST | Reglas `p/security-audit` + `p/csharp` + `p/secrets` (Semgrep 1.188.0 fijado); gate de cobertura C# y fixtures | Código y CI modificados |
 | Build & Test | Restore locked, build Release, formato, unit/integration local y test del gate | Código y CI modificados |
 | Dependency scan | NuGet High/Critical, preserva configuración existente | Siempre |
 | Secret scan | Gitleaks, preserva el análisis del historial existente | Siempre |
@@ -27,7 +27,7 @@ Estos trabajos aparecen como `skipped` en el grafo hasta configurar las variable
 | Database Test (MongoDB efímero) | `UNIHOME_ENABLE_MONGO_CI=true` | MongoDB Community 8.0.34 fijado por digest como servicio temporal del runner; base **exclusiva `unihome_ci_verificacion`**, inicializada con M01-001 a M12-001 en el propio job; sin Atlas, secretos ni credenciales | Solo manual |
 | Mutation Test (Stryker.NET) | `UNIHOME_ENABLE_MUTATION=true` | Stryker.NET 5.0.0 local desde `dotnet-tools.json`; configuración en `tests/UniHome.UnitTests/stryker-config.json`; reportes HTML/JSON | Solo manual |
 | Cloudinary Integration | `UNIHOME_ENABLE_CLOUDINARY_INTEGRATION=true` | Environment protegido `cloudinary-integration` y secretos dedicados `CLOUDINARY_INTEGRATION_CLOUD_NAME`, `CLOUDINARY_INTEGRATION_API_KEY`, `CLOUDINARY_INTEGRATION_API_SECRET`; el test real sube un PNG sintético y limpia el asset en `finally` | Solo manual y con aprobación |
-| Docker Build + Dockle + Container Smoke | `UNIHOME_ENABLE_DOCKER=true` | Aprobar uso de Docker en CI, cuotas de acciones/artefactos; **no** publica imagen. El smoke arranca la imagen real con MongoDB efímero y configuración de Production, exige `/health/live` y `/health/ready` en 200, HSTS con `X-Forwarded-Proto: https`, `/openapi/v1.json` no disponible con Swagger desactivado, proceso vivo y ausencia de exit 139/errores fatales | PR, push main, manual |
+| Docker Build + Dockle + Trivy + Container Smoke | `UNIHOME_ENABLE_DOCKER=true` | Aprobar uso de Docker en CI, cuotas de acciones/artefactos; **no** publica imagen. Trivy escanea la imagen final (`unihome-ci.tar`) y falla con CRITICAL/HIGH corregibles; el reporte completo conserva las residuales. El smoke arranca la imagen real con MongoDB efímero y configuración de Production, exige `/health/live` y `/health/ready` en 200, HSTS con `X-Forwarded-Proto: https`, `/openapi/v1.json` no disponible con Swagger desactivado, proceso vivo y ausencia de exit 139/errores fatales | PR, push main, manual |
 | DAST ZAP | `UNIHOME_ENABLE_ZAP=true` | API efímera en loopback con MongoDB 8.0.34 y SMTP de captura; descubre OpenAPI, ejecuta rutas reales y flujo autenticado; ZAP **baseline pasivo**; reportes HTML/JSON/Markdown | Manual desde `main`, `feature/*` o `fix/*` del repositorio autorizado |
 | Pact | `UNIHOME_ENABLE_PACT=true` | Verificador de proveedor PactNet 5.0.1 con API Kestrel aislada; requiere contratos JSON reales del consumidor Android en `pacts/`; sin ellos **falla** y permanece desactivado | Solo manual |
 | RESTler | `UNIHOME_ENABLE_RESTLER=true` | RESTler `v9.3.1` fijado por commit; API/MongoDB/SMTP efímeros, Compile + Test + Fuzz-lean con límites; cobertura y bug buckets | Manual desde `main`, `feature/*` o `fix/*` del repositorio autorizado |
@@ -378,7 +378,7 @@ pull_request -> main / push -> main / ejecución manual
             (Pact, opcional)
 
 En paralelo, con habilitación explícita:
-  SonarCloud / Mongo CI / Stryker / Docker Build -> Dockle -> Container Smoke
+  SonarCloud / Mongo CI / Stryker / Docker Build -> Dockle + Trivy -> Container Smoke
   OWASP ZAP local / RESTler aislado
 
                         |
@@ -400,7 +400,7 @@ Las pruebas activadas en un contexto admisible pasan a ser **obligatorias** para
 ## Advertencias
 
 - Esta entrega se validó sintácticamente (YAML), con pruebas de la lógica del quality gate y comprobación de archivos y referencias. La integración de Stryker.NET se validó localmente con .NET 10 y una ejecución real de mutaciones; el primer run de GitHub Actions sigue siendo la validación del pipeline completo.
-- Semgrep usa reglas externas y una versión de CLI instalada al ejecutar: para un pipeline reproducible de producción habrá que fijar versiones/digests y comprobar la licencia/costos aplicables.
+- Semgrep usa reglas externas; la CLI está fijada en `1.188.0` desde el PR #95 y el gate `tools/ci/semgrep_guard.py` verifica cobertura C#, reglas C# efectivas y errores operativos. Las reglas de la registry siguen siendo externas: un cambio de pack puede requerir revisar la allowlist de parsing parcial.
 - Dockle usa un binario oficial descargado de GitHub; fijar y validar su checksum antes de exigirlo en producción.
 - Pact tiene soporte de proveedor preparado, pero no hay contratos reales del consumidor Android; el job debe permanecer desactivado y no se declara aprobado. RESTler ya fue verificado con ejecución real. Stryker.NET tiene configuración versionada y línea base local verificada. MongoDB CI fue verificado en la ejecución manual `43395389178`: job `mongo-db-test` en verde, 4/4 pruebas reales, 0 omitidas, migraciones M01-001, M03-001, M05-001 y M07-001 válidas y artefacto `mongodb-ci-results`; la base temporal y el contenedor se destruyeron al finalizar. **Sprint 4** añade `M06-001` y `MongoVerificationPersistenceTests`; esas pruebas y el workflow `ocr-documental` quedan **PENDIENTE_CI** hasta una ejecución autorizada.
 - Si el CI que actualmente está en GitHub fue modificado **después** del ZIP del 6 de noviembre, no aplicar el paquete a ciegas: reconciliar las diferencias antes.

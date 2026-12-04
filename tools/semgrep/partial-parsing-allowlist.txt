@@ -1,0 +1,15 @@
+# Archivos C# que Semgrep 1.188.0 solo puede analizar parcialmente.
+#
+# No se excluyen del escaneo: Semgrep los recorre y reporta sus hallazgos, pero
+# su parser C# no reconoce parte de la sintaxis. El gate falla si aparece un
+# archivo parcial nuevo o si esta lista queda obsoleta. Cada entrada debe tener
+# una razon verificable y una medida compensatoria (compilador Roslyn, CodeQL y
+# SonarCloud tambien analizan estos archivos).
+#
+# Formato: ruta relativa a la raiz del repositorio.
+src/UniHome.Api/Program.cs  # partial class Program para WebApplicationFactory (limitacion del parser)
+src/UniHome.Application/Ai/SearchAssistantService.cs  # collection expressions de C# 12 (limitacion del parser)
+src/UniHome.Infrastructure/Email/PasswordResetEmailTemplate.cs  # raw string literal $$""" de C# 11 (limitacion del parser)
+src/UniHome.Infrastructure/Email/VerificationEmailTemplate.cs  # raw string literal $$""" de C# 11 (limitacion del parser)
+src/UniHome.Infrastructure/Persistence/Mongo/AdminAudit/MongoAdminAuditMigration.cs  # raw string literal $$""" de C# 11 (limitacion del parser)
+src/UniHome.Infrastructure/Persistence/Mongo/Properties/MongoPropertyRepository.cs  # collection expression de C# 12 (limitacion del parser)

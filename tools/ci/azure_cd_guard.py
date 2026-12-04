@@ -15,6 +15,7 @@ DEPLOY_JOB_DEPENDENCIES = (
     "contract-test",
     "docker-build",
     "container-lint",
+    "container-scan",
     "pr-quality-gate",
     "hardening-report",
 )
