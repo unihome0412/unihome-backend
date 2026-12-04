@@ -2,6 +2,59 @@
 
 Referencia de diseño: grafo de trabajos GitHub Actions compartido el 6 de noviembre de 2026. Adaptado a **ASP.NET Core 10 y MongoDB Atlas**. Esta entrega reemplaza el **contenido** de `.github/workflows/ci.yml`, conserva `.github/workflows/codeql.yml` y `.github/dependabot.yml`, y no crea otro workflow paralelo que duplicaría builds.
 
+## Estado vigente (2026-12-04)
+
+Este documento conserva el diseño y el historial de la cadena. El estado
+vigente se acredita con el run `47404272389` (`workflow_dispatch` sobre
+`f3940d7`, `success`) y la revisión productiva
+`unihome-api--sha-47404272389-1` (`Healthy`, una réplica). El CD ya se
+ejecutó contra Azure; las secciones históricas que dicen "sin despliegue" o
+"pendiente de CI" describen etapas anteriores y no el estado actual.
+
+**Indicador DevSecOps aceptado: 82 %.** Matriz propia de 25 controles:
+18 PASS, 5 PARTIAL y 2 FAIL. `(18 + 5×0.5) / 25 × 100 = 82 %`. No es una
+certificación oficial ni una métrica de una herramienta; es el índice
+interno acordado con el evaluador. El ASVS se reporta aparte
+(`docs/auditoria-owasp.md`): 81.82 % en una muestra corregida de 56 filas,
+no una certificación L2.
+
+### Matriz DevSecOps de 25 controles (2026-12-04)
+
+Metodología: **PASS = 1**, **PARTIAL = 0.5**, **FAIL = 0**; se suman los 25
+controles y se divide entre 25. Los estados se asignan por evidencia
+verificable del run `47404272389` o de los artefactos citados, no por la mera
+existencia de una herramienta. Un control `skipped` no cuenta como PASS.
+
+| # | Control | Estado | Evidencia | Limitación |
+|---:|---|---|---|---|
+| 1 | Especificaciones y revisión de seguridad | PASS | 80 specs en `specs/`; `.claude/skills/revision-seguridad`; revisión por PR | Proceso humano, no certificación |
+| 2 | Quality Gates y protección de integración | PASS | `PR Quality Gate (controles obligatorios)`; `skipped != passed`; ruleset de `main` | La configuración de ruleset no se versiona en el repo |
+| 3 | Compilación y formato | PASS | `dotnet build -c Release -warnaserror`; `dotnet format --verify-no-changes` | — |
+| 4 | Pruebas unitarias | PASS | 1474/1474 en el run `47404272389`; TRX `unit.trx` | — |
+| 5 | Pruebas de integración | PASS | 522/546 (24 skipped opt-in); 22/22 Mongo efímero | 24 omitted son reales y no se cuentan como PASS |
+| 6 | Contratos OpenAPI | PASS | `Contract Test (OpenAPI)` 66/66; `OpenApiTests`, `SpecsCoverageTests` | No sustituye Pact de consumidor |
+| 7 | SonarCloud y CodeQL | PASS | Sonar `success`; CodeQL 0 alertas abiertas (lectura 2026-12-03) | CodeQL no se releyó en esta sesión |
+| 8 | Semgrep C# | PARTIAL | 550 archivos, 66 reglas, 0 hallazgos; gate 538/538 | 6 archivos con parsing parcial por limitaciones del parser C# |
+| 9 | Gitleaks | PASS | Historial completo, `success`; allowlist acotada | El historial antiguo conserva el residuo de `scratch/` (rotado) |
+| 10 | SCA | PASS | `dotnet list package --vulnerable` sin High/Critical; Dependabot 0 alertas | No cubre CVE de la base Ubuntu por sí solo |
+| 11 | Trivy | PASS | 0 CRITICAL/HIGH con fix; 84 MEDIUM y 12 LOW visibles | Los 84/12 siguen abiertos; `--ignore-unfixed` |
+| 12 | Dockle | PASS | Job `Docker Container Lint (Dockle)` en `success` | `--exit-level FATAL`; no bloquea WARN/ERROR |
+| 13 | Container Smoke | PASS | Imagen real, Mongo efímero, stub HTTPS de Upstash, control negativo de `Proxy__KnownProxies` | No es un pentest |
+| 14 | Stryker.NET | PASS | 60.34 % (umbral 60 %), run `47404272389` | Margen de 0.34 puntos; umbral ajustado |
+| 15 | DAST OWASP ZAP | PARTIAL | Baseline pasivo, 80/80 rutas, 0 Critical/High, 1 Medium aceptado | Última corrida `47233144396` (`0c3afd9`), no `f3940d7`; no Active Scan |
+| 16 | Fuzzing RESTler | PARTIAL | Fuzz-lean, 80/80 intentadas, 5799 solicitudes, 0 5xx inesperados | Última corrida `0c3afd9`; 11 bug buckets por 503 esperados de IA |
+| 17 | Contratos Pact reales | FAIL | `pacts/` solo tiene README; job desactivado | No hay contratos del consumidor Android |
+| 18 | SBOM | PASS | CycloneDX 1.7, 223 componentes, SHA-256 `23c3e80d...`; run `47404272389` | No firmado ni adjunto al manifiesto OCI |
+| 19 | Identidad e integridad de artefactos | PASS | `image-identity.json` schema 2: TAR, engine ID, config/manifest/index digest | La identidad se valida en CI, no en un registro externo |
+| 20 | Despliegue por digest | PASS | `repo@sha256:5fcdc8...`; revisión `unihome-api--sha-47404272389-1`; health checks | Una réplica; sin blue/green |
+| 21 | OIDC y aprobación humana | PASS | OIDC federado; environment `azure-dev`; input `deploy_to_azure=true` | `UNIHOME_ENABLE_AZURE_CD=true` deja una sola llave lógica |
+| 22 | Rollback y health checks | PASS | Rollback automático a revisión anterior; `/health/live` y `/health/ready` | El rollback no se probó en producción en esta sesión |
+| 23 | Gestión centralizada y ciclo de vida de secretos | PARTIAL | Secretos nativos de Container Apps; Gitleaks; sin secretos en repo | No Key Vault/HSM ni rotación automática |
+| 24 | Observabilidad y alertas automáticas | PARTIAL | Application Insights, OpenTelemetry, Log Analytics | Sin `metricAlerts`/`actionGroups` acreditados |
+| 25 | Firma criptográfica y atestación de imágenes | FAIL | 0 coincidencias de `cosign`/SLSA en workflows | No implementado |
+
+**Cálculo:** `18 PASS×1 + 5 PARTIAL×0.5 + 2 FAIL×0 = 20.5 / 25 = 82 %`.
+
 ## Qué funciona al integrarlo
 
 | Job | Qué verifica | Cuándo |
@@ -19,7 +72,7 @@ El análisis **CodeQL existente** sigue ejecutándose de manera independiente en
 
 ## Trabajos visibles pero desactivados por defecto
 
-Estos trabajos aparecen como `skipped` en el grafo hasta configurar las variables indicadas. **No se consideran pruebas superadas**.
+Estos trabajos aparecen como `skipped` en el grafo hasta configurar las variables indicadas. **No se consideran pruebas superadas**. En el run vigente `47404272389` ya corrieron SonarCloud, MongoDB efímero, mutación, Docker, Dockle, Trivy, SBOM y Container Smoke; quedaron `skipped` ZAP, RESTler, Pact y Cloudinary. La tabla se conserva como configuración de diseño.
 
 | Job | Variable de repositorio | Otro requisito | Evento permitido |
 |---|---|---|---|
@@ -41,7 +94,7 @@ MongoDB. El certificado es efímero, se monta como CA de confianza en el
 contenedor y el proceso se detiene en el paso de limpieza. No se usan secretos
 reales ni red externa.
 
-**Ninguno de estos trabajos usa `unihome_desarrollo`, ejecuta deploy ni escribe en Azure.** El trabajo MongoDB no se conecta a Atlas: usa un contenedor efímero del runner, sin credenciales y con la URI restringida a loopback. Las migraciones `M01-001` a `M12-001` se aplican únicamente a `unihome_ci_verificacion`; no se ejecuta `promote` ni se escribe en bases compartidas.
+**Ninguno de estos trabajos usa `unihome_desarrollo`, ejecuta deploy ni escribe en Azure.** El trabajo MongoDB no se conecta a Atlas: usa un contenedor efímero del runner, sin credenciales y con la URI restringida a loopback. Las migraciones `M01-001` a `M12-001`, más `M14-001` y `M15-001`, se aplican únicamente a `unihome_ci_verificacion`; `M13-001` sigue fuera de las fixtures efímeras y se documenta como riesgo. No se ejecuta `promote` ni se escribe en bases compartidas.
 
 ### DAST ZAP baseline pasivo
 
@@ -299,6 +352,13 @@ dotnet stryker --config-file stryker-config.json
 
 ## MongoDB CI efímero
 
+> **Estado vigente (run `47404272389`):** 22/22 pruebas PASS. El job aplicó
+> M01, M02, M03, M05–M12, M14 y M15; **M13-001 sigue sin aplicarse** en las
+> bases efímeras (riesgo documentado en `docs/auditoria-backend.md`), por lo
+> que las escrituras a `bitacora_admin` fallan de forma capturada durante
+> esos jobs. Las cifras históricas 15/15 y M01–M12 de abajo describen el
+> estado anterior.
+
 - Job manual `mongo-db-test`, condicionado por `UNIHOME_ENABLE_MONGO_CI=true`.
 - Servicio de GitHub Actions con MongoDB Community **8.0.34**, fijado por digest
   `sha256:b9924c330a8bbc5800fe9c69f04a84e221eca7b28fd049a0354147d9908fa142`.
@@ -333,15 +393,20 @@ dotnet stryker --config-file stryker-config.json
   [ejecución manual 43395389178](https://github.com/unihome0412/unihome-backend/actions/runs/43395389178),
   commit de código `f51ac10`, job `mongo-db-test` en verde, TRX con 4 pruebas
   ejecutadas y aprobadas, 0 fallidas, 0 omitidas y limpieza confirmada.
-- **Sprint 4/5/6/8:** el job aplica `M01-001` a `M12-001` y exige las
-  pruebas M06 de documentos cifrados y decisión administrativa, la de M08 de chat,
-  las dos de M09 de ocupación y las cuatro de concurrencia de ocupación. La
-  siguiente ejecución real debe mostrar **15/15 pruebas** (identidad, promoción,
-  recuperación, universidades, publicaciones, verificación documental, decisión,
-  exploración/favoritos, chat y ocupación, incluidas las cuatro de concurrencia);
-  queda **PENDIENTE_CI**.
+- **Sprint 4/5/6/8 (histórico):** el job aplicaba `M01-001` a `M12-001` y
+  exigía las pruebas M06 de documentos cifrados y decisión administrativa, la
+  de M08 de chat, las dos de M09 de ocupación y las cuatro de concurrencia de
+  ocupación. Esa etapa quedó **superada**: el run `47404272389` ejecutó
+  **22/22 pruebas** con M14 y M15 añadidas; M13-001 sigue fuera de las
+  fixtures efímeras.
 
-## CD Azure preparado (sin despliegue)
+## CD Azure (preparación histórica; ya ejecutado)
+
+> **Estado vigente:** esta sección describe la preparación anterior al primer
+> despliegue. El CD ya se ejecutó contra Azure en los runs `47233144396`,
+> `47303943180` y `47404272389`; la revisión productiva vigente es
+> `unihome-api--sha-47404272389-1`. Lo que sigue se conserva como historia y
+> no como estado pendiente.
 
 El job `deploy-azure` existe pero está desactivado por defecto. Solo puede
 ejecutarse en `workflow_dispatch` desde `main`, con el input explícito
@@ -375,8 +440,10 @@ Permisos OIDC propuestos, riesgos, FinOps y los pasos de autorización están en
 ningún recurso Azure, no se publicaron imágenes y no se reiniciaron revisiones.
 Las ejecuciones manuales `42864581083` (input `false`) y PR `42864050099`
 terminaron en verde y mostraron `deploy-azure` como `skipped`; la PR #18 no
-tiene ningún check de despliegue ejecutado. El flujo CD todavía **no se probó
-en Azure**.
+tiene ningún check de despliegue ejecutado. **Ese estado histórico ya fue
+superado:** el flujo CD se probó y ejecutó en Azure en los runs
+`47233144396`, `47303943180` y `47404272389`; ver la sección de estado
+vigente al inicio y `docs/auditoria-backend.md` §"Evidencias de producción".
 
 ## Flujo
 
@@ -409,11 +476,11 @@ Las pruebas activadas en un contexto admisible pasan a ser **obligatorias** para
 2. Revisar `git diff`, crear un commit de trabajo propio y subir **solo** la rama de CI para un PR hacia `main`.
 3. Revisar el primer run. No declarar que ha pasado hasta ver **Build**, **Semgrep**, **OpenAPI**, **Dependency**, **Secret** y **PR Quality Gate** en verde.
 4. En GitHub > Settings > Rules > Rulesets, configurar revisión requerida, checks requeridos `PR Quality Gate (controles obligatorios)` y `CodeQL - análisis C#`; validar los **nombres exactos** que GitHub muestre, porque pueden depender del workflow/repo.
-5. No activar `UNIHOME_ENABLE_AZURE_CD` ni ejecutar el job `deploy-azure` todavía. Para el primer despliegue deben existir aprobadores en `azure-dev`, identidad federada y roles verificados, presupuesto/alertas revisados y la autorización humana descrita en `azure-cd-preparacion.md`.
+5. **Histórico, ya superado:** esta instrucción pedía no activar `UNIHOME_ENABLE_AZURE_CD` ni ejecutar `deploy-azure` antes del primer despliegue. Hoy el CD ya se ejecutó en `47233144396`, `47303943180` y `47404272389`, con aprobadores, identidad federada y autorización humana. Para un despliegue nuevo se conservan los mismos gates y la aprobación del environment `azure-dev`.
 
 ## Advertencias
 
-- Esta entrega se validó sintácticamente (YAML), con pruebas de la lógica del quality gate y comprobación de archivos y referencias. La integración de Stryker.NET se validó localmente con .NET 10 y una ejecución real de mutaciones; el primer run de GitHub Actions sigue siendo la validación del pipeline completo.
+- Esta entrega se validó sintácticamente (YAML), con pruebas de la lógica del quality gate y comprobación de archivos y referencias. La integración de Stryker.NET se validó localmente con .NET 10 y una ejecución real de mutaciones. **El pipeline completo ya se validó en GitHub Actions** en los runs `47233144396`, `47303943180` y `47404272389`; el run vigente es `47404272389` (`success`).
 - Semgrep usa reglas externas; la CLI está fijada en `1.188.0` desde el PR #95 y el gate `tools/ci/semgrep_guard.py` verifica cobertura C#, reglas C# efectivas y errores operativos. Las reglas de la registry siguen siendo externas: un cambio de pack puede requerir revisar la allowlist de parsing parcial.
 - Dockle 0.4.15 se descarga del release oficial por HTTPS y se valida con
   SHA-256 antes de ejecutarse (`DOCKLE_SHA256`). El gate sigue siendo

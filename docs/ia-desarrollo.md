@@ -5,6 +5,15 @@ realmente para construir y operar este backend, para que la auditoría
 pueda verificarlo contra el repositorio (commits, PR, `.claude/`) en vez de
 tomar una lista genérica de "posibles" herramientas.
 
+| Elemento | Tipo | Uso |
+|---|---|---|
+| Claude Code | Agente de terminal | Desarrollo y operación del repositorio |
+| OpenCode | Agente de terminal | Cierre documental del 2026-12-04 |
+| Claude en Chrome | Herramienta de navegador | Consulta de Azure/Atlas/GitHub/Sprint Planning |
+| DeepSeek (V4.1 Flash) | Modelo | Modelo configurado en OpenCode; no es un agente |
+| Google Gemini | Servicio de IA del producto | Búsqueda en lenguaje natural y redacción de espacios |
+| Expo Push / Brevo | Servicios, no IA | Notificaciones y correo |
+
 ## Agente principal: Claude Code (terminal)
 
 Claude Code, ejecutado en la terminal sobre este repositorio, es el agente
@@ -31,6 +40,23 @@ contra infraestructura productiva de Azure sin que la responsable de la
 cuenta lo autorice explícitamente para esa ventana de trabajo —
 precedente documentado en `docs/sprint-08-cierre.md` §13.4 ("Candados
 temporales").
+
+## OpenCode (segundo agente de terminal, con DeepSeek)
+
+OpenCode es un agente de terminal distinto de Claude Code, usado en la
+sesión de cierre documental del **2026-12-04**. En esa sesión leyó el
+repositorio y los artefactos de CI, contrastó las referencias oficiales de
+OWASP y editó únicamente documentación Markdown; no modificó `src/`,
+`tests/`, workflows, infraestructura ni Android.
+
+- **Modelo:** DeepSeek (V4.1 Flash) configurado en OpenCode. El modelo no es
+  un agente separado; se registra para no confundir herramienta con modelo.
+- **Evidencia:** esta sesión y los archivos modificados en
+  `docs/cierre-auditoria-owasp`; no se atribuye a commits históricos ni se
+  inventa un historial de uso anterior.
+- **Límite:** no se ejecutaron merges, push, despliegues ni cambios
+  funcionales. Los candados de `.claude/settings.local.json` son de Claude
+  Code; OpenCode se usó con el mismo criterio de no escritura remota.
 
 ## Claude en Chrome (automatización de navegador)
 
@@ -63,12 +89,15 @@ Nunca para `gh pr merge` (bloqueado explícitamente en
 
 ## MCP
 
-No se usa ningún servidor MCP de terceros contra este repositorio ni contra
-infraestructura productiva. La automatización de navegador (Claude en
-Chrome) y las herramientas de archivos/shell del agente principal cubren el
-flujo real descrito arriba; si en el futuro se incorpora un MCP real (por
-ejemplo, para Azure o Atlas), debe documentarse aquí con la misma evidencia
-verificable que el resto de esta página, no antes.
+**Estado: NV (no verificado).** No hay evidencia versionada de ningún
+servidor MCP del proyecto ni de su uso efectivo contra este repositorio o
+infraestructura productiva. El repo no tiene `.mcp.json` ni otra
+configuración de servidores MCP; de `.claude/` solo se versionan los cuatro
+`SKILL.md`. La automatización de navegador (Claude en Chrome) y las
+herramientas de archivos/shell de Claude Code y OpenCode cubren el flujo real
+descrito arriba. Si en el futuro se incorpora un MCP real (por ejemplo, para
+Azure o Atlas), debe documentarse aquí con la misma evidencia verificable que
+el resto de esta página, no antes. No se instaló ningún MCP en esta sesión.
 
 ## Skills del proyecto (`.claude/skills/`)
 
