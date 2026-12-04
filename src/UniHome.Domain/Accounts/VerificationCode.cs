@@ -108,6 +108,21 @@ public sealed class VerificationCode
         ConsumedAt = now;
     }
 
+    /// <summary>
+    /// Comprueba si el código presentado es exactamente el que ya se consumió y
+    /// sigue dentro de la ventana de idempotencia. Permite repetir la misma
+    /// confirmación sin aceptar un código arbitrario en una cuenta ya confirmada.
+    /// </summary>
+    public bool WasConsumedBy(string protectedCode, DateTimeOffset now)
+    {
+        if (!IsConsumed || ConsumedAt is null)
+        {
+            return false;
+        }
+
+        return now - ConsumedAt.Value <= Lifetime && Matches(protectedCode);
+    }
+
     public void RegisterFailedAttempt() => FailedAttempts++;
 
     private bool Matches(string protectedCode)

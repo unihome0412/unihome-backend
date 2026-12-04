@@ -5,6 +5,7 @@ using UniHome.Application.Units.Abstractions;
 using UniHome.Domain.Accounts;
 using UniHome.Domain.Chat;
 using UniHome.Domain.Properties;
+using UniHome.Domain.Units;
 
 namespace UniHome.Application.Chat.StartConversation;
 
@@ -40,9 +41,12 @@ public sealed class StartConversationService
     {
         var unit = await _units.FindByIdAsync(unitId, cancellationToken).ConfigureAwait(false);
 
-        // Igual que la ficha pública (EP-M04-04): una unidad no aprobada se
-        // trata como inexistente, para no confirmar su existencia.
-        if (unit is null || unit.PublicationState != PublicationState.Aprobada)
+        // Igual que la ficha pública (EP-M04-04): una unidad no aprobada o no
+        // disponible se trata como inexistente, para no confirmar su existencia
+        // ni abrir conversaciones sobre unidades ocultas de exploración.
+        if (unit is null ||
+            unit.PublicationState != PublicationState.Aprobada ||
+            unit.Availability != UnitAvailability.Disponible)
         {
             return OperationResult<ConversationView>.NotFound();
         }

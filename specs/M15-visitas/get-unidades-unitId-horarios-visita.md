@@ -42,7 +42,7 @@
 | Código | Causa |
 |---|---|
 | 401 | Sesión inválida o ausente. |
-| 404 | La unidad no existe, no está `Aprobada` (no es visible en exploración) o su dueño está suspendido o eliminado. Los tres casos dan la misma respuesta. |
+| 404 | La unidad no existe, no está `Aprobada` y `Disponible` (no es visible en exploración) o su dueño está suspendido o eliminado. Todos los casos dan la misma respuesta. |
 | 503 | MongoDB no disponible, o `M15-001` sin aplicar (fail-closed). |
 
 ## Reglas de negocio

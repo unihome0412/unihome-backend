@@ -69,7 +69,7 @@ se inventó ningún contrato para esta auditoría.
 
 | Módulo | Operación | Unitarias | Integración | Seguridad dedicada* | Spec |
 |---|---|---|---|---|---|
-| M01-autenticacion | `POST /api/v1/auth/confirmacion-correo` | Sí | Sí | — | [M01-autenticacion/post-auth-confirmacion-correo.md](../specs/M01-autenticacion/post-auth-confirmacion-correo.md) |
+| M01-autenticacion | `POST /api/v1/auth/confirmacion-correo` | Sí | Sí | `Confirmar_CuentaConfirmadaConCodigoArbitrario_RespondeIgualQueCorreoInexistente`, `Confirm_SobreCuentaYaConfirmada_ConCodigoArbitrario_NoRevelaLaCuenta` (anti-enumeración) | [M01-autenticacion/post-auth-confirmacion-correo.md](../specs/M01-autenticacion/post-auth-confirmacion-correo.md) |
 | M01-autenticacion | `POST /api/v1/auth/confirmacion-correo/reenvio` | Sí | Sí | — | [M01-autenticacion/post-auth-confirmacion-correo-reenvio.md](../specs/M01-autenticacion/post-auth-confirmacion-correo-reenvio.md) |
 | M01-autenticacion | `POST /api/v1/auth/login` | Sí | Sí | — | [M01-autenticacion/post-auth-login.md](../specs/M01-autenticacion/post-auth-login.md) |
 | M01-autenticacion | `POST /api/v1/auth/logout` | Sí | Sí | ruta incluida en `AUTHENTICATED_OPERATIONS` de `tools/ci/zap_dast.py` (caso explícito de operación autenticada para el DAST) | [M01-autenticacion/post-auth-logout.md](../specs/M01-autenticacion/post-auth-logout.md) |
@@ -92,23 +92,23 @@ se inventó ningún contrato para esta auditoría.
 | M04-exploracion | `GET /api/v1/unidades/{unitId}/ficha` | Sí | Sí | — | [M04-exploracion/get-unidades-unitId-ficha.md](../specs/M04-exploracion/get-unidades-unitId-ficha.md) |
 | M04-exploracion | `GET /api/v1/unidades/{unitId}/tarjeta` | Sí | Sí | — | [M04-exploracion/get-unidades-unitId-tarjeta.md](../specs/M04-exploracion/get-unidades-unitId-tarjeta.md) |
 | M05-propiedades-unidades | `POST /api/v1/asistente/redaccion-espacio` | Sí | Sí | `RedaccionEspacio_SinSesionResponde401_YConSesionDevuelveBorrador` (autenticación, OWASP API2), `EndpointsIa_SinApiKeyConfigurada_Responden503SinFiltrarSecretos`, `EndpointsIa_ConDatosInvalidosYRateLimit_Responden400Y429` (OWASP API4) | [M05-propiedades-unidades/post-asistente-redaccion-espacio.md](../specs/M05-propiedades-unidades/post-asistente-redaccion-espacio.md) |
-| M05-propiedades-unidades | `GET /api/v1/fotos/{photoRef}` | N/A (arquitectura) | Sí | — | [M05-propiedades-unidades/get-fotos-photoRef.md](../specs/M05-propiedades-unidades/get-fotos-photoRef.md) |
+| M05-propiedades-unidades | `GET /api/v1/fotos/{photoRef}` | N/A (arquitectura); `PhotoReferenceTests` cubre la referencia opaca y `UnitPhotoValidatorTests`/`ImageContentInspectorTests` el contenido, no el controlador | Sí | `FotoBorrador_SoloDebeEntregarseAlPropietario`, `FotoOcupada_SoloDebeEntregarseAlPropietario`, `FotoPublica_DeDuenoSuspendido_DebeOcultarse`, `FotoInexistente_DebeResponder404`, `FotoPublica_DebeEntregarseSinSesionSinExponerCloudinary` | [M05-propiedades-unidades/get-fotos-photoRef.md](../specs/M05-propiedades-unidades/get-fotos-photoRef.md) |
 | M05-propiedades-unidades | `GET /api/v1/mi-resumen` | Sí | Sí | — | [M05-propiedades-unidades/get-mi-resumen.md](../specs/M05-propiedades-unidades/get-mi-resumen.md) |
 | M05-propiedades-unidades | `GET /api/v1/mis-propiedades` | Sí | Sí | — | [M05-propiedades-unidades/get-mis-propiedades.md](../specs/M05-propiedades-unidades/get-mis-propiedades.md) |
 | M05-propiedades-unidades | `POST /api/v1/propiedades` | Sí | Sí | — | [M05-propiedades-unidades/post-propiedades.md](../specs/M05-propiedades-unidades/post-propiedades.md) |
 | M05-propiedades-unidades | `POST /api/v1/propiedades/{propertyId}/unidades` | Sí | Sí | `OperacionesSobreRecursoAjeno_DebenResponder403` (BOLA/IDOR) | [M05-propiedades-unidades/post-propiedades-propertyId-unidades.md](../specs/M05-propiedades-unidades/post-propiedades-propertyId-unidades.md) |
 | M05-propiedades-unidades | `POST /api/v1/publicaciones/primera/terminos` | Sí | Sí | — | [M05-propiedades-unidades/post-publicaciones-primera-terminos.md](../specs/M05-propiedades-unidades/post-publicaciones-primera-terminos.md) |
 | M05-propiedades-unidades | `GET /api/v1/unidades/{unitId}/detalle` | Sí | Sí | — | [M05-propiedades-unidades/get-unidades-unitId-detalle.md](../specs/M05-propiedades-unidades/get-unidades-unitId-detalle.md) |
-| M05-propiedades-unidades | `POST /api/v1/unidades/{unitId}/fotos` | Sí | Sí | — | [M05-propiedades-unidades/post-unidades-unitId-fotos.md](../specs/M05-propiedades-unidades/post-unidades-unitId-fotos.md) |
+| M05-propiedades-unidades | `POST /api/v1/unidades/{unitId}/fotos` | Sí | Sí | `Add_UnidadAjena_DebeDevolverForbidden`, `Fotos_ConContenidoFalsoODemasiadas_DebenResponder400`, `Validate_PngTruncado_DebeRechazarse`, `Validate_JpegSinMarcadorDeFin_DebeRechazarse` | [M05-propiedades-unidades/post-unidades-unitId-fotos.md](../specs/M05-propiedades-unidades/post-unidades-unitId-fotos.md) |
 | M05-propiedades-unidades | `PUT /api/v1/unidades/{unitId}/servicios` | Sí | Sí | — | [M05-propiedades-unidades/put-unidades-unitId-servicios.md](../specs/M05-propiedades-unidades/put-unidades-unitId-servicios.md) |
 | M05-propiedades-unidades | `GET /api/v1/unidades/{unitId}/vista-previa` | Sí | Sí | — | [M05-propiedades-unidades/get-unidades-unitId-vista-previa.md](../specs/M05-propiedades-unidades/get-unidades-unitId-vista-previa.md) |
 | M05-propiedades-unidades | `PUT /api/v1/unidades/{unitId}/zona-reglas` | Sí | Sí | — | [M05-propiedades-unidades/put-unidades-unitId-zona-reglas.md](../specs/M05-propiedades-unidades/put-unidades-unitId-zona-reglas.md) |
 | M06-verificacion | `GET /api/v1/admin/expedientes` | Sí | Sí | — | [M06-verificacion/get-admin-expedientes.md](../specs/M06-verificacion/get-admin-expedientes.md) |
-| M06-verificacion | `GET /api/v1/admin/expedientes/{id}` | Sí | Sí | — | [M06-verificacion/get-admin-expedientes-id.md](../specs/M06-verificacion/get-admin-expedientes-id.md) |
+| M06-verificacion | `GET /api/v1/admin/expedientes/{id}` | Sí | Sí | `IndicadorSospechoso_OrdenaPrimeroYExigeAdministrador` (rol administrativo) | [M06-verificacion/get-admin-expedientes-id.md](../specs/M06-verificacion/get-admin-expedientes-id.md) |
 | M06-verificacion | `POST /api/v1/admin/expedientes/{id}/aprobar` | Sí | Sí | — | [M06-verificacion/post-admin-expedientes-id-aprobar.md](../specs/M06-verificacion/post-admin-expedientes-id-aprobar.md) |
 | M06-verificacion | `GET /api/v1/admin/expedientes/{id}/documentos/{tipo}` | Sí | Sí | — | [M06-verificacion/get-admin-expedientes-id-documentos-tipo.md](../specs/M06-verificacion/get-admin-expedientes-id-documentos-tipo.md) |
 | M06-verificacion | `POST /api/v1/admin/expedientes/{id}/rechazar` | Sí | Sí | — | [M06-verificacion/post-admin-expedientes-id-rechazar.md](../specs/M06-verificacion/post-admin-expedientes-id-rechazar.md) |
-| M06-verificacion | `GET /api/v1/expedientes/documentos/{token}` | Sí | Sí | — | [M06-verificacion/get-expedientes-documentos-token.md](../specs/M06-verificacion/get-expedientes-documentos-token.md) |
+| M06-verificacion | `GET /api/v1/expedientes/documentos/{token}` | Sí | Sí | `EnlaceDeDocumento_EsTemporalExigeAdminYAuditaElAcceso` (token firmado + rol) | [M06-verificacion/get-expedientes-documentos-token.md](../specs/M06-verificacion/get-expedientes-documentos-token.md) |
 | M06-verificacion | `GET /api/v1/expedientes/mi-expediente` | Sí | Sí | — | [M06-verificacion/get-expedientes-mi-expediente.md](../specs/M06-verificacion/get-expedientes-mi-expediente.md) |
 | M06-verificacion | `POST /api/v1/expedientes/mi-expediente/comprobante` | Sí | Sí | — | [M06-verificacion/post-expedientes-mi-expediente-comprobante.md](../specs/M06-verificacion/post-expedientes-mi-expediente-comprobante.md) |
 | M06-verificacion | `POST /api/v1/expedientes/mi-expediente/ine` | Sí | Sí | — | [M06-verificacion/post-expedientes-mi-expediente-ine.md](../specs/M06-verificacion/post-expedientes-mi-expediente-ine.md) |
@@ -118,9 +118,9 @@ se inventó ningún contrato para esta auditoría.
 | M07-favoritos | `DELETE /api/v1/favoritos/{unitId}` | Sí | Sí | — | [M07-favoritos/delete-favoritos-unitId.md](../specs/M07-favoritos/delete-favoritos-unitId.md) |
 | M07-favoritos | `PUT /api/v1/favoritos/{unitId}` | Sí | Sí | — | [M07-favoritos/put-favoritos-unitId.md](../specs/M07-favoritos/put-favoritos-unitId.md) |
 | M08-chat | `GET /api/v1/conversaciones` | Sí | Sí | — | [M08-chat/get-conversaciones.md](../specs/M08-chat/get-conversaciones.md) |
-| M08-chat | `GET /api/v1/conversaciones/{conversationId}/mensajes` | Sí | Sí | — | [M08-chat/get-conversaciones-conversationId-mensajes.md](../specs/M08-chat/get-conversaciones-conversationId-mensajes.md) |
-| M08-chat | `POST /api/v1/conversaciones/{conversationId}/mensajes` | Sí | Sí | — | [M08-chat/post-conversaciones-conversationId-mensajes.md](../specs/M08-chat/post-conversaciones-conversationId-mensajes.md) |
-| M08-chat | `POST /api/v1/unidades/{unitId}/conversaciones` | Sí | Sí | — | [M08-chat/post-unidades-unitId-conversaciones.md](../specs/M08-chat/post-unidades-unitId-conversaciones.md) |
+| M08-chat | `GET /api/v1/conversaciones/{conversationId}/mensajes` | Sí | Sí | `ListarMensajes_NoParticipante_DebeResponder403`, `ListAsync_NoParticipante_DebeDevolverForbidden` | [M08-chat/get-conversaciones-conversationId-mensajes.md](../specs/M08-chat/get-conversaciones-conversationId-mensajes.md) |
+| M08-chat | `POST /api/v1/conversaciones/{conversationId}/mensajes` | Sí | Sí | `EnviarMensaje_NoParticipante_DebeResponder403`, `SendAsync_NoParticipante_DebeDevolverForbidden` | [M08-chat/post-conversaciones-conversationId-mensajes.md](../specs/M08-chat/post-conversaciones-conversationId-mensajes.md) |
+| M08-chat | `POST /api/v1/unidades/{unitId}/conversaciones` | Sí | Sí | `StartAsync_UnidadAprobadaPeroNoDisponible_DebeDevolverNotFound`, `IniciarConversacion_ConSuPropiaUnidad_DebeResponder403` | [M08-chat/post-unidades-unitId-conversaciones.md](../specs/M08-chat/post-unidades-unitId-conversaciones.md) |
 | M09-ocupacion | `POST /api/v1/unidades/unirse` | Sí | Sí | — | [M09-ocupacion/post-unidades-unirse.md](../specs/M09-ocupacion/post-unidades-unirse.md) |
 | M09-ocupacion | `GET /api/v1/unidades/{unitId}/inquilinos` | Sí (agregada en este bloque) | Sí | — | [M09-ocupacion/get-unidades-unitId-inquilinos.md](../specs/M09-ocupacion/get-unidades-unitId-inquilinos.md) |
 | M09-ocupacion | `DELETE /api/v1/unidades/{unitId}/inquilinos/{tenantAccountId}` | Sí | Sí | — | [M09-ocupacion/delete-unidades-unitId-inquilinos-tenantAccountId.md](../specs/M09-ocupacion/delete-unidades-unitId-inquilinos-tenantAccountId.md) |
@@ -133,32 +133,39 @@ se inventó ningún contrato para esta auditoría.
 | M10-renta | `PUT /api/v1/unidades/{unitId}/renta/{periodo}/division` | Sí | Sí | — | [M10-renta/put-unidades-unitId-renta-periodo-division.md](../specs/M10-renta/put-unidades-unitId-renta-periodo-division.md) |
 | M10-renta | `GET /api/v1/unidades/{unitId}/renta/{periodo}/mi-renta` | Sí | Sí | — | [M10-renta/get-unidades-unitId-renta-periodo-mi-renta.md](../specs/M10-renta/get-unidades-unitId-renta-periodo-mi-renta.md) |
 | M10-renta | `GET /api/v1/unidades/{unitId}/renta/{periodo}/pagos` | Sí | Sí | — | [M10-renta/get-unidades-unitId-renta-periodo-pagos.md](../specs/M10-renta/get-unidades-unitId-renta-periodo-pagos.md) |
-| M10-renta | `POST /api/v1/unidades/{unitId}/renta/{periodo}/pagos/{tenantAccountId}` | Sí | Sí | — | [M10-renta/post-unidades-unitId-renta-periodo-pagos-tenantAccountId.md](../specs/M10-renta/post-unidades-unitId-renta-periodo-pagos-tenantAccountId.md) |
+| M10-renta | `POST /api/v1/unidades/{unitId}/renta/{periodo}/pagos/{tenantAccountId}` | Sí | Sí | `RegistrarPago_UnidadAjena_DebeResponder403`, `RegisterAsync_UnidadAjena_DebeDevolverForbidden` (BOLA/IDOR) | [M10-renta/post-unidades-unitId-renta-periodo-pagos-tenantAccountId.md](../specs/M10-renta/post-unidades-unitId-renta-periodo-pagos-tenantAccountId.md) |
 | M11-reparaciones | `GET /api/v1/unidades/{unitId}/reparaciones` | Sí | Sí | — | [M11-reparaciones/get-unidades-unitId-reparaciones.md](../specs/M11-reparaciones/get-unidades-unitId-reparaciones.md) |
 | M11-reparaciones | `POST /api/v1/unidades/{unitId}/reparaciones` | Sí | Sí | — | [M11-reparaciones/post-unidades-unitId-reparaciones.md](../specs/M11-reparaciones/post-unidades-unitId-reparaciones.md) |
-| M11-reparaciones | `PUT /api/v1/unidades/{unitId}/reparaciones/{reparacionId}/estado` | Sí | Sí | — | [M11-reparaciones/put-unidades-unitId-reparaciones-reparacionId-estado.md](../specs/M11-reparaciones/put-unidades-unitId-reparaciones-reparacionId-estado.md) |
-| M12-notificaciones | `GET /api/v1/notificaciones` | Sí | Sí | — | [M12-notificaciones/get-notificaciones.md](../specs/M12-notificaciones/get-notificaciones.md) |
+| M11-reparaciones | `PUT /api/v1/unidades/{unitId}/reparaciones/{reparacionId}/estado` | Sí | Sí | `CambiarEstado_ComoInquilino_DebeResponder403`, `ChangeStatusAsync_ComoInquilino_DevuelveForbidden` (rol + pertenencia) | [M11-reparaciones/put-unidades-unitId-reparaciones-reparacionId-estado.md](../specs/M11-reparaciones/put-unidades-unitId-reparaciones-reparacionId-estado.md) |
+| M12-notificaciones | `GET /api/v1/notificaciones` | Sí | Sí | `ListAsync_SoloDevuelveNotificacionesDelDestinatarioAutenticado` (aislamiento horizontal) | [M12-notificaciones/get-notificaciones.md](../specs/M12-notificaciones/get-notificaciones.md) |
 | M13-administracion | `GET /api/v1/admin/cuentas` | Sí | Sí | — | [M13-administracion/get-admin-cuentas.md](../specs/M13-administracion/get-admin-cuentas.md) |
 | M13-administracion | `PUT /api/v1/admin/cuentas/{accountId}` | Sí | Sí | — | [M13-administracion/put-admin-cuentas-accountId.md](../specs/M13-administracion/put-admin-cuentas-accountId.md) |
-| M13-administracion | `PUT /api/v1/admin/cuentas/{accountId}/estado` | Sí | Sí | — | [M13-administracion/put-admin-cuentas-accountId-estado.md](../specs/M13-administracion/put-admin-cuentas-accountId-estado.md) |
+| M13-administracion | `PUT /api/v1/admin/cuentas/{accountId}/estado` | Sí | Sí | `CambiarEstado_SinPrivilegioAdministrativo_DebeResponder403`, `CambiarEstado_UnAdminSobreSuPropiaCuenta_DebeResponder403`, `SetStatusAsync_UnAdminIntentaCambiarSuPropioEstado_DevuelveForbidden` (vertical + autoprotección) | [M13-administracion/put-admin-cuentas-accountId-estado.md](../specs/M13-administracion/put-admin-cuentas-accountId-estado.md) |
 | M14-dispositivos | `POST /api/v1/dispositivos/push-token` | Sí | Sí | `Registrar_IgnoraCualquierAccountIdEnElBody` | [M14-dispositivos/post-dispositivos-push-token.md](../specs/M14-dispositivos/post-dispositivos-push-token.md) |
 | M14-dispositivos | `DELETE /api/v1/dispositivos/push-token` | Sí | Sí | `Eliminar_TokenDeOtraCuenta_Responde204SinBorrarlo` | [M14-dispositivos/delete-dispositivos-push-token.md](../specs/M14-dispositivos/delete-dispositivos-push-token.md) |
 | M15-visitas | `GET /api/v1/mis-horarios-visita` | Sí | Sí | `SinSesion_DebeResponder401` | [M15-visitas/get-mis-horarios-visita.md](../specs/M15-visitas/get-mis-horarios-visita.md) |
 | M15-visitas | `PUT /api/v1/mis-horarios-visita` | Sí | Sí | `MisHorarios_PutInvalido_DebeResponder400ConElCampo` | [M15-visitas/put-mis-horarios-visita.md](../specs/M15-visitas/put-mis-horarios-visita.md) |
-| M15-visitas | `GET /api/v1/unidades/{unitId}/horarios-visita` | Sí | Sí | `HorariosDeUnidad_UnidadInexistenteONoAprobada_DebeResponder404` | [M15-visitas/get-unidades-unitId-horarios-visita.md](../specs/M15-visitas/get-unidades-unitId-horarios-visita.md) |
-| M15-visitas | `POST /api/v1/unidades/{unitId}/visitas` | Sí | Sí | `Solicitar_IgnoraCualquierCuentaEnElBody` | [M15-visitas/post-unidades-unitId-visitas.md](../specs/M15-visitas/post-unidades-unitId-visitas.md) |
+| M15-visitas | `GET /api/v1/unidades/{unitId}/horarios-visita` | Sí | Sí | `Solicitar_UnidadAprobadaPeroNoDisponible_DebeResponder404` (Aprobada+Ocupado/Mantenimiento), `HorariosDeUnidad_UnidadInexistenteONoAprobada_DebeResponder404` | [M15-visitas/get-unidades-unitId-horarios-visita.md](../specs/M15-visitas/get-unidades-unitId-horarios-visita.md) |
+| M15-visitas | `POST /api/v1/unidades/{unitId}/visitas` | Sí | Sí | `Solicitar_IgnoraCualquierCuentaEnElBody`, `Solicitar_UnidadAprobadaPeroNoDisponible_DebeResponder404` (no escribe visita sobre unidad oculta) | [M15-visitas/post-unidades-unitId-visitas.md](../specs/M15-visitas/post-unidades-unitId-visitas.md) |
 | M15-visitas | `GET /api/v1/visitas` | Sí | Sí | `Listar_ConCursor_PaginaSinRepetirYSoloVisitasPropias` | [M15-visitas/get-visitas.md](../specs/M15-visitas/get-visitas.md) |
 | M15-visitas | `PATCH /api/v1/visitas/{requestId}/estado` | Sí | Sí | `CambiarEstado_VisitaAjenaOInexistente_DebeResponder404` | [M15-visitas/patch-visitas-requestId-estado.md](../specs/M15-visitas/patch-visitas-requestId-estado.md) |
 
-## Hallazgos de seguridad detectados al construir esta matriz (no son huecos de prueba; son de producto/código, para el Bloque 4)
+## Hallazgos de seguridad detectados al construir esta matriz (actualizados en Paquete B)
 
-Al redactar `specs/M13-administracion/`, se encontró con evidencia de código
-(`SetAccountStatusService.SetStatusAsync`, `EditAccountService.EditAsync`)
-que **hoy no existe ninguna restricción que impida que un administrador se
-autosuspenda o se autoedite** vía `PUT /api/v1/admin/cuentas/{accountId}` o
-`.../estado`, y que ninguna operación de M13 registra qué administrador
-ejecutó la acción. Esto coincide con uno de los pendientes de seguridad que
-el Bloque 4 de esta auditoría debe cerrar explícitamente ("que un
-administrador no pueda autoeliminarse ni autosuspenderse"). No se oculta
-aquí: se documenta en las specs de esas dos operaciones y se deja para su
-cierre en la rama `security/auditoria`.
+- **Autosuspensión de administrador:** cerrada. `SetAccountStatusService`
+  rechaza `callerAccountId == targetAccountId` con `403`; hay prueba de
+  servicio y de endpoint (`SetStatusAsync_UnAdminIntentaCambiarSuPropioEstado_DevuelveForbidden`,
+  `CambiarEstado_UnAdminSobreSuPropiaCuenta_DebeResponder403`).
+- **Autoedición de administrador:** sigue permitida (gap menor documentado en
+  `specs/M13-administracion/put-admin-cuentas-accountId.md`); no es BOLA
+  porque el llamante ya está autorizado como admin. Se mantiene como decisión
+  pendiente, no como vulnerabilidad oculta.
+- **Visibilidad de unidades no disponibles:** corregida en Paquete B. Visitas
+  y chat exigen `Aprobada && Disponible`, igual que tarjeta/ficha; antes una
+  unidad `Aprobada + Ocupado/Mantenimiento` seguía siendo visitable o abría
+  conversación. Pruebas nuevas en `VisitServicesTests` y
+  `StartConversationServiceTests`.
+- **Foto pública de dueño suspendido/eliminado:** corregida. El proxy de fotos
+  consulta el estado del propietario antes de servir una foto pública; una
+  cuenta no activa devuelve `404`. Prueba
+  `FotoPublica_DeDuenoSuspendido_DebeOcultarse`.

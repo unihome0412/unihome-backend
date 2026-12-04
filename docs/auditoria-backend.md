@@ -116,8 +116,10 @@ El porcentaje ASVS mide controles de aplicación. En la revisión v1.11 la
 cadena DevSecOps tenía tres huecos que esta rama cierra: Semgrep no
 analizaba ningún archivo C# (`Targets scanned: 0`), la imagen no tenía
 análisis de CVE y las alertas de Dependabot estaban desactivadas (ya
-activadas, ver pregunta 5). Siguen faltando SBOM y firma de imagen, secretos
-en Key Vault, alertas de Azure Monitor y DAST activo. Es una estimación
+activadas, ver pregunta 5). El Paquete B (rama `security/paquete-b-hardening`)
+implementa SBOM CycloneDX en CI y promoción por digest; la firma/attestation
+cosign y los secretos en Key Vault siguen pendientes, al igual que las alertas
+de Azure Monitor y el DAST activo. Es una estimación
 cualitativa, no una métrica de herramienta.
 
 **Estado:** Cumple con justificación (no es 100 % — ver tabla con los
@@ -170,10 +172,12 @@ requisitos específicos que no se cumplen).
   nativos de Container Apps, no en Azure Key Vault (`infra/main.bicep`,
   `secretDefinitions`; `docs/sprint-01-hardening-cierre-20261129.md` §2,
   fila "Secretos").
-- **Cadena de suministro del contenedor (OWASP SCVS / Top 10 CI/CD):** ya
-  hay análisis de CVE con Trivy, pero no hay SBOM de la imagen
-  (Syft/CycloneDX) ni firma/atestación (cosign) antes de publicarla en el
-  ACR.
+- **Cadena de suministro del contenedor (OWASP SCVS / Top 10 CI/CD):** el
+  Paquete B agrega SBOM CycloneDX generado con el mismo Trivy fijado y el
+  mismo tar escaneado, identidad SHA-256/engine ID/config digest del artefacto y promoción por
+  digest. Sigue faltando firma/atestación (cosign/SLSA) y el SBOM no se adjunta
+  al manifiesto OCI en ACR; la validación remota del nuevo pipeline queda
+  pendiente de push y run.
 
 **Estado:** Cumple con justificación.
 
@@ -195,7 +199,9 @@ fintech/bancario real (PCI-DSS, ASVS Nivel 3, o equivalente):
 - Sin alertas/`action groups` configurados en Azure Monitor
   (`docs/sprint-01-hardening-cierre-20261129.md` §2).
 - DAST solo pasivo, nunca activo, en CI.
-- Sin SBOM ni firma de la imagen de contenedor.
+- SBOM CycloneDX implementado localmente en el Paquete B (validación remota
+  pendiente); firma/attestation de la imagen de contenedor sigue sin
+  implementarse.
 
 Lo que sí está al nivel esperado de un backend serio (no fintech, pero
 cuidado): Clean Architecture con capas verificadas por prueba, fail-closed
@@ -464,7 +470,7 @@ el mismo bloque.
 
 | Endpoint(s) | Unitaria | Integración | Seguridad dedicada |
 |---|---|---|---|
-| `GET /api/v1/fotos/{photoRef}` | **Falta** (lógica en el controlador) | Sí | Falta (solo ZAP/RESTler) |
+| `GET /api/v1/fotos/{photoRef}` | N/A directa (lógica en el controlador); `PhotoReferenceTests`, `UnitPhotoValidatorTests` e `ImageContentInspectorTests` cubren sus piezas | Sí | `UnitPhotoEndpointTests`: borrador/ocupada solo propietario, ajeno `404`, inexistente `404`, pública sin sesión sin exponer Cloudinary; `ReparacionesEndpointTests`: foto de reparación con owner/tenant/ajeno |
 | `POST /api/v1/exploracion/busqueda-ia`, `POST /api/v1/asistente/redaccion-espacio` | Sí (`AiAssistantServicesTests`, `GeminiGenerativeAiClientTests`) | Sí (`AiAssistantEndpointTests`) | Sí (`401` sin sesión, `503` sin filtrar secretos, `400`/`429` por rate limit en `AiAssistantEndpointTests`) |
 | Las 6 de Swagger (`/swagger/login`, `/swagger/logout`, `/api/v1/auth/swagger-session`) | **Falta** | Sí (`SwaggerAccessTests`) | Sí (`SwaggerAccessTests`, `SwaggerForwardedHeadersTests`) |
 | Resto de operaciones sin fila "Seguridad dedicada" en la matriz (p. ej. M06 verificación, M08 chat, M10 renta, M11 reparaciones, M12 notificaciones, M13 administración) | Sí | Sí | Falta prueba dedicada; solo cobertura dinámica ZAP/RESTler |
@@ -947,7 +953,7 @@ despliegue de v1.9.0 (estado de la base, no de la migración objetivo).
 | **20 `new_violations` en la revisión `f3c9435` (histórico)** | Contradice la convención de "0 avisos nuevos" de sprints anteriores: 5 `BLOCKER` son falso positivo de `S2699` (pruebas con helpers de aserción), 15 son `INFO` de estilo (`CA18xx`, `ASP0015`, `SYSLIB1045`) | SonarCloud API, 2026-12-01T05:13Z; en el PR #95 las condiciones fallidas fueron `S6506` y luego tres `S8707`, corregidos localmente | Histórico; la re-ejecución remota del PR #95 sigue pendiente |
 | **Mutación con margen estrecho** | 60.09 % sobre un umbral mínimo de 60 % — margen de 0.09 puntos (bajó desde 60.90 %); un cambio pequeño sin pruebas puede romper el umbral | Job `Mutation Test`, run `47233144396` | Pendiente |
 | ~~**Semgrep no analiza C#**~~ (resuelto en `ci/semgrep-csharp-trivy`) | `Targets scanned: 0`: ninguna de las 48 reglas de `p/security-audit` aplica a los archivos de `src`/`tests`; el job pasa sin aportar análisis real | Job `Semgrep SAST`, run `47233144396` | Resuelto: `p/csharp` + `p/secrets`, **537/537 archivos C# de `src` analizados, 27 reglas C#, 0 hallazgos**; gate de cobertura y fixtures en `tools/ci/semgrep_guard.py` y `tools/semgrep/` |
-| **Sin SBOM ni firma de la imagen** | El análisis de CVE ya existe (Trivy, job `container-scan`), pero la imagen se publica en ACR sin SBOM y sin cosign | `.github/workflows/*` | Pendiente |
+| **SBOM y trazabilidad de imagen** | El Paquete B agrega SBOM CycloneDX del mismo tar escaneado, `image-identity.json` (SHA-256/engine ID/config digest/commit/run) y promoción por digest verificado contra ACR. Sigue sin firma cosign/attestation y el SBOM no se adjunta al manifiesto OCI | `.github/workflows/ci.yml`, `tools/ci/supply_chain.py` | Implementado localmente; validación remota y firma pendientes |
 | **5 High en la imagen de producción** | Runtime ASP.NET Core 10.0.14 (3 CVE) y `apt` 2.8.3 (1 CVE), todas con corrección. La rama `ci/semgrep-csharp-trivy` sube a `aspnet:10.0.15` y aplica `apt-get upgrade`; producción sigue expuesta hasta desplegar | Trivy 0.77.0 sobre la imagen de `main` | Pendiente (requiere despliegue) |
 | ~~**Alertas de Dependabot desactivadas**~~ (ya activadas: `GET /dependabot/alerts` responde 200, 0 alertas) | El repositorio no tiene activadas las alertas de seguridad de Dependabot; solo hay PR de versión por `.github/dependabot.yml` | `gh api .../dependabot/alerts` → `403` en v1.11; `200` con 0 alertas en la lectura posterior (2026-12-03) | Resuelto |
 | **Swagger habilitado en producción** | `Api__EnableSwagger=true` en el despliegue actual; el valor recomendado fuera de una ventana autorizada es `false`; está protegido (login propio, CSRF, cookie `__Host-`) pero sigue siendo una superficie adicional sin una decisión formal de "dejarlo siempre encendido" | `docs/sprint-01-hardening-cierre-20261129.md` §2 | Pendiente |

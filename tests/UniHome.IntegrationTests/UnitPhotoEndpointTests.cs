@@ -65,6 +65,22 @@ public sealed class UnitPhotoEndpointTests : IClassFixture<UniHomeApiFactory>
     }
 
     [Fact]
+    public async Task FotoPublica_DeDuenoSuspendido_DebeOcultarse()
+    {
+        var owner = await SeedAccountAsync();
+        var (_, key) = await SeedUnitWithPhotoAsync(
+            owner.Id, PublicationState.Aprobada);
+        var reference = PhotoReference.Encode(key);
+
+        owner.Suspend();
+        await _factory.Accounts.UpdateAsync(owner);
+
+        using var response = await _client.GetAsync($"/api/v1/fotos/{reference}");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
     public async Task FotoOcupada_SoloDebeEntregarseAlPropietario()
     {
         var owner = await SeedAccountAsync();

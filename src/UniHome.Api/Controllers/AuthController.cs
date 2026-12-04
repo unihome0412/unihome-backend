@@ -117,7 +117,9 @@ public sealed class AuthController : ControllerBase
     /// aprobada: recibe correo y código en el cuerpo, sin token de sesión de
     /// registro. Correo inexistente, código incorrecto, sin emitir o ya usado
     /// responden igual (400); el código vencido o con intentos agotados
-    /// responde 410. Si ya estaba confirmada, responde éxito de forma idempotente.
+    /// responde 410. Si ya estaba confirmada, solo el mismo código recién
+    /// consumido responde éxito idempotente; otro código responde 400 para no
+    /// revelar el estado de la cuenta.
     /// </summary>
     [HttpPost("confirmacion-correo")]
     [AllowAnonymous]

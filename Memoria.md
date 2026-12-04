@@ -512,9 +512,10 @@ La allowlist se lee por la misma vía. Se agregó validación estricta del
 esquema del reporte (`results`, `paths`, `paths.scanned`, `errors`) y manejo
 seguro de mensajes vacíos.
 
-**Pruebas:** 285 pruebas Python aprobadas, 2 omitidas localmente por
-restricciones de symlinks en Windows (se ejecutan en Linux CI), cobertura
-99 % de `semgrep_guard.py`. Casos negativos: traversal, rutas absolutas,
+**Pruebas:** 285 pruebas Python descubiertas: 283 aprobadas y 2 omitidas
+localmente en Windows por restricciones de symlinks; la ejecución Linux
+acreditada del Paquete A dio 285/285 sin omitidas. Cobertura 99 % de
+`semgrep_guard.py`. Casos negativos: traversal, rutas absolutas,
 Windows/UNC, prefijo similar, directorio donde se espera archivo, inexistente,
 symlink fuera de raíz, JSON malformado, reporte incompleto, tipos inesperados
 y mensaje vacío. El guard corregido se ejecutó contra el artefacto real del
@@ -538,6 +539,88 @@ temporales, no una CLI insegura.
 `AaI_-0HBTScZcyTRRiO-`, artefactos `semgrep-sast-report` y
 `_evidencia-paquete-a-20261204/semgrep-guard-a1-actual.txt`.
 
+### 11. El cierre del Paquete A y el alcance verificable del Paquete B
+
+**Paquete A (cerrado y acreditado):** el PR #95 se integró en `main` con SHA
+`c6382ffa64c9d1cfe9c56a966361bbed52b11141`. Evidencia remota real: CI del PR
+run `47293857955` intento 3 SUCCESS; CI de `main` run `47300076470` SUCCESS;
+CodeQL de `main` run `47300076417` SUCCESS; CI/CD de producción run
+`47303943180` SUCCESS con job de despliegue `144945004940` SUCCESS. SonarCloud
+del PR: Rating A en código nuevo, cobertura 99.1 %, cero issues abiertos;
+SonarCloud de `main`: Rating A, cobertura nueva 90.9 %, duplicación nueva
+0.3 %, hotspots revisados 100 %. Los tres `pythonsecurity:S8707` y el
+`githubactions:S6506` quedaron corregidos; Semgrep, Trivy, CodeQL, Gitleaks,
+OpenAPI, Dockle, compilación y Container Smoke aprobaron.
+
+**Producción observada en ese cierre:** revisión
+`unihome-api--sha-47303943180-1` (anterior
+`unihome-api--sha-47233144396-1`), `Healthy`, modo `Single`, una réplica,
+versión reportada 1.11.0, `/health/live` y `/health/ready` en 200. Digest del
+manifiesto publicado en ACR:
+`sha256:5cddb4539be1f3764cdc69f249cc5a440442cc07fde866cb828a376615e1a698`.
+El `ImageID` que reportó Trivy en el run de despliegue fue
+`sha256:d28a937dbd0107c296aa65e0b139587ee53aa97971a7f84fd0f00e34b7490eb5`:
+son identificadores distintos (config de Docker vs. manifiesto OCI) y no deben
+compararse como si fueran el mismo. Trivy reportó 0 CRITICAL, 0 HIGH, 84 MEDIUM
+y 12 LOW, todas sin corrección publicada en ese momento.
+
+**Paquete B (rama `security/paquete-b-hardening`, sin push):** se implementó
+SBOM CycloneDX del tar real escaneado, identidad SHA-256/ImageID/commit/run del
+artefacto, verificación de esa identidad en Dockle/Trivy/Smoke/deploy,
+comparación del digest remoto del ACR y promoción de Container Apps por
+`repo@sha256:...`. También se endureció la validación de imágenes JPEG/PNG
+(archivos truncados o sin marcador de fin) sin cambiar límites ni formatos
+legítimos, y se agregaron pruebas de referencia de foto, aislamiento de
+notificaciones y validación de contenido. **Ningún resultado remoto de este
+paquete está adjudicado:** CI, CodeQL, SonarCloud, Trivy, DAST, RESTler y
+Container Smoke sobre la nueva revisión siguen pendientes de push y ejecución
+humana. No se declara firma/attestation cosign, ASVS L2 integral, seguridad
+bancaria ni alta disponibilidad: la instancia desplegada sigue siendo una.
+
+**Redis y sesiones (lo que se verificó, sin cambiar umbrales):** las políticas
+de autenticación, recuperación y carga documental son fail-closed: si Upstash
+no responde en el tiempo acotado, el middleware devuelve `503`, no `429`, y no
+se inventa un fallback local. La denylist de sesión usa Mongo como fuente
+autoritativa; Redis solo acelera el rechazo. El rate limit del chat y de
+solicitudes de visita es fail-open por decisión documentada (no son controles
+de autorización), y se registra como riesgo residual. Dos refresh concurrentes
+con el mismo token dejan un ganador y revocan la familia al detectar reuso: es
+contención de robo de token, no un bypass, y está probado; la contrapartida es
+que un reintento de red duplicado puede cerrar la sesión. No se añadió una
+ventana de gracia ni se redujo la expiración.
+
+**Validación local del Paquete B (no es evidencia remota):** `dotnet restore
+--locked-mode` correcto; build Release con `-warnaserror` 0 advertencias/0
+errores; `dotnet format --verify-no-changes` correcto; unitarias 1474/1474;
+integración 522 aprobadas, 24 omitidas (546 descubiertas; las omitidas son
+Mongo/Cloudinary/OCR reales fuera del entorno local y no se cuentan como
+aprobadas); Python 342 descubiertas, 340 aprobadas y 2 omitidas por symlinks
+en Windows; OpenAPI/Swagger 59/59 en el filtro local; `actionlint` y YAML
+válidos; `git diff --check` limpio; `dotnet list package --vulnerable
+--include-transitive` sin paquetes vulnerables. La corrección B.1 agregó
+checkout en Dockle/Trivy, separó `scan` de `verify` (verify no reescribe el
+SBOM), verificó el checksum publicado y la coherencia de repositorio/run sin
+exigir el mismo `run_attempt`, y corrigió el aviso SonarCloud de
+`ImageContentInspectorTests` con `AsSpan`. La corrección B.2 verificó sobre el
+TAR real del run `47383187350` que el ID de Docker
+(`sha256:7c1121...`), el config digest OCI (`sha256:4cf58e...`, el ImageID que
+reporta Trivy) y el manifiesto (`sha256:9448fb...`) son identificadores
+distintos; la identidad schema 2 los conserva por separado y Trivy se compara
+solo contra el config digest. Tras `docker load`, la promoción solo acepta el
+engine ID, el índice OCI o el config digest certificados; un ID desconocido se
+bloquea aunque las capas coincidan, y los `rootfs_diff_ids` quedan como control
+complementario. El ajuste final añadió cuatro pruebas negativas de identidad
+cargada y ejecutó solo las 35 pruebas de `test_azure_cd_workflow.py` y las 40
+de `test_supply_chain.py` (75/75). SonarCloud, CodeQL, Semgrep,
+Trivy, Dockle, DAST, RESTler, Stryker y Container Smoke sobre esta rama siguen
+**pendientes de push y ejecución remota**; no se declaran ejecutados.
+
+**Android:** el inventario estático de 73/73 combinaciones de ruta y método se
+conserva; la validación física en dispositivo y la versión exacta instalada
+desde Google Play siguen **pendientes de validación final**, por decisión
+expresa del usuario. No se modificó el repositorio móvil. La matriz de los
+contratos afectados está en `docs/paquete-b-compatibilidad-android.md`.
+
 ## Dónde mirar para más contexto
 
 - Decisiones de producto/seguridad abiertas: `DEC-09`, `DEC-10`, `ADR-005`
@@ -546,4 +629,11 @@ temporales, no una CLI insegura.
 - Cierre y matriz de HU por sprint: `docs/sprint-01-cierre.md` …
   `docs/sprint-08-cierre.md`.
 - Especificación operación por operación (HU, seguridad, pruebas): `specs/`.
+- Matriz de pruebas y seis operaciones auxiliares de Swagger:
+  `docs/matriz-pruebas-endpoints.md` y
+  `docs/swagger-operaciones-auxiliares.md`.
+- Cadena CI/CD, SBOM y promoción por digest: `docs/ci-cd-devsecops.md`.
+- Evidencia local del Paquete B y compatibilidad Android:
+  `docs/paquete-b-validacion-local.md` y
+  `docs/paquete-b-compatibilidad-android.md`.
 - Agentes de IA, skills y MCP usados en este proyecto: `docs/ia-desarrollo.md`.

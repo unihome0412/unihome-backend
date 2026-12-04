@@ -56,9 +56,12 @@ public sealed class VisitServicesTests
             return account;
         }
 
-        public async Task<Unit> AddUnitAsync(Guid ownerId, PublicationState state = PublicationState.Aprobada)
+        public async Task<Unit> AddUnitAsync(
+            Guid ownerId,
+            PublicationState state = PublicationState.Aprobada,
+            UnitAvailability availability = UnitAvailability.Disponible)
         {
-            var unit = CreateUnit(ownerId, state);
+            var unit = CreateUnit(ownerId, state, availability);
             await Units.AddAsync(unit);
             return unit;
         }
@@ -85,7 +88,10 @@ public sealed class VisitServicesTests
         return context;
     }
 
-    private static Unit CreateUnit(Guid ownerId, PublicationState state)
+    private static Unit CreateUnit(
+        Guid ownerId,
+        PublicationState state,
+        UnitAvailability availability = UnitAvailability.Disponible)
     {
         var created = Unit.Create(
             Guid.NewGuid(), ownerId, Guid.NewGuid(), UnitType.Habitacion, Occupancy.Individual,
@@ -96,7 +102,8 @@ public sealed class VisitServicesTests
             created.Id, created.PropertyId, created.OwnerAccountId, created.UniversityId, created.Type,
             created.Occupancy, created.Places, created.PricePerPlace, created.SizeM2, created.ForWhom,
             created.Bathroom, created.Furniture, created.FurnitureItems, created.Template, created.ZoneInfo,
-            created.Rules, created.Services, created.Photos, state, created.CreatedAt);
+            created.Rules, created.Services, created.Photos, state, created.CreatedAt,
+            availability: availability);
     }
 
     private static Task<OperationResult<VisitItemView>> RequestAsync(
@@ -252,6 +259,23 @@ public sealed class VisitServicesTests
 
         Assert.Equal(OperationStatus.NotFound, hidden.Status);
         Assert.Equal(OperationStatus.NotFound, missing.Status);
+    }
+
+    [Theory]
+    [InlineData(UnitAvailability.Ocupado)]
+    [InlineData(UnitAvailability.Mantenimiento)]
+    public async Task Solicitar_UnidadAprobadaPeroNoDisponible_DebeResponder404(
+        UnitAvailability availability)
+    {
+        var context = await CreateAsync();
+        var hidden = await context.AddUnitAsync(
+            context.Landlord.Id, PublicationState.Aprobada, availability);
+
+        var request = await RequestAsync(context, context.Student, hidden, Tomorrow, "10:00");
+        var availabilityResult = await context.Availability.GetAsync(hidden.Id);
+
+        Assert.Equal(OperationStatus.NotFound, request.Status);
+        Assert.Equal(OperationStatus.NotFound, availabilityResult.Status);
     }
 
     [Fact]

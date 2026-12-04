@@ -6,8 +6,11 @@ las invariantes que no deben perderse.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Iterable
+
+_DIGEST_PATTERN = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 DEPLOY_JOB_DEPENDENCIES = (
     "detect-changes",
@@ -16,6 +19,7 @@ DEPLOY_JOB_DEPENDENCIES = (
     "docker-build",
     "container-lint",
     "container-scan",
+    "container-smoke",
     "pr-quality-gate",
     "hardening-report",
 )
@@ -73,6 +77,73 @@ def deploy_allowed(
         if needs.get(job) != "success":
             return DeployDecision(False, f"{job} no está en success")
     return DeployDecision(True, "autorización y gates completos")
+
+
+@dataclass(frozen=True)
+class PromotionDecision:
+    allowed: bool
+    reason: str
+
+
+def promotion_allowed(
+    *,
+    identity_matches: bool,
+    scan_report_present: bool,
+    sbom_present: bool,
+    digest: str,
+    remote_digest_matches: bool,
+) -> PromotionDecision:
+    """Una imagen solo se promueve si su identidad y evidencia son verificables.
+
+    El digest debe tener el formato completo y coincidir con el manifiesto
+    remoto del ACR. Un tag mutable por si solo nunca autoriza la promocion.
+    """
+    if not identity_matches:
+        return PromotionDecision(False, "la identidad del artefacto no coincide")
+    if not scan_report_present:
+        return PromotionDecision(False, "falta el reporte de escaneo")
+    if not sbom_present:
+        return PromotionDecision(False, "falta el SBOM")
+    if not _DIGEST_PATTERN.fullmatch(digest or ""):
+        return PromotionDecision(False, "el digest no tiene formato sha256 completo")
+    if not remote_digest_matches:
+        return PromotionDecision(False, "el digest remoto del ACR no coincide")
+    return PromotionDecision(True, "identidad, evidencia y digest verificados")
+
+
+@dataclass(frozen=True)
+class LoadedImageDecision:
+    allowed: bool
+    reason: str
+
+
+def loaded_image_allowed(
+    *,
+    loaded_id: str,
+    docker_engine_id: str,
+    oci_index_digest: str,
+    oci_config_digest: str,
+    loaded_layers: Iterable[str],
+    certified_layers: Iterable[str],
+) -> LoadedImageDecision:
+    """La imagen cargada debe tener una identidad criptográfica conocida.
+
+    Las capas rootfs son una comprobación complementaria: por sí solas no
+    demuestran la configuración de la imagen. Un ID desconocido bloquea la
+    promoción aunque las capas coincidan.
+    """
+    known_ids = {docker_engine_id, oci_index_digest, oci_config_digest}
+    if not all(_DIGEST_PATTERN.fullmatch(value or "") for value in known_ids):
+        return LoadedImageDecision(False, "la identidad certificada es invalida")
+    if not _DIGEST_PATTERN.fullmatch(loaded_id or ""):
+        return LoadedImageDecision(False, "el ID cargado no tiene formato sha256")
+    if loaded_id not in known_ids:
+        return LoadedImageDecision(
+            False, "el ID cargado no corresponde al indice ni al config certificados")
+    if list(loaded_layers) != list(certified_layers):
+        return LoadedImageDecision(
+            False, "las capas rootfs cargadas no coinciden con las certificadas")
+    return LoadedImageDecision(True, "identidad y capas rootfs verificadas")
 
 
 def _is_manual_deploy(event_name: str, deploy_input: object) -> bool:

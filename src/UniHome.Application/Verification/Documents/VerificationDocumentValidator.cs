@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
+using UniHome.Application.Common;
 using UniHome.Domain.Verification;
 
 namespace UniHome.Application.Verification.Documents;
@@ -73,6 +75,18 @@ public static partial class VerificationDocumentValidator
         {
             ValidatePdf(upload.Content);
         }
+        else
+        {
+            var isComplete = contentType == "image/jpeg"
+                ? ImageContentInspector.IsCompleteJpeg(upload.Content)
+                : ImageContentInspector.IsCompletePng(upload.Content);
+
+            if (!isComplete)
+            {
+                throw new VerificationDocumentValidationException(
+                    "La imagen está incompleta o dañada.");
+            }
+        }
 
         return new ValidatedVerificationDocument(
             type,
@@ -123,14 +137,54 @@ public static partial class VerificationDocumentValidator
         }
 
         // No se ejecuta ni renderiza el PDF en el servidor, pero se rechaza
-        // contenido activo que un visor podría interpretar.
-        var probe = System.Text.Encoding.Latin1.GetString(content);
+        // contenido activo que un visor podría interpretar. Los nombres PDF
+        // admiten escapes hexadecimales (#61 = 'a'); se normalizan antes de
+        // buscar para no aceptar /J#61vaScript como variante evasiva.
+        var probe = DecodePdfNameHexEscapes(Encoding.Latin1.GetString(content));
 
-        if (ActivePdfContentRegex().IsMatch(probe))
+        try
         {
-            throw new VerificationDocumentValidationException(
-                "El PDF contiene contenido activo no permitido.");
+            if (ActivePdfContentRegex().IsMatch(probe))
+            {
+                throw new VerificationDocumentValidationException(
+                    "El PDF contiene contenido activo no permitido.");
+            }
         }
+        catch (RegexMatchTimeoutException)
+        {
+            // Un PDF que agota el tiempo del detector no se considera válido.
+            throw new VerificationDocumentValidationException(
+                "El PDF no pudo validarse de forma segura.");
+        }
+    }
+
+    private static string DecodePdfNameHexEscapes(string value)
+    {
+        var first = value.IndexOf('#');
+
+        if (first < 0)
+        {
+            return value;
+        }
+
+        var builder = new StringBuilder(value.Length);
+
+        for (var index = 0; index < value.Length; index++)
+        {
+            if (value[index] == '#' &&
+                index + 2 < value.Length &&
+                Uri.IsHexDigit(value[index + 1]) &&
+                Uri.IsHexDigit(value[index + 2]))
+            {
+                builder.Append((char)Convert.ToInt32(value.Substring(index + 1, 2), 16));
+                index += 2;
+                continue;
+            }
+
+            builder.Append(value[index]);
+        }
+
+        return builder.ToString();
     }
 
     private static string NormalizeFileName(string? value)
@@ -144,6 +198,10 @@ public static partial class VerificationDocumentValidator
 
         if (trimmed.Length > DocumentoVerificacion.MaxOriginalFileNameLength ||
             trimmed.Any(char.IsControl) ||
+            trimmed.Any(character => character is >= '\u202A' and <= '\u202E') ||
+            trimmed.Any(character => character is >= '\u2066' and <= '\u2069') ||
+            trimmed.EndsWith('.') ||
+            trimmed.EndsWith(' ') ||
             !string.Equals(Path.GetFileName(trimmed), trimmed, StringComparison.Ordinal) ||
             trimmed.IndexOfAny(['/', '\\', '"', '\'', '<', '>', '|', ':', '*', '?']) >= 0)
         {
@@ -155,7 +213,7 @@ public static partial class VerificationDocumentValidator
     }
 
     [GeneratedRegex(
-        @"/(JavaScript|JS|Launch|EmbeddedFile)\b",
+        @"/(JavaScript|JS|Launch|EmbeddedFile|OpenAction|RichMedia|XFA|AA)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
         matchTimeoutMilliseconds: 200)]
     private static partial Regex ActivePdfContentRegex();

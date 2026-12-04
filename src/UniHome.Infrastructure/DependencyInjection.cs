@@ -335,8 +335,7 @@ public static class DependencyInjection
 
             return new CloudinaryUnitPhotoStorage(
                 serviceProvider.GetRequiredService<ICloudinaryPhotoClient>(),
-                Options.Create(options),
-                serviceProvider.GetService<IHttpContextAccessor>());
+                Options.Create(options));
         });
         services.AddSingleton<IPasswordHasher, AspNetCorePasswordHasher>();
         services.AddSingleton<IDummyPasswordHashProvider, DummyPasswordHashProvider>();

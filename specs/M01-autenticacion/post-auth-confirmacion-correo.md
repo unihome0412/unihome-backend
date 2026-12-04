@@ -14,17 +14,17 @@ Pública (`[AllowAnonymous]`). Decisión aprobada: recibe correo y código en el
 Body JSON (`ConfirmarCorreoRequest`): `correo`, `codigo` (6 dígitos). Límite de 8 KB.
 
 ## Response
-`200 OK` con `ConfirmarCorreoResponse { correoConfirmado: true }`. Respuesta idéntica si la cuenta ya estaba confirmada (idempotencia), sin revelar más datos. Cabecera `Cache-Control: no-store`.
+`200 OK` con `ConfirmarCorreoResponse { correoConfirmado: true }`. Si la cuenta ya estaba confirmada, la repetición es idempotente **solo cuando se reenvía el mismo código que se acabó de consumir y dentro de la ventana de 10 minutos**; un código arbitrario responde `400`, igual que un correo inexistente, para no convertir el endpoint en un oráculo de existencia/estado de cuenta. Cabecera `Cache-Control: no-store`.
 
 ## Validaciones
 - `ConfirmEmailService` (`src/UniHome.Application/Identity/ConfirmEmail/`) valida formato de correo y código.
-- Correo inexistente, código incorrecto, sin emitir o ya usado → responden igual (`400`), para no revelar si la cuenta existe.
+- Correo inexistente, código incorrecto, sin emitir o ya usado → responden igual (`400`), para no revelar si la cuenta existe. En una cuenta ya confirmada, un código distinto del consumido también cae en este mismo `400`; solo el mismo código recién consumido devuelve `200` idempotente.
 - Código vencido o con intentos agotados (`VerificationCode.MaxConfirmationAttempts = 5`, provisional) → `410`.
 
 ## Códigos de error
 | Código | Causa |
 |---|---|
-| 400 | Correo inexistente, código incorrecto, sin emitir o ya usado (mismo mensaje para los cuatro casos). |
+| 400 | Correo inexistente, código incorrecto, sin emitir, ya usado o código arbitrario sobre una cuenta ya confirmada (mismo mensaje para todos los casos). |
 | 410 | Código vencido o intentos agotados. |
 | 413 | Cuerpo > 8 KB. |
 | 429 | Límite de tasa `AuthRateLimitPolicies.ConfirmEmail` (`ConfirmEmailPermitLimit`/`ConfirmEmailWindowSeconds`, 10/60s por defecto). |

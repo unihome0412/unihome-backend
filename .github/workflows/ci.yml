@@ -942,15 +942,29 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Construir imagen aislada
+      - name: Construir imagen aislada y certificar su identidad
+        # El hash del tar y el ImageID viajan dentro del artefacto: escaneo,
+        # Dockle, smoke y publicacion deben demostrar que usan el mismo bytes.
         run: |
-          docker build --tag unihome-ci:${GITHUB_SHA::12} .
-          docker save --output unihome-ci.tar unihome-ci:${GITHUB_SHA::12}
+          set -euo pipefail
+          image_tag="unihome-ci:${GITHUB_SHA::12}"
+          docker build --tag "$image_tag" .
+          docker save --output unihome-ci.tar "$image_tag"
+          tar_sha256="$(sha256sum unihome-ci.tar | awk '{print $1}')"
+          image_id="$(docker inspect --format '{{.Id}}' "$image_tag")"
+          [[ "$tar_sha256" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf '%s  unihome-ci.tar\n' "$tar_sha256" > unihome-ci.tar.sha256
+          IMAGE_TAG="$image_tag" IMAGE_ID="$image_id" TAR_SHA256="$tar_sha256" \
+            python3 tools/ci/supply_chain.py create
       - name: Imagen para Dockle (no registro remoto)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ci-container-image
-          path: unihome-ci.tar
+          path: |
+            unihome-ci.tar
+            unihome-ci.tar.sha256
+            image-identity.json
           retention-days: 1
 
   container-lint:
@@ -959,18 +973,29 @@ jobs:
     if: ${{ needs.detect-changes.outputs.code == 'true' && vars.UNIHOME_ENABLE_DOCKER == 'true' && needs.docker-build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      DOCKLE_VERSION: 0.4.15
+      DOCKLE_SHA256: 8bfc9183d1d3d67800edb45bea4bb63ddf1d28bec5f89944075a07007d79caad
     steps:
+      - name: Checkout del commit certificado
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - name: Descargar imagen construida
         # v4.3.0 lee artefactos v4 de upload-artifact v4.6.2 (mismo protocolo).
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: ci-container-image
+      - name: Verificar identidad del artefacto
+        run: python3 tools/ci/supply_chain.py identity
       - name: Cargar y auditar imagen
         run: |
           set -euo pipefail
           docker load --input unihome-ci.tar
           curl --proto '=https' --proto-redir '=https' -fsSL -o dockle.tar.gz \
-            https://github.com/goodwithtech/dockle/releases/download/v0.4.15/dockle_0.4.15_Linux-64bit.tar.gz
+            "https://github.com/goodwithtech/dockle/releases/download/v${DOCKLE_VERSION}/dockle_${DOCKLE_VERSION}_Linux-64bit.tar.gz"
+          echo "${DOCKLE_SHA256}  dockle.tar.gz" | sha256sum -c -
           tar -xzf dockle.tar.gz dockle
           chmod +x dockle
           ./dockle --exit-code 1 --exit-level FATAL unihome-ci:${GITHUB_SHA::12}
@@ -985,11 +1010,18 @@ jobs:
       TRIVY_VERSION: 0.77.0
       TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
     steps:
+      - name: Checkout del commit certificado
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - name: Descargar imagen construida
         # v4.3.0 lee artefactos v4 de upload-artifact v4.6.2 (mismo protocolo).
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: ci-container-image
+      - name: Verificar identidad del artefacto
+        run: python3 tools/ci/supply_chain.py identity
       - name: Instalar Trivy fijado por checksum
         run: |
           set -euo pipefail
@@ -1030,6 +1062,13 @@ jobs:
             cat reports/trivy.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Generar SBOM CycloneDX de la imagen real
+        # Mismo binario Trivy fijado por checksum y mismo tar ya escaneado.
+        run: |
+          set -euo pipefail
+          ./trivy image --skip-db-update --skip-java-db-update --scanners vuln \
+            --format cyclonedx --output reports/sbom.cdx.json --input unihome-ci.tar
+          python3 tools/ci/supply_chain.py scan
       - name: Identificar la imagen escaneada
         # El gate debe escanear exactamente el tar construido por docker-build,
         # no otra imagen reconstruida ni un artefacto vacío.
@@ -1037,9 +1076,12 @@ jobs:
           set -euo pipefail
           test "$(jq -r '.ArtifactName' reports/trivy.json)" = "unihome-ci.tar"
           test -n "$(jq -r '.Metadata.ImageID // empty' reports/trivy.json)"
+          test -s reports/sbom.cdx.json
+          test -s reports/sbom.cdx.json.sha256
           {
             echo "## Imagen escaneada"
             jq -r '" - Artefacto: \(.ArtifactName)\n - ImageID: \(.Metadata.ImageID)\n - Tags: \(.Metadata.RepoTags | join(", "))"' reports/trivy.json
+            echo " - SBOM SHA-256: $(cut -d' ' -f1 reports/sbom.cdx.json.sha256)"
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Bloquear CRITICAL/HIGH con corrección disponible
         # --ignore-unfixed solo excluye CVE sin versión corregida publicada;
@@ -1053,8 +1095,10 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: trivy-container-scan
-          path: reports/
-          if-no-files-found: ignore
+          path: |
+            reports/
+            image-identity.json
+          if-no-files-found: error
           retention-days: 7
 
   container-smoke:
@@ -1097,6 +1141,8 @@ jobs:
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: ci-container-image
+      - name: Verificar identidad del artefacto
+        run: python3 tools/ci/supply_chain.py identity
       - name: Cargar imagen y fijar tag local
         run: |
           set -euo pipefail
@@ -2627,11 +2673,50 @@ jobs:
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: ci-container-image
+      - name: Descargar evidencia de escaneo y SBOM
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: trivy-container-scan
+          path: certified-scan
+      - name: Verificar identidad, escaneo y SBOM antes de publicar
+        # Ninguna imagen sin identidad, reporte y SBOM certificados llega al ACR.
+        run: |
+          set -euo pipefail
+          cmp image-identity.json certified-scan/image-identity.json
+          mkdir -p reports
+          cp certified-scan/reports/trivy.json reports/trivy.json
+          cp certified-scan/reports/sbom.cdx.json reports/sbom.cdx.json
+          cp certified-scan/reports/sbom.cdx.json.sha256 reports/sbom.cdx.json.sha256
+          python3 tools/ci/supply_chain.py verify
       - name: Publicar imagen etiquetada por SHA en ACR
         run: |
           set -euo pipefail
-          IMAGE="${AZURE_ACR_NAME}.azurecr.io/${AZURE_CONTAINER_APP}:${GITHUB_SHA}"
+          IMAGE_REPOSITORY="${AZURE_ACR_NAME}.azurecr.io/${AZURE_CONTAINER_APP}"
+          IMAGE="${IMAGE_REPOSITORY}:${GITHUB_SHA}"
           docker load --input unihome-ci.tar
+          loaded_engine_id="$(docker inspect --format '{{.Id}}' "unihome-ci:${GITHUB_SHA::12}")"
+          certified_engine_id="$(jq -r '.docker_engine_id' image-identity.json)"
+          certified_index_digest="$(jq -r '.oci_index_digest' image-identity.json)"
+          certified_config_digest="$(jq -r '.oci_config_digest' image-identity.json)"
+          # El ID cargado debe ser una representación criptográfica conocida
+          # del mismo TAR: engine ID, índice OCI o config digest. Un ID
+          # desconocido bloquea la promoción aunque las capas coincidan.
+          case "$loaded_engine_id" in
+            "$certified_engine_id"|"$certified_index_digest"|"$certified_config_digest") ;;
+            *)
+              echo "::error::Identidad de imagen cargada desconocida; no corresponde al índice ni al config certificados."
+              exit 1
+              ;;
+          esac
+          # Verificación complementaria: las capas nunca sustituyen la identidad.
+          loaded_layers="$(docker image inspect \
+            --format '{{json .RootFS.Layers}}' \
+            "unihome-ci:${GITHUB_SHA::12}" | jq -c .)"
+          certified_layers="$(jq -c '.rootfs_diff_ids' image-identity.json)"
+          if [ "$loaded_layers" != "$certified_layers" ]; then
+            echo "::error::La imagen cargada no coincide con la imagen escaneada (capas rootfs)."
+            exit 1
+          fi
           docker tag "unihome-ci:${GITHUB_SHA::12}" "$IMAGE"
           az acr login --name "$AZURE_ACR_NAME"
           push_output="$(docker push "$IMAGE" 2>&1)"
@@ -2643,11 +2728,20 @@ jobs:
             image_digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE" 2>/dev/null \
               | sed 's/^.*@//' || true)"
           fi
-          if [ -z "$image_digest" ]; then
-            echo "::error::No se pudo registrar el digest de la imagen publicada."
+          if [[ ! "$image_digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::No se pudo registrar un digest válido de la imagen publicada."
+            exit 1
+          fi
+          remote_digest="$(az acr manifest show-metadata \
+            --registry "$AZURE_ACR_NAME" \
+            --name "${AZURE_CONTAINER_APP}:${GITHUB_SHA}" \
+            --query digest -o tsv)"
+          if [ "$remote_digest" != "$image_digest" ]; then
+            echo "::error::El digest remoto del ACR no coincide con el digest publicado."
             exit 1
           fi
           {
+            echo "IMAGE_REPOSITORY=$IMAGE_REPOSITORY"
             echo "IMAGE=$IMAGE"
             echo "IMAGE_SHORT=${GITHUB_SHA::12}"
             echo "IMAGE_DIGEST=$image_digest"
@@ -2812,22 +2906,37 @@ jobs:
           }
           trap on_exit EXIT
 
-          update_started=true
-          az containerapp update \
+          # Referencia inmutable por digest: aunque el tag SHA se reescribiera,
+          # esta revisión sigue apuntando exactamente a la imagen escaneada.
+          if ! az containerapp update \
             --name "$AZURE_CONTAINER_APP" \
             --resource-group "$AZURE_RESOURCE_GROUP" \
-            --image "$IMAGE" \
+            --image "${IMAGE_REPOSITORY}@${IMAGE_DIGEST}" \
             --set-env-vars \
               "Proxy__TrustForwardedHeaders=true" \
               "Proxy__KnownProxies__0=127.0.0.1" \
               "Proxy__KnownProxies__1=::1" \
-            --revision-suffix "sha-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+            --revision-suffix "sha-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"; then
+            echo "::error::Container Apps rechazó la promoción por digest; no se creó revisión."
+            exit 1
+          fi
+          update_started=true
 
           new_revision="$(az containerapp show \
             --name "$AZURE_CONTAINER_APP" --resource-group "$AZURE_RESOURCE_GROUP" \
             --query 'properties.latestRevisionName' -o tsv)"
           if [ -z "$new_revision" ] || [ "$new_revision" = "$previous_revision" ]; then
             echo "::error::Container Apps no creó una revisión nueva verificable."
+            exit 1
+          fi
+
+          recorded_image="$(az containerapp revision show \
+            --name "$AZURE_CONTAINER_APP" \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --revision "$new_revision" \
+            --query 'properties.template.containers[0].image' -o tsv)"
+          if [ "$recorded_image" != "${IMAGE_REPOSITORY}@${IMAGE_DIGEST}" ]; then
+            echo "::error::La revisión no quedó fijada al digest certificado (imagen=${recorded_image:-desconocida})."
             exit 1
           fi
 
@@ -2918,8 +3027,8 @@ jobs:
             echo ""
             echo "- Repositorio: \`$GITHUB_REPOSITORY\`"
             echo "- Commit: \`$GITHUB_SHA\`"
-            echo "- Imagen (tag SHA): \`${IMAGE:-no-publicada}\`"
-            echo "- Digest registrado: \`${IMAGE_DIGEST:-n/d}\`"
+            echo "- Imagen publicada (tag SHA): \`${IMAGE:-no-publicada}\`"
+            echo "- Referencia inmutable (digest): \`${IMAGE_REPOSITORY:+${IMAGE_REPOSITORY}@}${IMAGE_DIGEST:-n/d}\`"
             echo "- Revisión anterior: \`${PREVIOUS_REVISION:-n/d}\`"
             echo "- FQDN anterior: \`${PREVIOUS_FQDN:-n/d}\`"
             echo "- Revisión nueva: \`${NEW_REVISION:-n/d}\`"
@@ -2930,6 +3039,7 @@ jobs:
           {
             echo "image=${IMAGE:-}"
             echo "image_digest=${IMAGE_DIGEST:-}"
+            echo "image_reference=${IMAGE_REPOSITORY:+${IMAGE_REPOSITORY}@}${IMAGE_DIGEST:-}"
             echo "previous_revision=${PREVIOUS_REVISION:-}"
             echo "previous_fqdn=${PREVIOUS_FQDN:-}"
             echo "new_revision=${NEW_REVISION:-}"
