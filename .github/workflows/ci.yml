@@ -2694,10 +2694,27 @@ jobs:
           IMAGE_REPOSITORY="${AZURE_ACR_NAME}.azurecr.io/${AZURE_CONTAINER_APP}"
           IMAGE="${IMAGE_REPOSITORY}:${GITHUB_SHA}"
           docker load --input unihome-ci.tar
-          loaded_image_id="$(docker inspect --format '{{.Id}}' "unihome-ci:${GITHUB_SHA::12}")"
-          certified_image_id="$(jq -r '.image_id' image-identity.json)"
-          if [ "$loaded_image_id" != "$certified_image_id" ]; then
-            echo "::error::La imagen cargada no coincide con la imagen escaneada."
+          loaded_engine_id="$(docker inspect --format '{{.Id}}' "unihome-ci:${GITHUB_SHA::12}")"
+          certified_engine_id="$(jq -r '.docker_engine_id' image-identity.json)"
+          certified_index_digest="$(jq -r '.oci_index_digest' image-identity.json)"
+          certified_config_digest="$(jq -r '.oci_config_digest' image-identity.json)"
+          # El ID cargado debe ser una representación criptográfica conocida
+          # del mismo TAR: engine ID, índice OCI o config digest. Un ID
+          # desconocido bloquea la promoción aunque las capas coincidan.
+          case "$loaded_engine_id" in
+            "$certified_engine_id"|"$certified_index_digest"|"$certified_config_digest") ;;
+            *)
+              echo "::error::Identidad de imagen cargada desconocida; no corresponde al índice ni al config certificados."
+              exit 1
+              ;;
+          esac
+          # Verificación complementaria: las capas nunca sustituyen la identidad.
+          loaded_layers="$(docker image inspect \
+            --format '{{json .RootFS.Layers}}' \
+            "unihome-ci:${GITHUB_SHA::12}" | jq -c .)"
+          certified_layers="$(jq -c '.rootfs_diff_ids' image-identity.json)"
+          if [ "$loaded_layers" != "$certified_layers" ]; then
+            echo "::error::La imagen cargada no coincide con la imagen escaneada (capas rootfs)."
             exit 1
           fi
           docker tag "unihome-ci:${GITHUB_SHA::12}" "$IMAGE"

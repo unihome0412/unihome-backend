@@ -1,9 +1,11 @@
-"""Pruebas de identidad verificable de imagen y SBOM (sin Docker ni red)."""
+"""Pruebas de identidad Docker/OCI y SBOM (sin Docker ni red)."""
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,17 +15,29 @@ import supply_chain
 
 COMMIT = "a" * 40
 OTHER_COMMIT = "b" * 40
-DIGEST_A = "sha256:" + "1" * 64
-DIGEST_B = "sha256:" + "2" * 64
+TAG = "unihome-ci:" + COMMIT[:12]
 REPOSITORY = "unihome0412/unihome-backend"
 RUN_ID = "123456"
+DIGEST_A = "sha256:" + "1" * 64
+DIGEST_B = "sha256:" + "2" * 64
+DIGEST_C = "sha256:" + "3" * 64
+DIGEST_D = "sha256:" + "4" * 64
+
+
+def _digest(content: bytes) -> str:
+    return "sha256:" + hashlib.sha256(content).hexdigest()
 
 
 def _identity(**overrides):
     values = {
-        "tag": "unihome-ci:" + COMMIT[:12],
-        "image_id": DIGEST_A,
-        "tar_sha256": "3" * 64,
+        "tag": TAG,
+        "docker_engine_id": DIGEST_A,
+        "docker_engine_id_kind": "oci_index",
+        "oci_config_digest": DIGEST_B,
+        "oci_manifest_digest": DIGEST_C,
+        "oci_index_digest": DIGEST_A,
+        "rootfs_diff_ids": [DIGEST_D],
+        "tar_sha256": "5" * 64,
         "commit": COMMIT,
         "run_id": RUN_ID,
         "run_attempt": "1",
@@ -33,7 +47,146 @@ def _identity(**overrides):
     return supply_chain.build_identity(**values)
 
 
-def _write_json(path: Path, payload: dict) -> None:
+def _add_member(tar: tarfile.TarFile, name: str, content: bytes) -> None:
+    info = tarfile.TarInfo(name)
+    info.type = tarfile.REGTYPE
+    info.mode = 0o644
+    info.size = len(content)
+    tar.addfile(info, io.BytesIO(content))
+
+
+def _write_docker_archive(
+    path: Path,
+    *,
+    tag: str = TAG,
+    tamper_config: bool = False,
+    tamper_layer: bool = False,
+    ambiguous_manifest: bool = False,
+    duplicate_tags: bool = False,
+    extra_member: tuple[str, bytes] | None = None,
+) -> dict:
+    layer = b"capa-sintetica-segura"
+    layer_digest = _digest(layer)
+    config = {
+        "architecture": "amd64",
+        "os": "linux",
+        "rootfs": {"type": "layers", "diff_ids": [layer_digest]},
+    }
+    config_bytes = json.dumps(config, sort_keys=True).encode("utf-8")
+    config_digest = _digest(config_bytes)
+    config_path = "blobs/sha256/" + config_digest.removeprefix("sha256:")
+
+    manifest = {
+        "schemaVersion": 2,
+        "mediaType": "application/vnd.oci.image.manifest.v1+json",
+        "config": {
+            "mediaType": "application/vnd.oci.image.config.v1+json",
+            "digest": config_digest,
+            "size": len(config_bytes),
+        },
+        "layers": [
+            {
+                "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+                "digest": layer_digest,
+                "size": len(layer),
+            }
+        ],
+    }
+    manifest_bytes = json.dumps(manifest, sort_keys=True).encode("utf-8")
+    manifest_digest = _digest(manifest_bytes)
+
+    root_index = {
+        "schemaVersion": 2,
+        "mediaType": "application/vnd.oci.image.index.v1+json",
+        "manifests": [
+            {
+                "mediaType": "application/vnd.oci.image.manifest.v1+json",
+                "digest": manifest_digest,
+                "size": len(manifest_bytes),
+                "platform": {"architecture": "amd64", "os": "linux"},
+            }
+        ],
+    }
+    if ambiguous_manifest:
+        root_index["manifests"].append(dict(root_index["manifests"][0]))
+    root_bytes = json.dumps(root_index, sort_keys=True).encode("utf-8")
+    root_digest = _digest(root_bytes)
+
+    index_json = {
+        "schemaVersion": 2,
+        "mediaType": "application/vnd.oci.image.index.v1+json",
+        "manifests": [
+            {
+                "mediaType": "application/vnd.oci.image.index.v1+json",
+                "digest": root_digest,
+                "size": len(root_bytes),
+            }
+        ],
+    }
+    tags = [tag, "unihome-ci:otro"] if duplicate_tags else [tag]
+    manifest_json = [
+        {
+            "Config": config_path,
+            "RepoTags": tags,
+            "Layers": ["blobs/sha256/" + layer_digest.removeprefix("sha256:")],
+        }
+    ]
+
+    stored_config = (
+        b"contenido-manipulado" if tamper_config else config_bytes
+    )
+    stored_layer = (
+        bytes([layer[0] ^ 0xFF]) + layer[1:] if tamper_layer else layer
+    )
+
+    members = {
+        "oci-layout": json.dumps(
+            {"imageLayoutVersion": "1.0.0"}, sort_keys=True).encode("utf-8"),
+        "manifest.json": json.dumps(manifest_json, sort_keys=True).encode("utf-8"),
+        "index.json": json.dumps(index_json, sort_keys=True).encode("utf-8"),
+        config_path: stored_config,
+        "blobs/sha256/" + layer_digest.removeprefix("sha256:"): stored_layer,
+        "blobs/sha256/" + manifest_digest.removeprefix("sha256:"): manifest_bytes,
+        "blobs/sha256/" + root_digest.removeprefix("sha256:"): root_bytes,
+    }
+
+    with tarfile.open(path, "w") as tar:
+        for name, content in members.items():
+            _add_member(tar, name, content)
+        if extra_member is not None:
+            _add_member(tar, extra_member[0], extra_member[1])
+
+    return {
+        "tag": tag,
+        "config_digest": config_digest,
+        "manifest_digest": manifest_digest,
+        "index_digest": root_digest,
+        "layer_digest": layer_digest,
+        "rootfs_diff_ids": [layer_digest],
+    }
+
+
+def _identity_from_archive(path: Path, **overrides) -> dict:
+    archive = supply_chain.inspect_docker_archive(path, expected_tag=TAG)
+    values = {
+        "tag": archive["tag"],
+        "docker_engine_id": archive["docker_engine_id"],
+        "docker_engine_id_kind": archive["docker_engine_id_kind"],
+        "oci_config_digest": archive["oci_config_digest"],
+        "oci_manifest_digest": archive["oci_manifest_digest"],
+        "oci_index_digest": archive["oci_index_digest"],
+        "rootfs_diff_ids": archive["rootfs_diff_ids"],
+        "tar_sha256": supply_chain.sha256_file(path),
+        "commit": COMMIT,
+        "run_id": RUN_ID,
+        "run_attempt": "1",
+        "repository": REPOSITORY,
+    }
+    values.update(overrides)
+    return supply_chain.build_identity(**values)
+
+
+def _write_json(path: Path, payload) -> None:
     path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n",
                     encoding="utf-8")
 
@@ -45,35 +198,40 @@ def _write_hash(path: Path, file_path: Path) -> None:
 
 
 class IdentityTests(unittest.TestCase):
-    def test_identidad_valida_incluye_commit_run_y_hash(self):
+    def test_identidad_valida_distingue_engine_config_y_manifest(self):
         identity = _identity()
 
-        self.assertEqual(COMMIT, identity["commit"])
-        self.assertEqual(RUN_ID, identity["run_id"])
-        self.assertEqual("3" * 64, identity["tar_sha256"])
-        self.assertEqual(1, identity["schema_version"])
+        self.assertEqual(DIGEST_A, identity["docker_engine_id"])
+        self.assertEqual(DIGEST_B, identity["oci_config_digest"])
+        self.assertEqual(DIGEST_C, identity["oci_manifest_digest"])
+        self.assertEqual("oci_index", identity["docker_engine_id_kind"])
 
-    def test_rechaza_image_id_sha_commit_run_o_tag_invalidos(self):
+    def test_rechaza_campos_invalidos(self):
         invalid = (
-            {"image_id": "sha256:abc"},
+            {"docker_engine_id": "sha256:abc"},
+            {"docker_engine_id_kind": "otro"},
+            {"oci_config_digest": "abc"},
+            {"oci_manifest_digest": "abc"},
+            {"oci_index_digest": "abc"},
+            {"rootfs_diff_ids": []},
+            {"rootfs_diff_ids": ["abc"]},
             {"tar_sha256": "xyz"},
             {"commit": "corto"},
             {"run_id": "run-1"},
             {"run_attempt": ""},
-            {"tag": ""},
+            {"repository": ""},
         )
         for case in invalid:
             with self.subTest(case=case):
                 with self.assertRaises(supply_chain.SupplyChainError):
                     _identity(**case)
 
-    def test_verifica_hash_del_tar_commit_repositorio_y_run(self):
+    def test_verifica_tar_commit_repositorio_y_run(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             tar = root / "unihome-ci.tar"
-            tar.write_bytes(b"imagen certificada")
-            tar_hash = hashlib.sha256(tar.read_bytes()).hexdigest()
-            identity = _identity(tar_sha256=tar_hash)
+            _write_docker_archive(tar)
+            identity = _identity_from_archive(tar)
 
             supply_chain.verify_identity(
                 identity,
@@ -83,7 +241,7 @@ class IdentityTests(unittest.TestCase):
                 expected_run_id=RUN_ID,
             )
 
-            tar.write_bytes(b"imagen sustituida")
+            tar.write_bytes(b"tar sustituido")
             with self.assertRaisesRegex(
                     supply_chain.SupplyChainError, "no coincide"):
                 supply_chain.verify_identity(
@@ -93,8 +251,8 @@ class IdentityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             tar = root / "unihome-ci.tar"
-            tar.write_bytes(b"imagen")
-            identity = _identity(tar_sha256=hashlib.sha256(b"imagen").hexdigest())
+            _write_docker_archive(tar)
+            identity = _identity_from_archive(tar)
 
             cases = (
                 ({"expected_commit": OTHER_COMMIT}, "otro commit"),
@@ -114,11 +272,8 @@ class IdentityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             tar = root / "unihome-ci.tar"
-            tar.write_bytes(b"imagen")
-            identity = _identity(
-                tar_sha256=hashlib.sha256(b"imagen").hexdigest(),
-                run_attempt="7",
-            )
+            _write_docker_archive(tar)
+            identity = _identity_from_archive(tar, run_attempt="7")
 
             supply_chain.verify_identity(
                 identity,
@@ -128,30 +283,122 @@ class IdentityTests(unittest.TestCase):
                 expected_run_id=RUN_ID,
             )
 
+    def test_reproduce_run_47383187350_engine_index_y_config_distintos(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            tar = root / "unihome-ci.tar"
+            fixture = _write_docker_archive(tar)
+            identity = _identity_from_archive(tar)
+
+            self.assertNotEqual(
+                identity["docker_engine_id"],
+                identity["oci_config_digest"])
+            self.assertEqual(
+                fixture["index_digest"], identity["docker_engine_id"])
+            self.assertEqual(
+                fixture["config_digest"], identity["oci_config_digest"])
+
+    def test_config_manipulada_es_rechazada(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            tar = root / "unihome-ci.tar"
+            fixture = _write_docker_archive(tar, tamper_config=True)
+
+            with self.assertRaisesRegex(
+                    supply_chain.SupplyChainError, "no coincide con sus bytes"):
+                supply_chain.inspect_docker_archive(
+                    tar,
+                    expected_tag=TAG,
+                    expected_engine_id=fixture["index_digest"],
+                )
+
+    def test_capa_manipulada_es_rechazada(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            tar = root / "unihome-ci.tar"
+            fixture = _write_docker_archive(tar, tamper_layer=True)
+
+            with self.assertRaisesRegex(
+                    supply_chain.SupplyChainError, "no coincide con sus bytes"):
+                supply_chain.inspect_docker_archive(
+                    tar,
+                    expected_tag=TAG,
+                    expected_engine_id=fixture["index_digest"],
+                )
+
+    def test_manifiesto_ambiguo_es_rechazado(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            tar = root / "unihome-ci.tar"
+            _write_docker_archive(tar, ambiguous_manifest=True)
+
+            with self.assertRaisesRegex(
+                    supply_chain.SupplyChainError, "exactamente un manifiesto"):
+                supply_chain.inspect_docker_archive(tar, expected_tag=TAG)
+
+    def test_tag_duplicado_es_rechazado(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            tar = root / "unihome-ci.tar"
+            _write_docker_archive(tar, duplicate_tags=True)
+
+            with self.assertRaisesRegex(
+                    supply_chain.SupplyChainError, "exactamente un RepoTag"):
+                supply_chain.inspect_docker_archive(tar, expected_tag=TAG)
+
+    def test_ruta_insegura_dentro_del_tar_es_rechazada(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            tar = root / "unihome-ci.tar"
+            _write_docker_archive(
+                tar, extra_member=("../fuera-del-tar", b"x"))
+
+            with self.assertRaisesRegex(
+                    supply_chain.SupplyChainError, "inseguro"):
+                supply_chain.inspect_docker_archive(tar, expected_tag=TAG)
+
+    def test_engine_id_de_config_tambien_es_aceptado(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            tar = root / "unihome-ci.tar"
+            fixture = _write_docker_archive(tar)
+
+            archive = supply_chain.inspect_docker_archive(
+                tar,
+                expected_tag=TAG,
+                expected_engine_id=fixture["config_digest"],
+            )
+
+            self.assertEqual("config", archive["docker_engine_id_kind"])
+            self.assertEqual(
+                fixture["config_digest"], archive["docker_engine_id"])
+
 
 class ScanIdentityTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name)
-        self.identity = _identity()
+        self.tar = self.root / "unihome-ci.tar"
         self.trivy = self.root / "trivy.json"
         self.sbom = self.root / "sbom.cdx.json"
+        self.fixture = _write_docker_archive(self.tar)
+        self.identity = _identity_from_archive(self.tar)
         self._write_reports()
 
     def tearDown(self):
         self._tmp.cleanup()
 
-    def _write_reports(self, *, image_id=DIGEST_A, artifact="unihome-ci.tar",
+    def _write_reports(self, *, image_id=None, artifact="unihome-ci.tar",
                        tags=None, components=None):
         report = {
             "ArtifactName": artifact,
             "Metadata": {
-                "ImageID": image_id,
+                "ImageID": image_id or self.identity["oci_config_digest"],
                 "RepoTags": tags if tags is not None else [self.identity["tag"]],
             },
         }
         _write_json(self.trivy, report)
-        sbom = {
+        _write_json(self.sbom, {
             "bomFormat": "CycloneDX",
             "specVersion": "1.5",
             "components": (
@@ -159,8 +406,7 @@ class ScanIdentityTests(unittest.TestCase):
                 if components is not None
                 else [{"type": "library", "name": "dotnet"}]
             ),
-        }
-        _write_json(self.sbom, sbom)
+        })
 
     def _verify(self):
         return supply_chain.verify_scan(
@@ -170,8 +416,14 @@ class ScanIdentityTests(unittest.TestCase):
             expected_artifact="unihome-ci.tar",
         )
 
-    def test_acepta_reporte_del_mismo_artefacto_e_imagen(self):
+    def test_acepta_reporte_con_config_digest(self):
         self.assertIn("components", self._verify())
+
+    def test_rechaza_el_engine_id_index_como_si_fuera_trivy(self):
+        self._write_reports(image_id=self.identity["docker_engine_id"])
+        with self.assertRaisesRegex(
+                supply_chain.SupplyChainError, "config digest"):
+            self._verify()
 
     def test_rechaza_artefacto_escaneado_distinto(self):
         self._write_reports(artifact="otra-imagen.tar")
@@ -179,10 +431,10 @@ class ScanIdentityTests(unittest.TestCase):
                 supply_chain.SupplyChainError, "artefacto distinto"):
             self._verify()
 
-    def test_rechaza_image_id_distinto(self):
+    def test_rechaza_config_digest_distinto(self):
         self._write_reports(image_id=DIGEST_B)
         with self.assertRaisesRegex(
-                supply_chain.SupplyChainError, "ImageID"):
+                supply_chain.SupplyChainError, "config digest"):
             self._verify()
 
     def test_rechaza_tag_distinto(self):
@@ -216,7 +468,7 @@ class ScanIdentityTests(unittest.TestCase):
 
 
 class SbomAnnotationTests(unittest.TestCase):
-    def test_anota_commit_run_hash_e_identidad_sin_perder_componentes(self):
+    def test_anota_identidades_sin_perder_componentes(self):
         identity = _identity()
         sbom = {
             "bomFormat": "CycloneDX",
@@ -234,9 +486,12 @@ class SbomAnnotationTests(unittest.TestCase):
         self.assertEqual(COMMIT, properties["unihome:commit"])
         self.assertEqual(RUN_ID, properties["unihome:run-id"])
         self.assertEqual("1", properties["unihome:run-attempt"])
-        self.assertEqual(identity["tar_sha256"], properties["unihome:artifact-sha256"])
-        self.assertEqual(DIGEST_A, properties["unihome:image-id"])
-        self.assertEqual(identity["tag"], properties["unihome:image-tag"])
+        self.assertEqual(DIGEST_A, properties["unihome:docker-engine-id"])
+        self.assertEqual("oci_index", properties["unihome:docker-engine-id-kind"])
+        self.assertEqual(DIGEST_B, properties["unihome:oci-config-digest"])
+        self.assertEqual(DIGEST_C, properties["unihome:oci-manifest-digest"])
+        self.assertEqual(DIGEST_D, properties["unihome:rootfs-diff-ids"])
+        self.assertEqual("linux/amd64", properties["unihome:platform"])
         self.assertEqual(1, len(annotated["components"]))
 
     def test_rechaza_reanotar_un_sbom_ya_firmado_con_identidad(self):
@@ -332,8 +587,8 @@ class SbomEvidenceTests(unittest.TestCase):
     def test_metadato_contradictorio_bloquea(self):
         sbom = json.loads(self.sbom.read_text(encoding="utf-8"))
         for item in sbom["metadata"]["properties"]:
-            if item["name"] == "unihome:image-id":
-                item["value"] = DIGEST_B
+            if item["name"] == "unihome:oci-config-digest":
+                item["value"] = DIGEST_C
         _write_json(self.sbom, sbom)
         _write_hash(self.hash_file, self.sbom)
 
@@ -391,20 +646,22 @@ class CliContractTests(unittest.TestCase):
         self._tmp.cleanup()
 
     def _seed(self):
-        self.tar_file.write_bytes(b"tar")
-        tar_hash = hashlib.sha256(b"tar").hexdigest()
-        identity = _identity(tar_sha256=tar_hash)
+        fixture = _write_docker_archive(self.tar_file)
+        identity = _identity_from_archive(self.tar_file)
         _write_json(self.identity_file, identity)
         _write_json(self.trivy_report, {
             "ArtifactName": "unihome-ci.tar",
-            "Metadata": {"ImageID": DIGEST_A, "RepoTags": [identity["tag"]]},
+            "Metadata": {
+                "ImageID": identity["oci_config_digest"],
+                "RepoTags": [identity["tag"]],
+            },
         })
         _write_json(self.sbom_file, {
             "bomFormat": "CycloneDX",
             "specVersion": "1.5",
             "components": [{"type": "library", "name": "dotnet"}],
         })
-        return identity
+        return fixture, identity
 
     def _environment(self):
         return {
@@ -413,13 +670,12 @@ class CliContractTests(unittest.TestCase):
             "GITHUB_RUN_ID": RUN_ID,
         }
 
-    def test_create_escribe_identidad_desde_entorno(self):
-        self.tar_file.write_bytes(b"tar certificado")
-        tar_hash = hashlib.sha256(b"tar certificado").hexdigest()
+    def test_create_escribe_identidades_desde_tar_y_entorno(self):
+        fixture = _write_docker_archive(self.tar_file)
         environment = {
-            "IMAGE_TAG": "unihome-ci:" + COMMIT[:12],
-            "IMAGE_ID": DIGEST_A,
-            "TAR_SHA256": tar_hash,
+            "IMAGE_TAG": TAG,
+            "IMAGE_ID": fixture["index_digest"],
+            "TAR_SHA256": supply_chain.sha256_file(self.tar_file),
             "GITHUB_SHA": COMMIT,
             "GITHUB_RUN_ID": RUN_ID,
             "GITHUB_RUN_ATTEMPT": "2",
@@ -432,7 +688,9 @@ class CliContractTests(unittest.TestCase):
         identity = json.loads(self.identity_file.read_text(encoding="utf-8"))
         self.assertEqual(COMMIT, identity["commit"])
         self.assertEqual("2", identity["run_attempt"])
-        self.assertEqual(tar_hash, identity["tar_sha256"])
+        self.assertEqual(fixture["index_digest"], identity["docker_engine_id"])
+        self.assertEqual(fixture["config_digest"], identity["oci_config_digest"])
+        self.assertEqual(fixture["manifest_digest"], identity["oci_manifest_digest"])
 
     def test_scan_anota_sbom_y_escribe_su_hash(self):
         self._seed()
@@ -442,7 +700,7 @@ class CliContractTests(unittest.TestCase):
 
         annotated = json.loads(self.sbom_file.read_text(encoding="utf-8"))
         names = {item["name"] for item in annotated["metadata"]["properties"]}
-        self.assertIn("unihome:commit", names)
+        self.assertIn("unihome:oci-config-digest", names)
         self.assertTrue(self.sbom_hash.is_file())
 
     def test_verify_no_modifica_la_evidencia_y_valida_el_checksum(self):

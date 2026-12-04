@@ -27,7 +27,7 @@ Estos trabajos aparecen como `skipped` en el grafo hasta configurar las variable
 | Database Test (MongoDB efímero) | `UNIHOME_ENABLE_MONGO_CI=true` | MongoDB Community 8.0.34 fijado por digest como servicio temporal del runner; base **exclusiva `unihome_ci_verificacion`**, inicializada con M01-001 a M12-001 en el propio job; sin Atlas, secretos ni credenciales | Solo manual |
 | Mutation Test (Stryker.NET) | `UNIHOME_ENABLE_MUTATION=true` | Stryker.NET 5.0.0 local desde `dotnet-tools.json`; configuración en `tests/UniHome.UnitTests/stryker-config.json`; reportes HTML/JSON | Solo manual |
 | Cloudinary Integration | `UNIHOME_ENABLE_CLOUDINARY_INTEGRATION=true` | Environment protegido `cloudinary-integration` y secretos dedicados `CLOUDINARY_INTEGRATION_CLOUD_NAME`, `CLOUDINARY_INTEGRATION_API_KEY`, `CLOUDINARY_INTEGRATION_API_SECRET`; el test real sube un PNG sintético y limpia el asset en `finally` | Solo manual y con aprobación |
-| Docker Build + Dockle + Trivy + SBOM + Container Smoke | `UNIHOME_ENABLE_DOCKER=true` | Aprobar uso de Docker en CI, cuotas de acciones/artefactos; **no** publica imagen. El artefacto `ci-container-image` incluye `unihome-ci.tar`, su SHA-256 e `image-identity.json` (commit, run, tag, ImageID); Dockle, Trivy, el smoke y el deploy verifican esa identidad. Trivy escanea ese mismo tar y falla con CRITICAL/HIGH corregibles; el reporte completo conserva las residuales. Se genera un SBOM CycloneDX del mismo tar, anotado con commit/run/hash/ImageID y con su propio SHA-256. El smoke arranca la imagen real con MongoDB efímero y configuración de Production, exige `/health/live` y `/health/ready` en 200, HSTS con `X-Forwarded-Proto: https`, `/openapi/v1.json` no disponible con Swagger desactivado, proceso vivo y ausencia de exit 139/errores fatales | PR, push main, manual |
+| Docker Build + Dockle + Trivy + SBOM + Container Smoke | `UNIHOME_ENABLE_DOCKER=true` | Aprobar uso de Docker en CI, cuotas de acciones/artefactos; **no** publica imagen. El artefacto `ci-container-image` incluye `unihome-ci.tar`, su SHA-256 e `image-identity.json` (commit, run, tag, Docker engine ID, config digest OCI, manifest/index y diff_ids); Dockle, Trivy, el smoke y el deploy verifican esa identidad. Trivy escanea ese mismo tar y falla con CRITICAL/HIGH corregibles; el reporte completo conserva las residuales. Se genera un SBOM CycloneDX del mismo tar, anotado con commit/run/hash, engine ID, config/manifest/index digest y con su propio SHA-256. El smoke arranca la imagen real con MongoDB efímero y configuración de Production, exige `/health/live` y `/health/ready` en 200, HSTS con `X-Forwarded-Proto: https`, `/openapi/v1.json` no disponible con Swagger desactivado, proceso vivo y ausencia de exit 139/errores fatales | PR, push main, manual |
 | DAST ZAP | `UNIHOME_ENABLE_ZAP=true` | API efímera en loopback con MongoDB 8.0.34 y SMTP de captura; descubre OpenAPI, ejecuta rutas reales y flujo autenticado; ZAP **baseline pasivo**; reportes HTML/JSON/Markdown | Manual desde `main`, `feature/*` o `fix/*` del repositorio autorizado |
 | Pact | `UNIHOME_ENABLE_PACT=true` | Verificador de proveedor PactNet 5.0.1 con API Kestrel aislada; requiere contratos JSON reales del consumidor Android en `pacts/`; sin ellos **falla** y permanece desactivado | Solo manual |
 | RESTler | `UNIHOME_ENABLE_RESTLER=true` | RESTler `v9.3.1` fijado por commit; API/MongoDB/SMTP efímeros, Compile + Test + Fuzz-lean con límites; cobertura y bug buckets | Manual desde `main`, `feature/*` o `fix/*` del repositorio autorizado |
@@ -349,7 +349,11 @@ ejecutarse en `workflow_dispatch` desde `main`, con el input explícito
 y todos los gates previos en verde. Autentica por OIDC y **solo publica si la
 identidad del tar, el reporte de Trivy y el SBOM coinciden**: compara las dos
 copias de `image-identity.json`, recalcula el SHA-256 del tar, exige el mismo
-`ImageID` y vuelve a comparar el `ImageID` cargado antes de retaggear. Publica
+`oci_config_digest` en Trivy y, antes de retaggear, exige que el ID de la imagen
+cargada sea exactamente el engine ID, el índice OCI o el config digest
+certificados; un ID desconocido bloquea la promoción aunque las capas
+coincidan. Los `rootfs_diff_ids` se comparan siempre como verificación
+complementaria, nunca como sustituto de la identidad de configuración. Publica
 con etiqueta SHA, captura el digest del push, lo valida con formato completo y
 lo compara con el digest remoto que reporta el ACR (`az acr manifest
 show-metadata`). Actualiza Container Apps con la referencia inmutable
@@ -435,6 +439,21 @@ Las pruebas activadas en un contexto admisible pasan a ser **obligatorias** para
   checksum publicado, sin reescribir nada. `verify` exige mismo repositorio,
   commit y run, pero no el mismo `run_attempt`, para permitir la reutilización
   de artefactos exitosos en una reejecución del mismo run.
+- **Identidad Docker/OCI (B.2):** `image-identity.json` schema 2 separa
+  `docker_engine_id` (lo que expone `docker inspect`), `oci_config_digest`
+  (blob de configuración, el `ImageID` que reporta Trivy),
+  `oci_manifest_digest`, `oci_index_digest`, `rootfs_diff_ids`, `platform`,
+  `tar_sha256`, tag, commit, repositorio, run y attempt. El TAR se lee con
+  `tarfile` sin `extractall`; se validan rutas, entradas regulares, tamaños,
+  digests de índice/manifiesto/config/capas y que el tag sea inequívoco. Trivy
+  se compara contra `oci_config_digest`, nunca contra el ID del motor Docker.
+  En el run `47383187350` se comprobó que Docker exponía el digest del índice
+  `sha256:7c1121...` mientras Trivy reportaba el config digest
+  `sha256:4cf58e...`; compararlos directamente era el defecto. Tras `docker
+  load`, la promoción solo acepta el engine ID, `oci_index_digest` o
+  `oci_config_digest` certificados, y compara además los `rootfs_diff_ids`
+  como control complementario. Las capas iguales con un ID/configuración
+  desconocidos se rechazan.
 - Semgrep sigue resolviendo `p/csharp`, `p/secrets` y `p/security-audit` desde
   la registry externa; la CLI está fijada en 1.188.0 y el guard verifica
   cobertura/errores, pero no la procedencia de cada regla. No se amplió la

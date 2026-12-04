@@ -11,6 +11,7 @@ from azure_cd_guard import (
     cancellation_limits,
     concurrency_key,
     deploy_allowed,
+    loaded_image_allowed,
     promotion_allowed,
     recovery_actions,
     revision_is_healthy,
@@ -105,6 +106,12 @@ class AzureCdWorkflowTests(unittest.TestCase):
         self.assertIn("cp certified-scan/reports/sbom.cdx.json.sha256", self.deploy)
         self.assertIn("python3 tools/ci/supply_chain.py verify", self.deploy)
         self.assertIn("La imagen cargada no coincide con la imagen escaneada", self.deploy)
+        self.assertIn("certified_engine_id=\"$(jq -r '.docker_engine_id'", self.deploy)
+        self.assertIn("certified_index_digest=\"$(jq -r '.oci_index_digest'", self.deploy)
+        self.assertIn("certified_config_digest=\"$(jq -r '.oci_config_digest'", self.deploy)
+        self.assertIn('case "$loaded_engine_id" in', self.deploy)
+        self.assertIn("Identidad de imagen cargada desconocida", self.deploy)
+        self.assertIn("certified_layers=\"$(jq -c '.rootfs_diff_ids'", self.deploy)
         self.assertNotIn("docker build", self.deploy)
 
 
@@ -250,6 +257,43 @@ class RecoverySimulationTests(unittest.TestCase):
 
     def test_limites_de_cancelacion_documentados(self):
         self.assertIn("cancelación externa", cancellation_limits())
+
+
+class LoadedImageIdentityTests(unittest.TestCase):
+    INDEX = "sha256:" + "a" * 64
+    CONFIG = "sha256:" + "b" * 64
+    UNKNOWN = "sha256:" + "c" * 64
+    LAYERS = ["sha256:" + "d" * 64, "sha256:" + "e" * 64]
+
+    def _decide(self, **overrides):
+        values = {
+            "loaded_id": self.INDEX,
+            "docker_engine_id": self.INDEX,
+            "oci_index_digest": self.INDEX,
+            "oci_config_digest": self.CONFIG,
+            "loaded_layers": self.LAYERS,
+            "certified_layers": self.LAYERS,
+        }
+        values.update(overrides)
+        return loaded_image_allowed(**values)
+
+    def test_indice_y_config_conocidos_con_las_mismas_capas_se_aceptan(self):
+        self.assertTrue(self._decide(loaded_id=self.INDEX).allowed)
+        self.assertTrue(self._decide(loaded_id=self.CONFIG).allowed)
+
+    def test_id_desconocido_con_capas_identicas_bloquea(self):
+        decision = self._decide(loaded_id=self.UNKNOWN)
+        self.assertFalse(decision.allowed)
+        self.assertIn("indice ni al config", decision.reason)
+
+    def test_id_conocido_con_capas_distintas_bloquea(self):
+        decision = self._decide(
+            loaded_layers=["sha256:" + "f" * 64])
+        self.assertFalse(decision.allowed)
+        self.assertIn("capas", decision.reason)
+
+    def test_id_malformado_bloquea(self):
+        self.assertFalse(self._decide(loaded_id="sha256:abc").allowed)
 
 
 class ImagePromotionGuardTests(unittest.TestCase):

@@ -594,14 +594,24 @@ ventana de gracia ni se redujo la expiración.
 errores; `dotnet format --verify-no-changes` correcto; unitarias 1474/1474;
 integración 522 aprobadas, 24 omitidas (546 descubiertas; las omitidas son
 Mongo/Cloudinary/OCR reales fuera del entorno local y no se cuentan como
-aprobadas); Python 334 descubiertas, 332 aprobadas y 2 omitidas por symlinks
+aprobadas); Python 342 descubiertas, 340 aprobadas y 2 omitidas por symlinks
 en Windows; OpenAPI/Swagger 59/59 en el filtro local; `actionlint` y YAML
 válidos; `git diff --check` limpio; `dotnet list package --vulnerable
 --include-transitive` sin paquetes vulnerables. La corrección B.1 agregó
 checkout en Dockle/Trivy, separó `scan` de `verify` (verify no reescribe el
 SBOM), verificó el checksum publicado y la coherencia de repositorio/run sin
 exigir el mismo `run_attempt`, y corrigió el aviso SonarCloud de
-`ImageContentInspectorTests` con `AsSpan`. SonarCloud, CodeQL, Semgrep,
+`ImageContentInspectorTests` con `AsSpan`. La corrección B.2 verificó sobre el
+TAR real del run `47383187350` que el ID de Docker
+(`sha256:7c1121...`), el config digest OCI (`sha256:4cf58e...`, el ImageID que
+reporta Trivy) y el manifiesto (`sha256:9448fb...`) son identificadores
+distintos; la identidad schema 2 los conserva por separado y Trivy se compara
+solo contra el config digest. Tras `docker load`, la promoción solo acepta el
+engine ID, el índice OCI o el config digest certificados; un ID desconocido se
+bloquea aunque las capas coincidan, y los `rootfs_diff_ids` quedan como control
+complementario. El ajuste final añadió cuatro pruebas negativas de identidad
+cargada y ejecutó solo las 35 pruebas de `test_azure_cd_workflow.py` y las 40
+de `test_supply_chain.py` (75/75). SonarCloud, CodeQL, Semgrep,
 Trivy, Dockle, DAST, RESTler, Stryker y Container Smoke sobre esta rama siguen
 **pendientes de push y ejecución remota**; no se declaran ejecutados.
 
