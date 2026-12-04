@@ -111,6 +111,41 @@ def promotion_allowed(
     return PromotionDecision(True, "identidad, evidencia y digest verificados")
 
 
+@dataclass(frozen=True)
+class LoadedImageDecision:
+    allowed: bool
+    reason: str
+
+
+def loaded_image_allowed(
+    *,
+    loaded_id: str,
+    docker_engine_id: str,
+    oci_index_digest: str,
+    oci_config_digest: str,
+    loaded_layers: Iterable[str],
+    certified_layers: Iterable[str],
+) -> LoadedImageDecision:
+    """La imagen cargada debe tener una identidad criptográfica conocida.
+
+    Las capas rootfs son una comprobación complementaria: por sí solas no
+    demuestran la configuración de la imagen. Un ID desconocido bloquea la
+    promoción aunque las capas coincidan.
+    """
+    known_ids = {docker_engine_id, oci_index_digest, oci_config_digest}
+    if not all(_DIGEST_PATTERN.fullmatch(value or "") for value in known_ids):
+        return LoadedImageDecision(False, "la identidad certificada es invalida")
+    if not _DIGEST_PATTERN.fullmatch(loaded_id or ""):
+        return LoadedImageDecision(False, "el ID cargado no tiene formato sha256")
+    if loaded_id not in known_ids:
+        return LoadedImageDecision(
+            False, "el ID cargado no corresponde al indice ni al config certificados")
+    if list(loaded_layers) != list(certified_layers):
+        return LoadedImageDecision(
+            False, "las capas rootfs cargadas no coinciden con las certificadas")
+    return LoadedImageDecision(True, "identidad y capas rootfs verificadas")
+
+
 def _is_manual_deploy(event_name: str, deploy_input: object) -> bool:
     return event_name == "workflow_dispatch" and str(deploy_input).lower() == "true"
 
