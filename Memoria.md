@@ -481,6 +481,63 @@ locales del 2026-12-04; PR #95; run `47252733290`; artefactos
 `semgrep-sast-report`, `trivy-container-scan` y `test-results`; carpeta
 local `_evidencia-paquete-a-20261204` fuera del repositorio.
 
+### 10. El guard de Semgrep pasó el gate funcional pero SonarCloud marcó tres Path Traversal
+
+**Qué pasó:** después del commit `a377046` (mensaje
+`ci(seguridad): cerrar gate C# de Semgrep y hallazgo S6506`), el run
+`47289974738` volvió a fallar solo por SonarCloud: `new_security_rating=3`
+(umbral 1), con tres issues `pythonsecurity:S8707` en
+`tools/ci/semgrep_guard.py`, líneas 85, 243 y 244. La cobertura nueva era
+97.8 % y el resto de condiciones estaba bien. Semgrep y Trivy siguieron en
+verde. El issue ya no era `S6506`: era Path Traversal en el propio guard.
+
+**Causa raíz:** el guard aceptaba `--report`, `--log`, `--partial-allowlist` y
+`--repo-root` por argparse. SonarCloud trata los argumentos CLI de un flujo
+agéntico como entrada no confiable (regla S8707) y siguió el flujo hasta
+`Path.read_text()` y la enumeración de archivos. Además, `--repo-root` podía
+redefinir la raíz de confianza y anular cualquier confinamiento. No era una
+vulnerabilidad remota de la API UniHome; era riesgo de cadena de suministro
+en un script de CI, pero real: un argumento manipulado podía leer archivos
+fuera del workspace.
+
+**Corrección:** se eliminó la entrada de rutas por CLI. La raíz se deriva de
+`Path(__file__).resolve().parents[2]` y se valida contra la estructura del
+repositorio (`UniHome.Backend.slnx`, `.github/workflows/ci.yml` y la
+allowlist). Las únicas entradas son las rutas fijas del contrato con el
+workflow: `reports/semgrep.json`, `reports/semgrep.log`, `src` y
+`tools/semgrep/partial-parsing-allowlist.txt`. `_confined_path()` rechaza
+rutas absolutas, traversal, unidades Windows, UNC y byte nulo; resuelve el
+destino canónico, exige que quede bajo la raíz y que sea un archivo regular.
+La allowlist se lee por la misma vía. Se agregó validación estricta del
+esquema del reporte (`results`, `paths`, `paths.scanned`, `errors`) y manejo
+seguro de mensajes vacíos.
+
+**Pruebas:** 285 pruebas Python aprobadas, 2 omitidas localmente por
+restricciones de symlinks en Windows (se ejecutan en Linux CI), cobertura
+99 % de `semgrep_guard.py`. Casos negativos: traversal, rutas absolutas,
+Windows/UNC, prefijo similar, directorio donde se espera archivo, inexistente,
+symlink fuera de raíz, JSON malformado, reporte incompleto, tipos inesperados
+y mensaje vacío. El guard corregido se ejecutó contra el artefacto real del
+run `47289974738` y conservó 537/537 C#, 6 parciales y 0 hallazgos. No se
+modificó código .NET, por lo que no se repitieron las suites .NET completas.
+
+**Riesgos y pendientes:** la validación remota de SonarCloud queda pendiente
+del siguiente push. Persiste el riesgo residual de TOCTOU entre la validación
+y la lectura si un atacante ya controla el runner; el workspace de CI es
+confiable y el riesgo se documenta. Producción sigue pendiente de actualizar
+la imagen con las correcciones HIGH ya construidas.
+
+**Aprendizaje:** un gate de seguridad también es superficie de ataque. La
+configurabilidad por CLI que parecía útil para pruebas se convirtió en un
+flujo de Path Traversal; la interfaz de producción debe tener la menor
+entrada posible y las pruebas deben usar funciones internas con raíces
+temporales, no una CLI insegura.
+
+**Evidencia:** rama `ci/semgrep-csharp-trivy`, SHA remoto `a377046`, run
+`47289974738`, issues `AaI_-0HBTScZcyTRRiO9`, `AaI_-0HBTScZcyTRRiO8` y
+`AaI_-0HBTScZcyTRRiO-`, artefactos `semgrep-sast-report` y
+`_evidencia-paquete-a-20261204/semgrep-guard-a1-actual.txt`.
+
 ## Dónde mirar para más contexto
 
 - Decisiones de producto/seguridad abiertas: `DEC-09`, `DEC-10`, `ADR-005`

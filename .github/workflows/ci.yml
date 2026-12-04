@@ -131,13 +131,10 @@ jobs:
       - name: Exigir cobertura C# y resultados íntegros
         # Compara archivos elegibles contra analizados, exige reglas C# en el
         # log, falla con errores operativos y mantiene visible el parsing
-        # parcial justificado.
+        # parcial justificado. El guard no acepta rutas por CLI: deriva la raíz
+        # del script y usa las rutas fijas del workflow.
         run: |
-          python3 tools/ci/semgrep_guard.py \
-            --report reports/semgrep.json \
-            --log reports/semgrep.log \
-            --scan-root src \
-            --partial-allowlist tools/semgrep/partial-parsing-allowlist.txt
+          python3 tools/ci/semgrep_guard.py
       - name: Conservar evidencia
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

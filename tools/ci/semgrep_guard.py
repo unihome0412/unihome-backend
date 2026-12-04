@@ -7,20 +7,22 @@ contra los archivos realmente analizados, exige reglas C# efectivas y trata
 cualquier error operativo como fallo. No reemplaza a Semgrep: valida su reporte
 JSON y su log.
 
+El CLI de produccion no acepta rutas. La raiz de confianza se deriva de la
+ubicacion del script versionado y las entradas son invariantes del workflow:
+`reports/semgrep.json`, `reports/semgrep.log`, `src` y
+`tools/semgrep/partial-parsing-allowlist.txt`. Las funciones que reciben una
+raiz existen para pruebas con directorios temporales, no para la ejecucion
+normal.
+
 Uso:
-    python3 tools/ci/semgrep_guard.py \
-        --report reports/semgrep.json \
-        --log reports/semgrep.log \
-        --scan-root src \
-        --partial-allowlist tools/semgrep/partial-parsing-allowlist.txt
+    python3 tools/ci/semgrep_guard.py
 """
 from __future__ import annotations
 
-import argparse
 import json
 import re
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 PARTIAL_PARSING = "PartialParsing"
 ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
@@ -29,13 +31,22 @@ CSHARP_TABLE = re.compile(r"^\s*csharp\s+(\d+)\s+(\d+)\s*$", re.MULTILINE)
 FINDINGS_ZERO = re.compile(r"Findings:\s*0\b")
 EXCLUDED_DIRS = frozenset({"bin", "obj", ".git", ".sonarqube", "TestResults"})
 
+TRUSTED_SCAN_ROOT = "src"
+REPORT_RELATIVE = "reports/semgrep.json"
+LOG_RELATIVE = "reports/semgrep.log"
+ALLOWLIST_RELATIVE = "tools/semgrep/partial-parsing-allowlist.txt"
+ALLOWED_READS = frozenset({REPORT_RELATIVE, LOG_RELATIVE, ALLOWLIST_RELATIVE})
+
 
 class GuardError(Exception):
     """Error de configuracion o de evidencia que debe bloquear el job."""
 
 
 def normalize_path(value: str) -> str:
-    return value.replace("\\", "/").lstrip("./")
+    normalized = value.replace("\\", "/")
+    while normalized.startswith("./"):
+        normalized = normalized[2:]
+    return normalized
 
 
 def _error_types(error: dict) -> set[str]:
@@ -43,6 +54,11 @@ def _error_types(error: dict) -> set[str]:
     if isinstance(raw, list):
         return {item for item in raw if isinstance(item, str)}
     return {str(raw)} if raw else set()
+
+
+def _first_line(value: object) -> str:
+    text = str(value).strip() if value is not None else ""
+    return text.splitlines()[0] if text else "<sin mensaje>"
 
 
 def _skipped_paths(report: dict) -> set[str]:
@@ -61,15 +77,101 @@ def _skipped_paths(report: dict) -> set[str]:
     return result
 
 
-def eligible_csharp(repo_root: Path, scan_root: str) -> set[str]:
-    """Archivos .cs del alcance, excluyendo salidas de compilacion y metadatos."""
-    resolved_root = repo_root.resolve()
-    root = (resolved_root / scan_root).resolve()
+def _reject_unsafe_relative(relative: str) -> None:
+    """Rechaza rutas absolutas, traversal, unidades Windows y UNC."""
+    if not relative or "\x00" in relative:
+        raise GuardError("Ruta relativa vacia o con byte nulo.")
+    normalized = relative.replace("\\", "/")
+    pure = PurePosixPath(normalized)
+    if pure.is_absolute() or ".." in pure.parts:
+        raise GuardError(f"Ruta no permitida: {relative!r}")
+    if re.match(r"^[A-Za-z]:", normalized) or normalized.startswith("//"):
+        raise GuardError(f"Ruta absoluta no permitida: {relative!r}")
+
+
+def _confined_path(repo_root: Path, relative: str) -> Path:
+    """Resuelve un destino y exige que su canonico quede bajo repo_root."""
+    _reject_unsafe_relative(relative)
+    try:
+        resolved_root = repo_root.resolve(strict=True)
+    except OSError as exc:
+        raise GuardError("La raiz del repositorio no existe.") from exc
+    if not resolved_root.is_dir():
+        raise GuardError("La raiz del repositorio no es un directorio.")
+    try:
+        candidate = (resolved_root / relative).resolve(strict=True)
+    except OSError as exc:
+        raise GuardError(f"El destino no existe o no se puede resolver: {relative}") from exc
+    try:
+        candidate.relative_to(resolved_root)
+    except ValueError as exc:
+        raise GuardError(f"El destino sale de la raiz autorizada: {relative}") from exc
+    return candidate
+
+
+def _read_confined_text(
+    repo_root: Path,
+    relative: str,
+    label: str,
+    *,
+    errors: str = "strict",
+) -> str:
+    """Lee solo un archivo regular confinado; no imprime su contenido."""
+    if relative not in ALLOWED_READS:
+        raise GuardError(f"Destino de lectura no autorizado: {relative}")
+    path = _confined_path(repo_root, relative)
+    if not path.is_file():
+        raise GuardError(f"{label} no es un archivo regular: {relative}")
+    try:
+        # La validacion y la lectura ocurren en el runner de CI controlado.
+        # Un atacante con capacidad de cambiar el arbol entre ambas deberia
+        # controlar ya el runner; se documenta como riesgo residual.
+        return path.read_text(encoding="utf-8", errors=errors)
+    except (OSError, UnicodeError) as exc:
+        raise GuardError(f"No se pudo leer {label}: {relative}") from exc
+
+
+def trusted_repo_root() -> Path:
+    """Deriva la raiz del script versionado, nunca de argv ni del cwd."""
+    try:
+        root = Path(__file__).resolve().parents[2]
+    except OSError as exc:
+        raise GuardError("No se pudo resolver la raiz del repositorio.") from exc
+    required = (
+        root / "UniHome.Backend.slnx",
+        root / ".github" / "workflows" / "ci.yml",
+        root / ALLOWLIST_RELATIVE,
+    )
+    if not root.is_dir() or not all(item.is_file() for item in required):
+        raise GuardError("La estructura no corresponde al repositorio UniHome Backend.")
+    return root
+
+
+def eligible_csharp(repo_root: Path, scan_root: str = TRUSTED_SCAN_ROOT) -> set[str]:
+    """Archivos .cs del alcance, excluyendo salidas y destinos fuera de raiz."""
+    if scan_root != TRUSTED_SCAN_ROOT:
+        raise GuardError(f"Alcance no autorizado: {scan_root!r}")
+    _reject_unsafe_relative(scan_root)
+    try:
+        resolved_root = repo_root.resolve(strict=True)
+        root = (resolved_root / scan_root).resolve(strict=True)
+    except OSError as exc:
+        raise GuardError(f"El alcance {scan_root!r} no existe o no se puede resolver.") from exc
+    try:
+        root.relative_to(resolved_root)
+    except ValueError as exc:
+        raise GuardError(f"El alcance {scan_root!r} sale de la raiz autorizada.") from exc
     if not root.is_dir():
-        raise GuardError(f"No existe el alcance {scan_root!r} en {repo_root}.")
+        raise GuardError(f"El alcance {scan_root!r} no es un directorio.")
     files: set[str] = set()
     for path in root.rglob("*.cs"):
-        relative = path.relative_to(resolved_root)
+        try:
+            resolved = path.resolve(strict=True)
+            relative = resolved.relative_to(resolved_root)
+        except (OSError, ValueError) as exc:
+            raise GuardError("Se encontro un archivo C# fuera de la raiz.") from exc
+        if not resolved.is_file():
+            raise GuardError("El alcance contiene una entrada .cs que no es archivo.")
         if any(part in EXCLUDED_DIRS for part in relative.parts):
             continue
         files.add(normalize_path(str(relative)))
@@ -78,31 +180,67 @@ def eligible_csharp(repo_root: Path, scan_root: str) -> set[str]:
     return files
 
 
-def load_partial_allowlist(path: Path) -> set[str]:
-    if not path.is_file():
-        raise GuardError(f"Falta la lista de parsing parcial: {path}")
+def parse_partial_allowlist(text: str) -> set[str]:
+    """Funcion pura para pruebas; no accede al sistema de archivos."""
     allowed: set[str] = set()
-    for raw in path.read_text(encoding="utf-8").splitlines():
+    for raw in text.splitlines():
         line = raw.split("#", 1)[0].strip()
         if line:
             allowed.add(normalize_path(line))
     return allowed
 
 
-def _check_results(report: dict) -> list[str]:
+def load_partial_allowlist(repo_root: Path) -> set[str]:
+    try:
+        text = _read_confined_text(
+            repo_root, ALLOWLIST_RELATIVE, "lista de parsing parcial"
+        )
+    except GuardError as exc:
+        raise GuardError(f"Falta o no es legible la lista de parsing parcial: {exc}") from exc
+    return parse_partial_allowlist(text)
+
+
+def _validate_report_schema(report: object) -> list[str]:
+    """Exige la estructura critica del JSON de Semgrep 1.188.0."""
+    if not isinstance(report, dict):
+        return ["El reporte de Semgrep no es un objeto JSON."]
+    problems: list[str] = []
     results = report.get("results")
     if not isinstance(results, list):
-        return ["El reporte no contiene la lista 'results'."]
+        problems.append("El reporte no contiene la lista 'results'.")
+    elif any(not isinstance(item, dict) for item in results):
+        problems.append("'results' contiene elementos que no son objetos.")
+    paths = report.get("paths")
+    if not isinstance(paths, dict):
+        problems.append("El reporte no contiene el objeto 'paths'.")
+    else:
+        scanned = paths.get("scanned")
+        if not isinstance(scanned, list):
+            problems.append("El reporte no contiene la lista 'paths.scanned'.")
+        elif any(not isinstance(item, str) for item in scanned):
+            problems.append("'paths.scanned' contiene elementos que no son texto.")
+    errors = report.get("errors")
+    if not isinstance(errors, list):
+        problems.append("El reporte no contiene la lista 'errors'.")
+    elif any(not isinstance(item, dict) for item in errors):
+        problems.append("'errors' contiene elementos que no son objetos.")
+    return problems
+
+
+def _check_results(report: dict) -> list[str]:
+    results = report["results"]
     if results:
         return [f"Semgrep reporto {len(results)} hallazgo(s); deben corregirse."]
     return []
 
 
 def _scanned_csharp(report: dict) -> set[str]:
+    if not isinstance(report, dict):
+        return set()
     paths = report.get("paths")
     if not isinstance(paths, dict):
         return set()
-    scanned = paths.get("scanned", [])
+    scanned = paths.get("scanned")
     if not isinstance(scanned, list):
         return set()
     return {
@@ -116,8 +254,6 @@ def _check_coverage(
     report: dict, scanned_cs: set[str], eligible: set[str], scan_root: str
 ) -> list[str]:
     problems: list[str] = []
-    if not isinstance(report.get("paths"), dict):
-        problems.append("El reporte no contiene el objeto 'paths'.")
     missing = sorted(eligible - scanned_cs)
     if missing:
         problems.append(
@@ -142,17 +278,18 @@ def _check_coverage(
 def _check_errors(report: dict, partial_allowlist: set[str]) -> list[str]:
     problems: list[str] = []
     partial_actual: set[str] = set()
-    for error in report.get("errors", []):
-        if not isinstance(error, dict):
-            problems.append("El reporte contiene un error de Semgrep no estructurado.")
-            continue
+    for error in report["errors"]:
         path = normalize_path(str(error.get("path", "")))
         types = _error_types(error)
         if types == {PARTIAL_PARSING}:
-            if path.endswith(".cs"):
+            if path and path.endswith(".cs"):
                 partial_actual.add(path)
+            else:
+                problems.append(
+                    "Semgrep reporto parsing parcial sin una ruta C# valida."
+                )
             continue
-        detail = str(error.get("message", "")).splitlines()[0]
+        detail = _first_line(error.get("message"))
         problems.append(
             f"Error operativo de Semgrep en {path or '<sin ruta>'} "
             f"({', '.join(sorted(types)) or 'sin tipo'}): {detail}"
@@ -209,57 +346,65 @@ def evaluate(
     log_text: str,
     eligible: set[str],
     partial_allowlist: set[str],
-    scan_root: str = "src",
+    scan_root: str = TRUSTED_SCAN_ROOT,
 ) -> list[str]:
     """Devuelve problemas bloqueantes; una lista vacia significa PASS."""
-    if not isinstance(report, dict):
-        return ["El reporte de Semgrep no es un objeto JSON."]
+    schema_problems = _validate_report_schema(report)
+    if schema_problems:
+        return schema_problems
+    # El esquema ya valido que report es dict y que sus campos existen.
     scanned_cs = _scanned_csharp(report)
-    results = report.get("results")
+    results = report["results"]
     problems = []
     problems.extend(_check_results(report))
     problems.extend(_check_coverage(report, scanned_cs, eligible, scan_root))
     problems.extend(_check_errors(report, partial_allowlist))
     problems.extend(
-        _check_log(
-            log_text,
-            len(scanned_cs),
-            isinstance(results, list) and bool(results),
-        )
+        _check_log(log_text, len(scanned_cs), bool(results))
     )
     return problems
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--report", required=True, type=Path)
-    parser.add_argument("--log", required=True, type=Path)
-    parser.add_argument("--scan-root", default="src")
-    parser.add_argument("--repo-root", default=".", type=Path)
-    parser.add_argument("--partial-allowlist", required=True, type=Path)
-    args = parser.parse_args()
+def evaluate_repository(
+    repo_root: Path,
+    scan_root: str = TRUSTED_SCAN_ROOT,
+) -> tuple[list[str], int, int, int]:
+    """Evalua las rutas fijas del workflow bajo una raiz ya confiable."""
+    report = json.loads(
+        _read_confined_text(repo_root, REPORT_RELATIVE, "reporte Semgrep")
+    )
+    log_text = _read_confined_text(
+        repo_root, LOG_RELATIVE, "log Semgrep", errors="replace"
+    )
+    eligible = eligible_csharp(repo_root, scan_root)
+    partial_allowlist = load_partial_allowlist(repo_root)
+    problems = evaluate(report, log_text, eligible, partial_allowlist, scan_root)
+    return problems, len(eligible), len(_scanned_csharp(report)), len(partial_allowlist)
+
+
+def main(argv: list[str] | None = None) -> int:
+    raw_args = list(sys.argv[1:] if argv is None else argv)
+    if raw_args:
+        print(
+            "::error::Semgrep guard no acepta argumentos; las rutas son fijas "
+            "del workflow y la raiz se deriva del script.",
+            file=sys.stderr,
+        )
+        return 1
 
     try:
-        report = json.loads(args.report.read_text(encoding="utf-8"))
-        log_text = args.log.read_text(encoding="utf-8", errors="replace")
-        eligible = eligible_csharp(args.repo_root, args.scan_root)
-        partial_allowlist = load_partial_allowlist(args.partial_allowlist)
-        problems = evaluate(
-            report,
-            log_text,
-            eligible,
-            partial_allowlist,
-            scan_root=args.scan_root,
+        repo_root = trusted_repo_root()
+        problems, eligible_count, scanned_count, partial_count = evaluate_repository(
+            repo_root
         )
     except (OSError, json.JSONDecodeError, GuardError) as exc:
         print(f"::error::Semgrep guard: {exc}", file=sys.stderr)
         return 1
 
-    scanned_cs = _scanned_csharp(report)
     print(
-        f"Semgrep guard: {len(eligible)} C# elegibles, "
-        f"{len(scanned_cs)} C# analizados, "
-        f"{len(partial_allowlist)} con parsing parcial justificado."
+        f"Semgrep guard: {eligible_count} C# elegibles, "
+        f"{scanned_count} C# analizados, "
+        f"{partial_count} con parsing parcial justificado."
     )
     if problems:
         for problem in problems:

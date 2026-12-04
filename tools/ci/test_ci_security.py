@@ -34,11 +34,14 @@ class SemgrepWorkflowTests(unittest.TestCase):
         self.assertIn("--error", block)
         self.assertIn("src 2>&1 | tee reports/semgrep.log", block)
 
-    def test_gate_compara_elegibles_y_analizados(self):
+    def test_gate_usa_rutas_fijas_y_no_acepta_paths_por_cli(self):
         block = job_block("semgrep-sast")
-        self.assertIn("tools/ci/semgrep_guard.py", block)
-        self.assertIn("--partial-allowlist", block)
-        self.assertIn("tools/semgrep/partial-parsing-allowlist.txt", block)
+        self.assertIn("python3 tools/ci/semgrep_guard.py", block)
+        for forbidden in (
+            "--report", "--log", "--scan-root", "--repo-root",
+            "--partial-allowlist",
+        ):
+            self.assertNotIn(forbidden, block)
 
     def test_fixture_inseguro_y_seguro(self):
         block = job_block("semgrep-sast")
@@ -51,6 +54,17 @@ class SemgrepWorkflowTests(unittest.TestCase):
         block = job_block("semgrep-sast")
         self.assertIn("reports/semgrep.json", block)
         self.assertIn("reports/semgrep.log", block)
+
+    def test_guard_no_reintroduce_entrada_de_rutas_por_cli(self):
+        guard = (
+            Path(__file__).resolve().parent / "semgrep_guard.py"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("argparse", guard)
+        self.assertNotIn("args.report", guard)
+        self.assertNotIn("args.log", guard)
+        self.assertNotIn("args.partial_allowlist", guard)
+        self.assertIn("ALLOWED_READS", guard)
+        self.assertIn("trusted_repo_root", guard)
 
 
 class TrivyWorkflowTests(unittest.TestCase):
