@@ -23,6 +23,7 @@ using UniHome.Application.Visits.Abstractions;
 using UniHome.Application.Units.Abstractions;
 using UniHome.Application.Universities.Abstractions;
 using UniHome.Application.Verification.Abstractions;
+using UniHome.Application.Verification.AutoDecision;
 using UniHome.Infrastructure.Ai;
 using UniHome.Infrastructure.Analysis;
 using UniHome.Infrastructure.Persistence.Mongo.AdminAudit;
@@ -133,6 +134,18 @@ public static class DependencyInjection
                 options => options.IsValid(),
                 $"{DocumentAnalysisOptions.SectionName} contiene límites de análisis inválidos.")
             .ValidateOnStart();
+
+        services
+            .AddOptions<VerificationAutoDecisionOptions>()
+            .Bind(configuration.GetSection(VerificationAutoDecisionOptions.SectionName))
+            .Validate(
+                options => options.IsValid(),
+                $"{VerificationAutoDecisionOptions.SectionName} contiene tiempos de revisión automática inválidos.")
+            .ValidateOnStart();
+
+        services.AddSingleton(serviceProvider =>
+            serviceProvider.GetRequiredService<IOptions<VerificationAutoDecisionOptions>>().Value);
+        services.AddHostedService<VerificationAutoDecisionWorker>();
 
         services
             .AddOptions<JwtOptions>()

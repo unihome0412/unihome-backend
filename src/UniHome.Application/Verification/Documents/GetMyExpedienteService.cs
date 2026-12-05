@@ -1,5 +1,7 @@
 using UniHome.Application.Common;
 using UniHome.Application.Verification.Abstractions;
+using UniHome.Application.Verification.AutoDecision;
+using UniHome.Domain.Verification;
 
 namespace UniHome.Application.Verification.Documents;
 
@@ -11,10 +13,14 @@ namespace UniHome.Application.Verification.Documents;
 public sealed class GetMyExpedienteService
 {
     private readonly IVerificationRepository _expedientes;
+    private readonly IAutomaticExpedienteProcessor? _autoProcessor;
 
-    public GetMyExpedienteService(IVerificationRepository expedientes)
+    public GetMyExpedienteService(
+        IVerificationRepository expedientes,
+        IAutomaticExpedienteProcessor? autoProcessor = null)
     {
         _expedientes = expedientes;
+        _autoProcessor = autoProcessor;
     }
 
     public async Task<OperationResult<MiExpedienteView>> GetAsync(
@@ -24,6 +30,18 @@ public sealed class GetMyExpedienteService
         var expediente = await _expedientes
             .FindByOwnerAsync(ownerAccountId, cancellationToken)
             .ConfigureAwait(false);
+
+        if (expediente is not null &&
+            expediente.State == EstadoExpediente.EnRevision &&
+            _autoProcessor is not null &&
+            await _autoProcessor
+                .TryProcessExpedienteAsync(expediente.Id, cancellationToken)
+                .ConfigureAwait(false))
+        {
+            expediente = await _expedientes
+                .FindByOwnerAsync(ownerAccountId, cancellationToken)
+                .ConfigureAwait(false);
+        }
 
         return expediente is null
             ? OperationResult<MiExpedienteView>.NotFound()

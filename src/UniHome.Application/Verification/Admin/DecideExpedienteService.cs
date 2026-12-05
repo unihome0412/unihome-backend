@@ -49,9 +49,11 @@ public sealed class DecideExpedienteService
         CancellationToken cancellationToken = default) =>
         DecideAsync(
             administratorAccountId,
+            "Administrador",
             expedienteId,
             decision: ExpedienteDecisionKind.Approve,
             reason: null,
+            auditDetail: "Expediente aprobado por decisión administrativa.",
             cancellationToken);
 
     public Task<OperationResult<Expediente>> RejectAsync(
@@ -61,19 +63,54 @@ public sealed class DecideExpedienteService
         CancellationToken cancellationToken = default) =>
         DecideAsync(
             administratorAccountId,
+            "Administrador",
             expedienteId,
             decision: ExpedienteDecisionKind.Reject,
             reason,
+            auditDetail: null,
+            cancellationToken);
+
+    public Task<OperationResult<Expediente>> ApproveAutomaticallyAsync(
+        Guid expedienteId,
+        Guid systemActorId,
+        string actorRole,
+        string auditDetail,
+        CancellationToken cancellationToken = default) =>
+        DecideAsync(
+            systemActorId,
+            actorRole,
+            expedienteId,
+            decision: ExpedienteDecisionKind.Approve,
+            reason: null,
+            auditDetail,
+            cancellationToken);
+
+    public Task<OperationResult<Expediente>> RejectAutomaticallyAsync(
+        Guid expedienteId,
+        Guid systemActorId,
+        string actorRole,
+        string? reason,
+        string auditDetail,
+        CancellationToken cancellationToken = default) =>
+        DecideAsync(
+            systemActorId,
+            actorRole,
+            expedienteId,
+            decision: ExpedienteDecisionKind.Reject,
+            reason,
+            auditDetail,
             cancellationToken);
 
     private async Task<OperationResult<Expediente>> DecideAsync(
-        Guid administratorAccountId,
+        Guid actorAccountId,
+        string actorRole,
         Guid expedienteId,
         ExpedienteDecisionKind decision,
         string? reason,
+        string? auditDetail,
         CancellationToken cancellationToken)
     {
-        if (administratorAccountId == Guid.Empty)
+        if (actorAccountId == Guid.Empty)
         {
             return OperationResult<Expediente>.Forbidden();
         }
@@ -111,11 +148,11 @@ public sealed class DecideExpedienteService
         {
             if (decision == ExpedienteDecisionKind.Approve)
             {
-                expediente.Approve(administratorAccountId, now);
+                expediente.Approve(actorAccountId, now);
             }
             else
             {
-                expediente.Reject(reason, administratorAccountId, now);
+                expediente.Reject(reason, actorAccountId, now);
             }
         }
         catch (ArgumentException exception)
@@ -175,16 +212,17 @@ public sealed class DecideExpedienteService
                         Guid.NewGuid(),
                         expediente.Id,
                         expediente.Folio,
-                        administratorAccountId,
-                        "Administrador",
+                        actorAccountId,
+                        actorRole,
                         decision == ExpedienteDecisionKind.Approve
                             ? VerificationAuditActions.ExpedienteApproved
                             : VerificationAuditActions.ExpedienteRejected,
                         DocumentType: null,
                         DocumentVersion: null,
-                        Detail: decision == ExpedienteDecisionKind.Approve
-                            ? "Expediente aprobado por decisión administrativa."
-                            : $"Expediente rechazado. Motivo: {expediente.RejectionReason}",
+                        Detail: auditDetail ??
+                            (decision == ExpedienteDecisionKind.Approve
+                                ? "Expediente aprobado por decisión administrativa."
+                                : $"Expediente rechazado. Motivo: {expediente.RejectionReason}"),
                         now,
                         Activity.Current?.Id),
                     CancellationToken.None)

@@ -5,6 +5,7 @@ using UniHome.Application.Profiles;
 using UniHome.Application.Publications.Abstractions;
 using UniHome.Application.Units.Abstractions;
 using UniHome.Application.Verification.Abstractions;
+using UniHome.Application.Verification.AutoDecision;
 using UniHome.Application.Verification.Documents;
 using UniHome.Domain.Properties;
 using UniHome.Domain.Verification;
@@ -24,6 +25,7 @@ public sealed class SubmitFirstPublicationService
     private readonly IVerificationAuditRepository _audit;
     private readonly PublishingEligibilityService _eligibility;
     private readonly ISystemClock _clock;
+    private readonly IAutomaticExpedienteProcessor? _autoProcessor;
 
     public SubmitFirstPublicationService(
         IUnitRepository units,
@@ -31,7 +33,8 @@ public sealed class SubmitFirstPublicationService
         ITermsAcceptanceRepository terms,
         IVerificationAuditRepository audit,
         PublishingEligibilityService eligibility,
-        ISystemClock clock)
+        ISystemClock clock,
+        IAutomaticExpedienteProcessor? autoProcessor = null)
     {
         _units = units;
         _expedientes = expedientes;
@@ -39,6 +42,7 @@ public sealed class SubmitFirstPublicationService
         _audit = audit;
         _eligibility = eligibility;
         _clock = clock;
+        _autoProcessor = autoProcessor;
     }
 
     public async Task<OperationResult<FirstPublicationSubmissionView>> SubmitAsync(
@@ -90,6 +94,19 @@ public sealed class SubmitFirstPublicationService
         if (expediente.State == EstadoExpediente.EnRevision &&
             unit.PublicationState == PublicationState.EnRevision)
         {
+            if (_autoProcessor is not null &&
+                await _autoProcessor.TryProcessExpedienteAsync(expediente.Id, cancellationToken).ConfigureAwait(false))
+            {
+                var refreshed = await _units
+                    .FindByIdAsync(unit.Id, cancellationToken)
+                    .ConfigureAwait(false);
+                if (refreshed is not null)
+                {
+                    return OperationResult<FirstPublicationSubmissionView>.Success(
+                        CreateView(refreshed, expediente.SubmittedAt ?? expediente.UpdatedAt));
+                }
+            }
+
             return OperationResult<FirstPublicationSubmissionView>.Success(
                 CreateView(unit, expediente.SubmittedAt ?? expediente.UpdatedAt));
         }
@@ -129,6 +146,13 @@ public sealed class SubmitFirstPublicationService
                         now,
                         Activity.Current?.Id),
                     cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        if (_autoProcessor is not null && expediente.State == EstadoExpediente.EnRevision)
+        {
+            await _autoProcessor
+                .TryProcessExpedienteAsync(expediente.Id, cancellationToken)
                 .ConfigureAwait(false);
         }
 
