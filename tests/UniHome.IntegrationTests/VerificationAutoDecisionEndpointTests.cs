@@ -159,7 +159,7 @@ public sealed class VerificationAutoDecisionEndpointTests
     }
 
     [Fact]
-    public async Task AnalisisInconcluso_EsperaTresMinutosYApruebaPorFallbackEnPolling()
+    public async Task AnalisisInconcluso_TrasTresMinutosSiguePendienteSinEvidenciaSuficiente()
     {
         using var factory = new AutoDecisionApiFactory();
         var (account, client) = await CreateApplicantAsync(factory);
@@ -191,16 +191,17 @@ public sealed class VerificationAutoDecisionEndpointTests
         Assert.Equal("EnRevision", beforeDoc.RootElement.GetProperty("estado").GetString());
         Assert.True(beforeDoc.RootElement.GetProperty("decisionPendiente").GetBoolean());
 
-        // Al cumplirse los 3 minutos exactos, el servidor aprueba y publica automáticamente.
+        // Al cumplirse los 3 minutos exactos, el OCR no disponible no es
+        // evidencia suficiente: el expediente sigue pendiente de revisión humana.
         factory.Clock.UtcNow = factory.Clock.UtcNow.AddSeconds(2);
         using var after = await client.GetAsync("/api/v1/expedientes/mi-expediente");
         using var afterDoc = JsonDocument.Parse(await after.Content.ReadAsStringAsync());
-        Assert.Equal("Aprobado", afterDoc.RootElement.GetProperty("estado").GetString());
-        Assert.False(afterDoc.RootElement.GetProperty("decisionPendiente").GetBoolean());
+        Assert.Equal("EnRevision", afterDoc.RootElement.GetProperty("estado").GetString());
+        Assert.True(afterDoc.RootElement.GetProperty("decisionPendiente").GetBoolean());
 
         using var explore = await client.GetAsync($"/api/v1/exploracion/lista?universidadId={universityId}");
         using var exploreDoc = JsonDocument.Parse(await explore.Content.ReadAsStringAsync());
-        Assert.Single(exploreDoc.RootElement.EnumerateArray());
+        Assert.Empty(exploreDoc.RootElement.EnumerateArray());
     }
 
     private static async Task<(Account Account, HttpClient Client)> CreateApplicantAsync(

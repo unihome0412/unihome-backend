@@ -82,7 +82,7 @@ internal sealed class MongoPropertyRepository : IPropertyRepository
 
         if (ids.Count == 0)
         {
-            return [];
+            return Array.Empty<Property>();
         }
 
         try
@@ -166,7 +166,11 @@ internal sealed class MongoPropertyRepository : IPropertyRepository
                 ? null
                 : new MongoGeoPointDocument
                 {
-                    Coordinates = [property.Longitude.Value, property.Latitude.Value]
+                    Coordinates = new List<double>
+                    {
+                        property.Longitude.Value,
+                        property.Latitude.Value
+                    }
                 },
             Floor = property.Floor,
             UnitNumber = property.UnitNumber,

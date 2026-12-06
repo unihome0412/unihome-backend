@@ -8,7 +8,10 @@ namespace UniHome.Infrastructure.Push;
 /// <summary>
 /// Consume <see cref="PushNotificationQueue"/> y envía cada aviso con
 /// <see cref="PushNotificationDispatcher"/>. Un error al enviar se registra
-/// (sin token ni contenido) y el worker sigue con el siguiente aviso.
+/// (sin token ni contenido) y el worker sigue con el siguiente aviso; no hay
+/// reintento ni confirmación persistente. El mensaje/visita que originó el
+/// aviso ya está persistido, por lo que la pérdida de un push no pierde la
+/// operación de negocio.
 /// </summary>
 public sealed class PushNotificationWorker : BackgroundService
 {

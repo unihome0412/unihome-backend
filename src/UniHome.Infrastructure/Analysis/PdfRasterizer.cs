@@ -45,21 +45,18 @@ internal sealed class PdfRasterizer
                 "El rasterizador PDF local (pdftoppm) no está instalado.");
         }
 
-        var directory = Path.Combine(
-            Path.GetTempPath(),
-            "unihome-pdf",
-            Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture));
+        var directory = AnalysisTemporaryDirectory.Create("unihome-pdf", _options);
         var inputPath = Path.Combine(directory, "documento.pdf");
         var outputPrefix = Path.Combine(directory, "pagina");
 
         try
         {
-            Directory.CreateDirectory(directory);
             await File.WriteAllBytesAsync(inputPath, content, cancellationToken).ConfigureAwait(false);
 
             var startInfo = new ProcessStartInfo
             {
                 FileName = executable,
+                WorkingDirectory = directory,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
@@ -89,8 +86,14 @@ internal sealed class PdfRasterizer
 
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(_options.PdfRasterTimeoutSeconds));
-            var stdoutTask = process.StandardOutput.ReadToEndAsync(timeout.Token);
-            var stderrTask = process.StandardError.ReadToEndAsync(timeout.Token);
+            var stdoutTask = BoundedStreamReader.ReadAsync(
+                process.StandardOutput,
+                16_384,
+                timeout.Token);
+            var stderrTask = BoundedStreamReader.ReadAsync(
+                process.StandardError,
+                16_384,
+                timeout.Token);
 
             try
             {
@@ -114,14 +117,38 @@ internal sealed class PdfRasterizer
                     "El rasterizador PDF terminó con error.");
             }
 
-            var pages = Directory
+            var pageFiles = Directory
                 .EnumerateFiles(directory, "pagina*.png", SearchOption.TopDirectoryOnly)
                 .Order(StringComparer.Ordinal)
-                .Select(File.ReadAllBytes)
-                .Where(page => page.Length > 0)
+                .Take(_options.PdfRasterMaxPages)
                 .ToArray();
 
-            return pages.Length == 0
+            var pages = new List<byte[]>(pageFiles.Length);
+
+            foreach (var pageFile in pageFiles)
+            {
+                var length = new FileInfo(pageFile).Length;
+
+                if (length <= 0)
+                {
+                    continue;
+                }
+
+                if (length > _options.MaxRasterPageBytes)
+                {
+                    return new PdfRasterization(
+                        [],
+                        Available: true,
+                        Failed: true,
+                        "Una página rasterizada excedió el tamaño permitido.");
+                }
+
+                pages.Add(await File
+                    .ReadAllBytesAsync(pageFile, cancellationToken)
+                    .ConfigureAwait(false));
+            }
+
+            return pages.Count == 0
                 ? new PdfRasterization(
                     [],
                     Available: true,
@@ -162,17 +189,7 @@ internal sealed class PdfRasterizer
         }
         finally
         {
-            try
-            {
-                if (Directory.Exists(directory))
-                {
-                    Directory.Delete(directory, recursive: true);
-                }
-            }
-            catch (Exception)
-            {
-                // La limpieza temporal no altera el resultado.
-            }
+            AnalysisTemporaryDirectory.TryDelete(directory);
         }
     }
 
