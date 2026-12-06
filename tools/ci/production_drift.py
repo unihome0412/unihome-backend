@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Any
 
 DIGEST_PATTERN = re.compile(r"^sha256:[0-9a-f]{64}$")
+EVIDENCE_DIRECTORY = "certified"
+EVIDENCE_FILENAME = "azure-deploy-summary.txt"
 EVIDENCE_KEYS = (
     "image",
     "image_digest",
@@ -94,16 +96,32 @@ def classify(
     }
 
 
-def main(argv: list[str] | None = None) -> int:
+def evidence_path(base_dir: Path | None = None) -> Path:
+    """Resuelve la evidencia en la ruta fija y confinada del workflow."""
+    base = (base_dir or Path.cwd()).resolve()
+    root = (base / EVIDENCE_DIRECTORY).resolve()
+    candidate = (root / EVIDENCE_FILENAME).resolve()
+    try:
+        candidate.relative_to(root)
+    except ValueError as error:
+        raise DriftError("La evidencia certificada sale del directorio permitido.") from error
+    return candidate
+
+
+def read_evidence(base_dir: Path | None = None) -> str:
+    path = evidence_path(base_dir)
+    return path.read_text(encoding="utf-8")
+
+
+def main(argv: list[str] | None = None, *, evidence_base: Path | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--expected-evidence", required=True)
     parser.add_argument("--actual-image", required=True)
     parser.add_argument("--actual-digest", required=True)
     parser.add_argument("--actual-revision", default="")
     args = parser.parse_args(argv)
 
     try:
-        text = Path(args.expected_evidence).read_text(encoding="utf-8")
+        text = read_evidence(evidence_base)
         expected = parse_evidence(text)
         result = classify(
             expected=expected,

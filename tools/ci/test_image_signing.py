@@ -416,5 +416,185 @@ class CliTests(unittest.TestCase):
         self.assertEqual(2, raised.exception.code)
 
 
+class BranchCoverageTests(unittest.TestCase):
+    def test_sha256_archivo_inexistente_falla(self):
+        with self.assertRaises(SigningError):
+            sha256_file(Path(tempfile.gettempdir()) / "no-existe-sbom.json")
+
+    def test_json_lines_acepta_objeto_unico_y_rechaza_linea_invalida(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            single = root / "single.json"
+            single.write_text(json.dumps({"firma": "ok"}), encoding="utf-8")
+            self.assertEqual(
+                [{"firma": "ok"}],
+                image_signing._load_json_lines(single, "prueba"),
+            )
+
+            invalid = root / "invalid.json"
+            invalid.write_text("no-json\n", encoding="utf-8")
+            with self.assertRaises(SigningError):
+                image_signing._load_json_lines(invalid, "prueba")
+
+            with self.assertRaises(SigningError):
+                image_signing._load_json_lines(root / "missing.json", "prueba")
+
+    def test_firma_con_repositorio_vacio_no_coincide(self):
+        with self.assertRaises(SigningError):
+            verify_signatures(
+                _signature(repository=""),
+                repository=REPOSITORY,
+                digest=DIGEST,
+                identity=IDENTITY,
+            )
+
+    def test_payload_con_json_invalido_falla(self):
+        payload = base64.b64encode(b"no-json").decode("ascii")
+        with self.assertRaises(SigningError):
+            verify_provenance(
+                [{"payload": payload, "payloadType": "x"}],
+                repository=REPOSITORY,
+                digest=DIGEST,
+                commit=COMMIT,
+                run_id=RUN_ID,
+                workflow_ref=WORKFLOW_REF,
+                sbom_sha256="c" * 64,
+            )
+
+    def test_procedencia_rechaza_tipo_sujeto_predicado_y_parametros_invalidos(self):
+        def verify(entries):
+            return verify_provenance(
+                entries,
+                repository=REPOSITORY,
+                digest=DIGEST,
+                commit=COMMIT,
+                run_id=RUN_ID,
+                workflow_ref=WORKFLOW_REF,
+                sbom_sha256="c" * 64,
+            )
+
+        wrong_type = _payload(_statement(_predicate(), "https://example.com/otro"))
+        with self.assertRaises(SigningError):
+            verify([wrong_type])
+
+        bad_subject = _statement(_predicate(), "https://slsa.dev/provenance/v0.2")
+        bad_subject["subject"] = "no-es-lista"
+        with self.assertRaises(SigningError):
+            verify([_payload(bad_subject)])
+
+        bad_predicate = _statement("no-es-objeto", "https://slsa.dev/provenance/v0.2")
+        with self.assertRaises(SigningError):
+            verify([_payload(bad_predicate)])
+
+        no_parameters = _statement({}, "https://slsa.dev/provenance/v0.2")
+        with self.assertRaises(SigningError):
+            verify([_payload(no_parameters)])
+
+    def test_load_json_rechaza_archivo_ausente_y_json_invalido(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.assertRaises(SigningError):
+                image_signing._load_json(root / "missing.json", "prueba")
+
+            invalid = root / "invalid.json"
+            invalid.write_text("no-json", encoding="utf-8")
+            with self.assertRaises(SigningError):
+                image_signing._load_json(invalid, "prueba")
+
+    def test_json_lines_acepta_lineas_validas_y_omite_vacias(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "lines.jsonl"
+            path.write_text('{"a": 1}\n\n{"b": 2}\n', encoding="utf-8")
+
+            self.assertEqual(
+                [{"a": 1}, {"b": 2}],
+                image_signing._load_json_lines(path, "prueba"),
+            )
+
+    def test_sujeto_con_elementos_invalidos_se_ignora(self):
+        statement = _statement(_predicate(), "https://slsa.dev/provenance/v0.2")
+        statement["subject"] = [
+            "no-es-objeto",
+            {"name": "otro/repo", "digest": {"sha256": "d" * 64}},
+        ]
+        with self.assertRaises(SigningError):
+            verify_provenance(
+                [_payload(statement)],
+                repository=REPOSITORY,
+                digest=DIGEST,
+                commit=COMMIT,
+                run_id=RUN_ID,
+                workflow_ref=WORKFLOW_REF,
+                sbom_sha256="c" * 64,
+            )
+
+    def test_sbom_con_data_invalida_falla(self):
+        predicate = {"Data": "no-json"}
+        entries = [_payload(_statement(predicate, "https://cyclonedx.org/bom"))]
+        with self.assertRaises(SigningError):
+            verify_sbom(
+                entries,
+                repository=REPOSITORY,
+                digest=DIGEST,
+                sbom=SBOM,
+            )
+
+    def test_verify_cli_exitoso_no_modifica_evidencia(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            reports = root / "reports"
+            reports.mkdir()
+            sbom_path = reports / "sbom.cdx.json"
+            sbom_path.write_text(json.dumps(SBOM), encoding="utf-8")
+            sbom_sha = sha256_file(sbom_path)
+            (root / "cosign-verify.json").write_text(
+                json.dumps(_signature()), encoding="utf-8")
+            (root / "cosign-provenance.json").write_text(
+                json.dumps([_payload(_statement(
+                    _predicate({"sbom_sha256": sbom_sha}),
+                    "https://slsa.dev/provenance/v0.2"))]),
+                encoding="utf-8")
+            (root / "cosign-sbom.json").write_text(
+                json.dumps([_payload(_statement(
+                    SBOM, "https://cyclonedx.org/bom"))]),
+                encoding="utf-8")
+
+            previous = Path.cwd()
+            try:
+                os.chdir(root)
+                code = main([
+                    "verify",
+                    "--repository", REPOSITORY,
+                    "--digest", DIGEST,
+                    "--commit", COMMIT,
+                    "--run-id", RUN_ID,
+                    "--workflow-ref", WORKFLOW_REF,
+                ])
+            finally:
+                os.chdir(previous)
+
+        self.assertEqual(0, code)
+
+    def test_sbom_rechaza_tipo_y_sujeto_invalidos(self):
+        wrong_type = _payload(_statement(SBOM, "https://example.com/otro"))
+        with self.assertRaises(SigningError):
+            verify_sbom(
+                [wrong_type],
+                repository=REPOSITORY,
+                digest=DIGEST,
+                sbom=SBOM,
+            )
+
+        bad_subject = _statement(SBOM, "https://cyclonedx.org/bom")
+        bad_subject["subject"] = [{"name": "otro/repo", "digest": {"sha256": "d" * 64}}]
+        with self.assertRaises(SigningError):
+            verify_sbom(
+                [_payload(bad_subject)],
+                repository=REPOSITORY,
+                digest=DIGEST,
+                sbom=SBOM,
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

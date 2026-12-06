@@ -211,6 +211,9 @@ resource replicasAlert 'Microsoft.Insights/metricAlerts@2018-03-01' = {
 resource unhealthyReplicasAlert 'Microsoft.Insights/scheduledQueryRules@2021-08-01' = {
   name: 'alert-unihome-unhealthy-replicas'
   location: location
+  identity: {
+    type: 'SystemAssigned'
+  }
   properties: {
     displayName: 'UniHome - réplicas no saludables'
     description: 'Eventos Unhealthy, KillingContainer o BackOff reportados por Container Apps.'
@@ -243,6 +246,9 @@ resource unhealthyReplicasAlert 'Microsoft.Insights/scheduledQueryRules@2021-08-
 resource http5xxAlert 'Microsoft.Insights/scheduledQueryRules@2021-08-01' = {
   name: 'alert-unihome-http-5xx'
   location: location
+  identity: {
+    type: 'SystemAssigned'
+  }
   properties: {
     displayName: 'UniHome - errores HTTP 5xx'
     description: 'Solicitudes con ResultCode 5xx en Application Insights.'
@@ -275,6 +281,9 @@ resource http5xxAlert 'Microsoft.Insights/scheduledQueryRules@2021-08-01' = {
 resource latencyAlert 'Microsoft.Insights/scheduledQueryRules@2021-08-01' = {
   name: 'alert-unihome-latency-p95'
   location: location
+  identity: {
+    type: 'SystemAssigned'
+  }
   properties: {
     displayName: 'UniHome - latencia p95 anormal'
     description: 'Percentil 95 de duración de solicitudes por encima del umbral.'
@@ -308,6 +317,9 @@ resource latencyAlert 'Microsoft.Insights/scheduledQueryRules@2021-08-01' = {
 resource dependencyAlert 'Microsoft.Insights/scheduledQueryRules@2021-08-01' = {
   name: 'alert-unihome-dependency-failures'
   location: location
+  identity: {
+    type: 'SystemAssigned'
+  }
   properties: {
     displayName: 'UniHome - fallos de dependencias'
     description: 'Dependencias externas (MongoDB, Redis, SMTP, Cloudinary, IA) con Success=false.'

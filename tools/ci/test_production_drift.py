@@ -1,6 +1,7 @@
 """Pruebas de deteccion de drift productivo, sin Azure ni GitHub."""
 from __future__ import annotations
 
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -118,6 +119,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("azure-cd-evidence", text)
         self.assertIn("production_drift.py", text)
         self.assertIn("environment: azure-dev", text)
+        self.assertNotIn("--expected-evidence", text)
         for forbidden in (
             "az containerapp update",
             "az containerapp revision restart",
@@ -131,47 +133,60 @@ class WorkflowTests(unittest.TestCase):
 
 class CliTests(unittest.TestCase):
     def _write(self, root: Path, text: str = EVIDENCE) -> Path:
-        path = root / "evidence.txt"
+        certified = root / "certified"
+        certified.mkdir(parents=True)
+        path = certified / "azure-deploy-summary.txt"
         path.write_text(text, encoding="utf-8")
         return path
 
     def test_match_sale_cero(self):
         with tempfile.TemporaryDirectory() as directory:
             path = self._write(Path(directory))
-            code = main([
-                "--expected-evidence", str(path),
-                "--actual-image", f"repo@{DIGEST}",
-                "--actual-digest", DIGEST,
-            ])
+            code = main(
+                ["--actual-image", f"repo@{DIGEST}", "--actual-digest", DIGEST],
+                evidence_base=Path(directory),
+            )
+        self.assertEqual(0, code)
+
+    def test_cli_usa_la_ruta_fija_del_artefacto_certificado(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self._write(root)
+            previous = Path.cwd()
+            try:
+                os.chdir(root)
+                code = main([
+                    "--actual-image", f"repo@{DIGEST}",
+                    "--actual-digest", DIGEST,
+                ])
+            finally:
+                os.chdir(previous)
         self.assertEqual(0, code)
 
     def test_drift_sale_uno(self):
         with tempfile.TemporaryDirectory() as directory:
             path = self._write(Path(directory))
-            code = main([
-                "--expected-evidence", str(path),
-                "--actual-image", f"repo@{OTHER}",
-                "--actual-digest", OTHER,
-            ])
+            code = main(
+                ["--actual-image", f"repo@{OTHER}", "--actual-digest", OTHER],
+                evidence_base=Path(directory),
+            )
         self.assertEqual(1, code)
 
     def test_tag_sale_uno(self):
         with tempfile.TemporaryDirectory() as directory:
             path = self._write(Path(directory))
-            code = main([
-                "--expected-evidence", str(path),
-                "--actual-image", "repo:tag",
-                "--actual-digest", DIGEST,
-            ])
+            code = main(
+                ["--actual-image", "repo:tag", "--actual-digest", DIGEST],
+                evidence_base=Path(directory),
+            )
         self.assertEqual(1, code)
 
     def test_evidencia_ausente_sale_dos(self):
         with tempfile.TemporaryDirectory() as directory:
-            code = main([
-                "--expected-evidence", str(Path(directory) / "no-existe.txt"),
-                "--actual-image", f"repo@{DIGEST}",
-                "--actual-digest", DIGEST,
-            ])
+            code = main(
+                ["--actual-image", f"repo@{DIGEST}", "--actual-digest", DIGEST],
+                evidence_base=Path(directory),
+            )
         self.assertEqual(2, code)
 
 

@@ -14,8 +14,8 @@ compartida.
 > la que desplegó el último CD. El CD del run `47618312887` desplegó el digest
 > `sha256:8de775...` a las 06:43 UTC; a las 07:06 UTC una revisión posterior
 > (`unihome-api--verif-pub-20261206`) puso la etiqueta
-> `unihome-api:0f1411852e1cebd465b4b662ae3763e2aa475acd`, cuyo digest es
-> `sha256:77e6a2...`.
+> `unihome-api` con la etiqueta `0f1411852e1cebd465b4b662ae3763e2aa475acd`,
+> cuyo digest es `sha256:77e6a2...`.
 >
 > La investigación de solo lectura encontró que la imagen fue construida por
 > **ACR Tasks QuickRun `ca5`** el 2026-12-06 de 07:04:03 a 07:05:59 UTC, desde

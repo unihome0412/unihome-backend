@@ -183,6 +183,41 @@ public sealed class OcrSecurityTests
         Assert.False(Directory.Exists(tempRoot));
     }
 
+    [Fact]
+    public async Task PdfRasterizadorQueFalla_DevuelveErrorSinPaginas()
+    {
+        var tempRoot = Path.Combine(
+            Path.GetTempPath(),
+            $"unihome-pdf-failure-{Guid.NewGuid():N}");
+        var options = new DocumentAnalysisOptions
+        {
+            PdftoppmExecutablePath = FailingExecutable()!,
+            TempDirectory = tempRoot
+        };
+        var rasterizer = new PdfRasterizer(
+            Options.Create(options),
+            NullLogger<PdfRasterizer>.Instance);
+
+        try
+        {
+            var result = await rasterizer.RasterizeAsync(
+                "%PDF-1.4\n%%EOF"u8.ToArray(),
+                CancellationToken.None);
+
+            Assert.True(result.Available);
+            Assert.True(result.Failed);
+            Assert.Empty(result.Pages);
+            Assert.Contains("error", result.Detail, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
+
     [UnixOnlyFact]
     public async Task TimeoutOcrEnUnix_MataElProcesoYNoDejaTemporales()
     {

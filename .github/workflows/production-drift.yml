@@ -95,7 +95,6 @@ jobs:
           } | tee drift-state.txt
           set -o pipefail
           python3 tools/ci/production_drift.py \
-            --expected-evidence certified/azure-deploy-summary.txt \
             --actual-image "$actual_image" \
             --actual-digest "$actual_digest" \
             --actual-revision "$actual_revision" \

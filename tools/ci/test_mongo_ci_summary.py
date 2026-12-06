@@ -1,11 +1,20 @@
 """Pruebas del resumen TRX de MongoDB CI, sin red ni MongoDB."""
 import io
+import os
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
-from mongo_ci_summary import EXPECTED_TESTS, main
+from mongo_ci_summary import (
+    EXPECTED_TESTS,
+    _emit_summary,
+    _parse_duration,
+    _parse_instant,
+    inspect_trx,
+    main,
+)
 
 TRX_HEADER = (
     '<?xml version="1.0" encoding="utf-8"?>'
@@ -142,6 +151,58 @@ class MongoSummaryTests(unittest.TestCase):
 
             self.assertEqual(1, result)
             self.assertIn("La inicialización de la base efímera", output)
+
+    def test_prueba_fallida_no_se_confunde_con_omitida(self):
+        with tempfile.TemporaryDirectory() as directory:
+            trx = Path(directory) / "mongo-ci.trx"
+            trx.write_text(
+                make_trx(
+                    [(EXPECTED_TESTS[0], "Failed")] +
+                    [(name, "Passed") for name in EXPECTED_TESTS[1:]]
+                ),
+                encoding="utf-8",
+            )
+
+            result, output, _ = self.run_main(trx)
+
+            self.assertEqual(1, result)
+            self.assertIn("Prueba MongoDB no aprobada (Failed)", output)
+
+    def test_duraciones_e_instantes_invalidos_se_ignoran(self):
+        self.assertEqual(0.0, _parse_duration(None))
+        self.assertEqual(0.0, _parse_duration("no-es-duracion"))
+        self.assertIsNone(_parse_instant(None))
+        self.assertIsNone(_parse_instant("no-es-fecha"))
+
+    def test_trx_sin_times_suma_la_duracion_de_cada_prueba(self):
+        with tempfile.TemporaryDirectory() as directory:
+            trx = Path(directory) / "mongo-ci.trx"
+            trx.write_text(
+                '<?xml version="1.0" encoding="utf-8"?>'
+                '<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">'
+                "<Results>"
+                '<UnitTestResult testName="a" outcome="Passed" duration="00:00:01.5000000" />'
+                '<UnitTestResult testName="b" outcome="Passed" duration="00:00:02.2500000" />'
+                "</Results></TestRun>",
+                encoding="utf-8",
+            )
+
+            evidence = inspect_trx(trx)
+
+        self.assertEqual(3.75, evidence.duration_seconds)
+        self.assertEqual(2, evidence.passed)
+
+    def test_resumen_escribe_github_step_summary_si_existe(self):
+        with tempfile.TemporaryDirectory() as directory:
+            summary = Path(directory) / "summary.md"
+            with mock.patch.dict(
+                os.environ,
+                {"GITHUB_STEP_SUMMARY": str(summary)},
+                clear=False,
+            ):
+                _emit_summary("# resumen")
+
+            self.assertEqual("# resumen\n", summary.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

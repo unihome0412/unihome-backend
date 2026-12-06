@@ -16,3 +16,5 @@ bb47dd9bb4ce2c1858136bc77e485786efc94864:infra/main.bicep:generic-api-key:43
 # Token sintético de prueba unitaria (0123456789abcdef...) en PasswordRecoveryOptionsTests (commits 63d6b5f y 507fd56).
 63d6b5fa467abdeb01e8343961f73d2b315c788b:tests/UniHome.UnitTests/Infrastructure/PasswordRecoveryOptionsTests.cs:generic-api-key:33
 507fd56b546ce0fe23b1e80682058992cb2b9ca9:tests/UniHome.UnitTests/Infrastructure/PasswordRecoveryOptionsTests.cs:generic-api-key:33
+# Etiqueta de imagen (SHA de 40 hex) de un artefacto ACR ya publicado, no un secreto (commit 16a2f6c, informe de sesión B).
+16a2f6cb2535a258fb77777b4aec545d595e103d:docs/cierre-final-sesion-b.md:generic-api-key:17
