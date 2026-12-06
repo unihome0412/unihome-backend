@@ -78,17 +78,25 @@ jobs:
           files = glob.glob("TestResults/ocr/real-ocr-timeout.trx")
           if not files:
               raise SystemExit("No se generó el TRX de timeout OCR.")
+          ns = "{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}"
+          expected = "TimeoutOcrEnUnix_MataElProcesoYNoDejaTemporales"
           executed = skipped = failed = 0
+          names = []
           for path in files:
-              counters = ET.parse(path).getroot().find(".//Counters")
+              root = ET.parse(path).getroot()
+              counters = root.find(f".//{ns}Counters")
               if counters is None:
                   raise SystemExit(f"Sin contadores en {path}")
               executed += int(counters.attrib.get("executed", "0"))
               skipped += int(counters.attrib.get("notExecuted", "0"))
               failed += int(counters.attrib.get("failed", "0"))
+              for node in root.findall(f".//{ns}UnitTestResult"):
+                  names.append(node.attrib.get("testName", ""))
           print(f"Timeout OCR: ejecutadas={executed} omitidas={skipped} fallidas={failed}")
           if executed != 1 or skipped != 0 or failed != 0:
               raise SystemExit("El timeout OCR no se ejecutó exactamente una vez sin omisiones.")
+          if len(names) != 1 or expected not in names[0]:
+              raise SystemExit("El TRX no corresponde a la prueba de timeout OCR esperada.")
           PY
           else
             echo "::error::TimeoutOcrEnUnix_MataElProcesoYNoDejaTemporales no está en el SHA integrado; el candidato debe incluir la prueba de la sesión A."
@@ -113,12 +121,13 @@ jobs:
           if not files:
               raise SystemExit("No se generaron evidencias TRX de OCR.")
 
+          ns = "{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}"
           executed = 0
           skipped = 0
           failed = 0
           for path in files:
               root = ET.parse(path).getroot()
-              counters = root.find(".//Counters")
+              counters = root.find(f".//{ns}Counters")
               if counters is None:
                   raise SystemExit(f"Sin contadores en {path}")
               executed += int(counters.attrib.get("executed", "0"))

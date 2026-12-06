@@ -339,6 +339,10 @@ class OcrWorkflowTests(unittest.TestCase):
         self.assertIn("TimeoutOcrEnUnix_MataElProcesoYNoDejaTemporales", self.ocr)
         self.assertIn("real-ocr-timeout.trx", self.ocr)
         self.assertIn("if executed != 1 or skipped != 0 or failed != 0", self.ocr)
+        self.assertIn("El TRX no corresponde a la prueba de timeout OCR esperada.", self.ocr)
+        self.assertIn("UnitTestResult", self.ocr)
+        self.assertNotIn('find(".//Counters")', self.ocr)
+        self.assertEqual(self.ocr.count('root.find(f".//{ns}Counters")'), 2)
         self.assertIn("no está en el SHA integrado", self.ocr)
         self.assertIn("exit 1", self.ocr)
 

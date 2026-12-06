@@ -16,47 +16,26 @@ Los fixtures se guardan con extension `.txt` para que el compilador, CodeQL y
 los analizadores del producto no los traten como codigo. No contienen secretos
 ni se publican en la imagen final.
 
-## Limitacion vigente del parser C# (Semgrep 1.188.0)
+## Cierre del parsing parcial (Semgrep 1.188.0)
 
-La version fijada es la ultima publicada en PyPI al 2026-12-06; no existe una
-version posterior que elimine el parsing parcial. El run `47618312887`
-(`4638379`) reporta los seis archivos siguientes, con la linea/columna exacta
-del error `PartialParsing`:
+El 2026-12-06 se ejecuto Semgrep 1.188.0 real sobre el candidato integrado
+(merge de las sesiones A y B): **562 archivos, 0 hallazgos y 0
+`PartialParsing`**. Los seis archivos que antes estaban en la allowlist siguen
+dentro del alcance `src`, no hay exclusiones nuevas y el reporte real se
+correspondio con las reglas C# efectivas.
 
-| Archivo | Linea:col | Sintaxis que el parser no reconoce | Correccion segura |
-|---|---|---|---|
-| `src/UniHome.Api/Program.cs` | 1110:1 | `public partial class Program;` (tipo con punto y coma, C# 12) | `public partial class Program { }` |
-| `src/UniHome.Application/Ai/SearchAssistantService.cs` | 272:86 | collection expression `[message]` | `new[] { message }` |
-| `src/UniHome.Infrastructure/Email/PasswordResetEmailTemplate.cs` | 50:16 | raw string interpolada `$$"""` | plantilla verbatim `@$"..."` con comillas dobles escapadas, o recurso embebido |
-| `src/UniHome.Infrastructure/Email/VerificationEmailTemplate.cs` | 48:16 | raw string interpolada `$$"""` | idem |
-| `src/UniHome.Infrastructure/Persistence/Mongo/AdminAudit/MongoAdminAuditMigration.cs` | 31:28 | raw string interpolada `$$"""` con JSON | construir el JSON con `JsonSerializer`/`BsonDocument` o verbatim escapado |
-| `src/UniHome.Infrastructure/Persistence/Mongo/Properties/MongoPropertyRepository.cs` | 169:36 | collection expression `[lon, lat]` | `new[] { lon, lat }` |
+`partial-parsing-allowlist.txt` quedo **vacia a proposito**. El guard falla si
+Semgrep vuelve a emitir parsing parcial no justificado o si la lista contiene
+entradas obsoletas. El historico queda solo como referencia:
 
-Estos cambios son de codigo productivo (`src/`). La sesion B no los aplica:
-se transfieren a la sesion A con la tabla anterior. Mientras no se apliquen,
-el control Semgrep permanece **PARTIAL** aunque el gate este verde; no se debe
-reclasificar. Al aplicarlos, el reporte dejara de emitir `PartialParsing` y el
-gate fallara por allowlist obsoleta hasta vaciarla: ese fallo es la senal
-correcta de que la cobertura ya es completa.
-
-**Verificacion real post-parches de A (2026-12-06):** Semgrep 1.188.0 sobre el
-worktree de A, 562 archivos, 0 hallazgos y **1** `PartialParsing` restante:
-`SearchAssistantService.cs:274:14`. A cambio el valor `[message]` por
-`new[] { message }`, pero dejo el inicializador de indice `[field] = ...`, que
-el parser tampoco reconoce. La correccion adicional es usar inicializador de
-coleccion:
-
-```csharp
-ValidationFailed(new Dictionary<string, string[]>(StringComparer.Ordinal)
-{
-    { field, new[] { message } }
-});
-```
-
-Se probo esa forma en un fixture local con Semgrep 1.188.0: 0 `PartialParsing`.
-Los otros cinco archivos ya no aparecen en `errors`. La allowlist no debe
-vaciarse hasta que A aplique esta correccion y el scan real del candidato
-integrado lo confirme.
+| Archivo | Sintaxis corregida | Correccion aplicada |
+|---|---|---|
+| `src/UniHome.Api/Program.cs` | `public partial class Program;` | `public partial class Program { }` |
+| `src/UniHome.Application/Ai/SearchAssistantService.cs` | collection expression e inicializador de indice | `new[] { ... }` y `{ field, new[] { message } }` |
+| `src/UniHome.Infrastructure/Email/PasswordResetEmailTemplate.cs` | raw string interpolada | plantilla verbatim |
+| `src/UniHome.Infrastructure/Email/VerificationEmailTemplate.cs` | raw string interpolada | plantilla verbatim |
+| `src/UniHome.Infrastructure/Persistence/Mongo/AdminAudit/MongoAdminAuditMigration.cs` | raw string interpolada con JSON | plantilla verbatim y `BsonDocument.Parse` |
+| `src/UniHome.Infrastructure/Persistence/Mongo/Properties/MongoPropertyRepository.cs` | collection expression | `new[] { ... }` |
 
 Medidas compensatorias vigentes: compilacion Roslyn con `-warnaserror`,
 CodeQL C# y SonarCloud analizan los mismos archivos; el job de Semgrep sigue
