@@ -54,10 +54,10 @@ public sealed class SearchAssistantService
             query.Length is < MinQueryLength or > MaxQueryLength ||
             query.Any(char.IsControl))
         {
-            errors["consulta"] =
-            [
+            errors["consulta"] = new[]
+            {
                 $"Describe lo que buscas usando entre {MinQueryLength} y {MaxQueryLength} caracteres válidos."
-            ];
+            };
         }
 
         var page = command.Page ?? 1;
@@ -65,12 +65,12 @@ public sealed class SearchAssistantService
 
         if (page < 1)
         {
-            errors["page"] = ["La página debe ser mayor o igual que 1."];
+            errors["page"] = new[] { "La página debe ser mayor o igual que 1." };
         }
 
         if (pageSize is < 1 or > MaxPageSize)
         {
-            errors["pageSize"] = [$"El tamaño de página debe estar entre 1 y {MaxPageSize}."];
+            errors["pageSize"] = new[] { $"El tamaño de página debe estar entre 1 y {MaxPageSize}." };
         }
 
         if (errors.Count > 0)
@@ -269,7 +269,10 @@ public sealed record AiSearchResult(
         new(AiAssistantStatus.ValidationFailed, null, errors);
 
     public static AiSearchResult ValidationFailed(string field, string message) =>
-        ValidationFailed(new Dictionary<string, string[]>(StringComparer.Ordinal) { [field] = [message] });
+        ValidationFailed(new Dictionary<string, string[]>(StringComparer.Ordinal)
+        {
+            { field, new[] { message } }
+        });
 
     public static AiSearchResult RateLimited() =>
         new(AiAssistantStatus.RateLimited, null, EmptyErrors);

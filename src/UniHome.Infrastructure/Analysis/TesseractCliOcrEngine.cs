@@ -49,20 +49,17 @@ internal sealed class TesseractCliOcrEngine
         }
 
         var extension = contentType == "image/png" ? ".png" : ".jpg";
-        var directory = Path.Combine(
-            Path.GetTempPath(),
-            "unihome-ocr",
-            Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture));
+        var directory = AnalysisTemporaryDirectory.Create("unihome-ocr", _options);
         var inputPath = Path.Combine(directory, $"documento{extension}");
 
         try
         {
-            Directory.CreateDirectory(directory);
             await File.WriteAllBytesAsync(inputPath, content, cancellationToken).ConfigureAwait(false);
 
             var startInfo = new ProcessStartInfo
             {
                 FileName = executable,
+                WorkingDirectory = directory,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 StandardOutputEncoding = Encoding.UTF8,
@@ -92,8 +89,14 @@ internal sealed class TesseractCliOcrEngine
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(_options.TesseractTimeoutSeconds));
 
-            var stdoutTask = process.StandardOutput.ReadToEndAsync(timeout.Token);
-            var stderrTask = process.StandardError.ReadToEndAsync(timeout.Token);
+            var stdoutTask = BoundedStreamReader.ReadAsync(
+                process.StandardOutput,
+                _options.MaxOcrOutputCharacters,
+                timeout.Token);
+            var stderrTask = BoundedStreamReader.ReadAsync(
+                process.StandardError,
+                16_384,
+                timeout.Token);
 
             try
             {
@@ -117,8 +120,17 @@ internal sealed class TesseractCliOcrEngine
                     "El motor OCR terminó con error.");
             }
 
+            if (stdout.Truncated)
+            {
+                return new OcrExecution(
+                    null,
+                    Available: true,
+                    Failed: true,
+                    "La salida del motor OCR excedió el límite permitido.");
+            }
+
             return new OcrExecution(
-                stdout.Trim(),
+                stdout.Text.Trim(),
                 Available: true,
                 Failed: false,
                 Detail: string.Empty);
@@ -152,17 +164,7 @@ internal sealed class TesseractCliOcrEngine
         }
         finally
         {
-            try
-            {
-                if (Directory.Exists(directory))
-                {
-                    Directory.Delete(directory, recursive: true);
-                }
-            }
-            catch (Exception)
-            {
-                // La limpieza temporal no debe alterar el resultado del análisis.
-            }
+            AnalysisTemporaryDirectory.TryDelete(directory);
         }
     }
 

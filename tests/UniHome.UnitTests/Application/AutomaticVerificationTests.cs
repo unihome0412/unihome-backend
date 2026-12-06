@@ -117,6 +117,39 @@ public sealed class AutomaticVerificationTests
     }
 
     [Fact]
+    public void Policy_AprobadoORechazado_NoSeReevaluaNiSeRevoca()
+    {
+        var options = new VerificationAutoDecisionOptions { Enabled = true };
+        var approved = CreateInReviewExpediente(
+            ineName: "Ana Pérez López",
+            proofName: "Ana Pérez López",
+            ineOcr: EstadoAnalisisDocumento.Completado,
+            proofOcr: EstadoAnalisisDocumento.Completado);
+        approved.Approve(Guid.NewGuid(), BaseNow.AddMinutes(1));
+
+        var approvedVerdict = AutomaticVerificationPolicy.Evaluate(
+            approved,
+            BaseNow.AddMinutes(5),
+            options);
+
+        Assert.Equal(AutomaticVerificationOutcome.KeepPending, approvedVerdict.Outcome);
+
+        var rejected = CreateInReviewExpediente(
+            ineName: "Ana Pérez López",
+            proofName: "Ana Pérez López",
+            ineOcr: EstadoAnalisisDocumento.Completado,
+            proofOcr: EstadoAnalisisDocumento.Completado);
+        rejected.Reject("Revisión humana", Guid.NewGuid(), BaseNow.AddMinutes(1));
+
+        var rejectedVerdict = AutomaticVerificationPolicy.Evaluate(
+            rejected,
+            BaseNow.AddMinutes(5),
+            options);
+
+        Assert.Equal(AutomaticVerificationOutcome.KeepPending, rejectedVerdict.Outcome);
+    }
+
+    [Fact]
     public void Policy_AnalisisLimpioConCoincidencia_ApruebaPorMlInmediatamente()
     {
         var expediente = CreateInReviewExpediente(
@@ -178,7 +211,7 @@ public sealed class AutomaticVerificationTests
     }
 
     [Fact]
-    public void Policy_InconclusoSinFraude_EsperaTresMinutosYApruebaPorRespaldo()
+    public void Policy_InconclusoSinEvidencia_NoApruebaPorElSoloPasoDelTiempo()
     {
         var options = new VerificationAutoDecisionOptions
         {
@@ -201,6 +234,29 @@ public sealed class AutomaticVerificationTests
             expediente,
             BaseNow.AddSeconds(180),
             options);
+        Assert.Equal(AutomaticVerificationOutcome.KeepPending, atTimeout.Outcome);
+    }
+
+    [Fact]
+    public void Policy_TimeoutConOcrCompletadoYNombreCoincidente_ApruebaPorRespaldo()
+    {
+        var options = new VerificationAutoDecisionOptions
+        {
+            Enabled = true,
+            FallbackTimeoutSeconds = 180
+        };
+        var expediente = CreateInReviewExpediente(
+            ineName: "Ana Pérez López",
+            proofName: "Ana Pérez López",
+            ineOcr: EstadoAnalisisDocumento.Completado,
+            proofOcr: EstadoAnalisisDocumento.Completado,
+            editionStatus: EstadoAnalisisDocumento.Pendiente);
+
+        var atTimeout = AutomaticVerificationPolicy.Evaluate(
+            expediente,
+            BaseNow.AddSeconds(180),
+            options);
+
         Assert.Equal(AutomaticVerificationOutcome.ApproveByTimeoutFallback, atTimeout.Outcome);
         Assert.Equal(AutomaticVerificationPolicy.ApprovedByTimeoutAuditDetail, atTimeout.AuditDetail);
     }
@@ -241,7 +297,7 @@ public sealed class AutomaticVerificationTests
             null, null,
             EstadoAnalisisDocumento.NoDisponible, EstadoAnalisisDocumento.NoDisponible);
 
-        // 4) Inconcluso con 200s (> 180s) -> aprobación automática por fallback de 3 min
+        // 4) Inconcluso con 200s (> 180s) sin evidencia -> permanece EnRevision
         var timedOut = await SeedExpedienteAndUnitAsync(
             repo, units, BaseNow,
             null, null,
@@ -249,22 +305,58 @@ public sealed class AutomaticVerificationTests
 
         var processed = await service.ProcessPendingAsync();
 
-        Assert.Equal(3, processed);
+        Assert.Equal(2, processed);
         Assert.Equal(EstadoExpediente.Aprobado, (await repo.FindByIdAsync(mlClean.Id))!.State);
         Assert.Equal(EstadoExpediente.Rechazado, (await repo.FindByIdAsync(mlEdited.Id))!.State);
         Assert.Equal(EstadoExpediente.EnRevision, (await repo.FindByIdAsync(stillWaiting.Id))!.State);
-        Assert.Equal(EstadoExpediente.Aprobado, (await repo.FindByIdAsync(timedOut.Id))!.State);
+        Assert.Equal(EstadoExpediente.EnRevision, (await repo.FindByIdAsync(timedOut.Id))!.State);
 
         Assert.Equal(PublicationState.Aprobada, (await units.FindByIdAsync(mlClean.PublicationId))!.PublicationState);
         Assert.Equal(PublicationState.Rechazada, (await units.FindByIdAsync(mlEdited.PublicationId))!.PublicationState);
         Assert.Equal(PublicationState.EnRevision, (await units.FindByIdAsync(stillWaiting.PublicationId))!.PublicationState);
-        Assert.Equal(PublicationState.Aprobada, (await units.FindByIdAsync(timedOut.PublicationId))!.PublicationState);
+        Assert.Equal(PublicationState.EnRevision, (await units.FindByIdAsync(timedOut.PublicationId))!.PublicationState);
 
-        Assert.Equal(3, cache.EvictedTags.Count);
-        Assert.Contains(audit.Entries, e =>
+        Assert.Equal(2, cache.EvictedTags.Count);
+        Assert.DoesNotContain(audit.Entries, e =>
             e.ExpedienteId == timedOut.Id &&
-            e.ActorRole == AutomaticVerificationPolicy.SystemActorRole &&
             e.Detail == AutomaticVerificationPolicy.ApprovedByTimeoutAuditDetail);
+    }
+
+    [Fact]
+    public async Task AutoDecideService_DosReplicasSobreElMismoExpediente_SoloUnaAplicaLaDecision()
+    {
+        var clock = new MutableClock { UtcNow = BaseNow.AddSeconds(1) };
+        var repo = new FakeVerificationRepository();
+        var units = new FakeUnitRepository();
+        var audit = new FakeVerificationAuditRepository();
+        var cache = new CapturingCacheInvalidator();
+        var options = new VerificationAutoDecisionOptions { Enabled = true };
+
+        var expediente = await SeedExpedienteAndUnitAsync(
+            repo, units, BaseNow,
+            "Ana Pérez López", "Ana Pérez López",
+            EstadoAnalisisDocumento.Completado, EstadoAnalisisDocumento.Completado);
+
+        var replicaA = new AutoDecideExpedienteService(
+            repo,
+            new DecideExpedienteService(repo, units, audit, cache, clock),
+            clock,
+            options);
+        var replicaB = new AutoDecideExpedienteService(
+            repo,
+            new DecideExpedienteService(repo, units, audit, cache, clock),
+            clock,
+            options);
+
+        var results = await Task.WhenAll(
+            replicaA.TryProcessExpedienteAsync(expediente.Id),
+            replicaB.TryProcessExpedienteAsync(expediente.Id));
+
+        Assert.Single(results, applied => applied);
+        Assert.Equal(EstadoExpediente.Aprobado, (await repo.FindByIdAsync(expediente.Id))!.State);
+        Assert.Single(audit.Entries, entry =>
+            entry.ExpedienteId == expediente.Id &&
+            entry.Detail == AutomaticVerificationPolicy.ApprovedByMlAuditDetail);
     }
 
     [Fact]
@@ -291,7 +383,7 @@ public sealed class AutomaticVerificationTests
     }
 
     [Fact]
-    public async Task GetMyExpedienteService_ConAutoProcessor_AplicaFallbackYRecargaEstado()
+    public async Task GetMyExpedienteService_ConAutoProcessor_SinEvidenciaNoApruebaYSiguePendiente()
     {
         var clock = new MutableClock { UtcNow = BaseNow.AddMinutes(3) };
         var repo = new FakeVerificationRepository();
@@ -310,8 +402,8 @@ public sealed class AutomaticVerificationTests
         var result = await getMy.GetAsync(expediente.OwnerAccountId);
 
         Assert.Equal(OperationStatus.Success, result.Status);
-        Assert.Equal(EstadoExpediente.Aprobado, result.Value!.Estado);
-        Assert.False(result.Value.DecisionPendiente);
+        Assert.Equal(EstadoExpediente.EnRevision, result.Value!.Estado);
+        Assert.True(result.Value.DecisionPendiente);
     }
 
     [Fact]
@@ -355,7 +447,8 @@ public sealed class AutomaticVerificationTests
         EstadoAnalisisDocumento ineOcr,
         EstadoAnalisisDocumento proofOcr,
         bool ineEdited = false,
-        DateTimeOffset? submittedAt = null)
+        DateTimeOffset? submittedAt = null,
+        EstadoAnalisisDocumento editionStatus = EstadoAnalisisDocumento.Completado)
     {
         var when = submittedAt ?? BaseNow;
         var expediente = Expediente.Create(
@@ -378,7 +471,7 @@ public sealed class AutomaticVerificationTests
             .WithAnalysis(
                 ineName,
                 ineOcr,
-                EstadoAnalisisDocumento.Completado,
+                editionStatus,
                 ineEdited,
                 elaDisponible: true,
                 metadatosDisponibles: true,
@@ -397,7 +490,7 @@ public sealed class AutomaticVerificationTests
             .WithAnalysis(
                 proofName,
                 proofOcr,
-                EstadoAnalisisDocumento.Completado,
+                editionStatus,
                 edicionDetectada: false,
                 elaDisponible: true,
                 metadatosDisponibles: true,

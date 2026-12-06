@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -50,6 +52,7 @@ using UniHome.Infrastructure.Persistence.Mongo.Universities;
 using UniHome.Infrastructure.Persistence.Mongo.Verification;
 using UniHome.Infrastructure.Push;
 using UniHome.Infrastructure.Redis;
+using UniHome.Infrastructure.Security;
 using UniHome.Infrastructure.Storage;
 using UniHome.Infrastructure.Verification;
 
@@ -72,6 +75,53 @@ public static class DependencyInjection
         services
             .AddOptions<MongoDbOptions>()
             .Bind(configuration.GetSection(MongoDbOptions.SectionName));
+
+        var mongoOptions = configuration
+            .GetSection(MongoDbOptions.SectionName)
+            .Get<MongoDbOptions>() ?? new MongoDbOptions();
+
+        services
+            .AddOptions<DataProtectionKeyRingOptions>()
+            .Bind(configuration.GetSection(DataProtectionKeyRingOptions.SectionName))
+            .Configure<IHostEnvironment>((options, environment) =>
+            {
+                if (string.IsNullOrWhiteSpace(options.KeyEncryptionKey))
+                {
+                    // La API móvil no depende de Data Protection. Si falta la
+                    // clave en Producción, se permite arrancar pero Swagger se
+                    // desactiva en Program: nunca se usa el key ring local como
+                    // sustituto silencioso entre réplicas.
+                    options.KeyEncryptionKey = DataProtectionKeyRingOptions.CreateEphemeralKey();
+                    options.EphemeralKey = true;
+                    options.Misconfigured = !environment.IsDevelopment();
+                }
+            })
+            .Validate(
+                options => options.IsValid(),
+                $"{DataProtectionKeyRingOptions.SectionName}:KeyEncryptionKey o la rotación " +
+                "de claves no son válidas.")
+            .ValidateOnStart();
+
+        // Application name explícito: el key ring no depende del content root ni
+        // del nombre del contenedor, que puede diferir entre réplicas.
+        services
+            .AddDataProtection()
+            .SetApplicationName(DataProtectionKeyRingOptions.ApplicationName);
+
+        var hasConfiguredDataProtectionKey = !string.IsNullOrWhiteSpace(
+            configuration[$"{DataProtectionKeyRingOptions.SectionName}:KeyEncryptionKey"]);
+
+        if (mongoOptions.IsConfigured && hasConfiguredDataProtectionKey)
+        {
+            services.AddSingleton<IDataProtectionKeyStore, MongoDataProtectionKeyStore>();
+            services.AddSingleton<DataProtectionKeyCipher>();
+            services.AddSingleton<DataProtectionXmlRepository>();
+
+            services
+                .AddOptions<KeyManagementOptions>()
+                .Configure<DataProtectionXmlRepository>((options, repository) =>
+                    options.XmlRepository = repository);
+        }
 
         services
             .AddOptions<GenerativeAiOptions>()

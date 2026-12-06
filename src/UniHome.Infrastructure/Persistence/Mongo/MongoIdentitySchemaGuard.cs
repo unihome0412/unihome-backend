@@ -44,7 +44,8 @@ internal static class MongoIdentitySchemaGuard
         .. MongoReparacionesIndexes.Definitions,
         .. MongoAdminAuditMigration.Definition.Collections,
         .. MongoDevicesMigration.Collections,
-        .. MongoVisitsMigration.Collections
+        .. MongoVisitsMigration.Collections,
+        .. MongoDataProtectionMigration.Collections
     ];
 
     public static async Task EnsureAsync<TDocument>(

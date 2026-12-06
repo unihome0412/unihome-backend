@@ -677,6 +677,89 @@ public sealed class VerificationEndpointTests : IClassFixture<UniHomeApiFactory>
         Assert.Equal(HttpStatusCode.NotFound, missingDocument.StatusCode);
     }
 
+    [Fact]
+    public async Task CargaSinSesion_NoEjecutaAnalisisNiAlmacenaDocumento()
+    {
+        using var anonymous = _factory.CreateClient();
+        var analysisBefore = _factory.DocumentAnalyzer.Calls.Count;
+        var documentsBefore = _factory.VerificationDocuments.All.Count;
+
+        using var response = await UploadAsync(
+            anonymous,
+            "mi-expediente/ine",
+            CreatePng(170, 120),
+            "ine.png",
+            "image/png");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal(analysisBefore, _factory.DocumentAnalyzer.Calls.Count);
+        Assert.Equal(documentsBefore, _factory.VerificationDocuments.All.Count);
+    }
+
+    [Fact]
+    public async Task MimeFalsoYArchivoCorrupto_NoLleganAlAnalizador()
+    {
+        var (account, client) = await CreateApplicantAsync();
+        using var clientScope = client;
+        await SeedFirstPublicationAsync(account);
+        var analysisBefore = _factory.DocumentAnalyzer.Calls.Count;
+
+        using var falseMime = await UploadAsync(
+            client,
+            "mi-expediente/ine",
+            CreatePng(171, 121),
+            "ine.png",
+            "image/jpeg");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, falseMime.StatusCode);
+
+        using var corrupt = await UploadAsync(
+            client,
+            "mi-expediente/comprobante",
+            [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A],
+            "predial.png",
+            "image/png");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, corrupt.StatusCode);
+        Assert.Equal(analysisBefore, _factory.DocumentAnalyzer.Calls.Count);
+    }
+
+    [Fact]
+    public async Task CargaAutenticada_NoRegistraNombreNiCorreoEnLogs()
+    {
+        var (account, client) = await CreateApplicantAsync();
+        using var clientScope = client;
+        await SeedFirstPublicationAsync(account);
+        const string sensitiveName = "Nombre Sensible Prueba";
+        _factory.DocumentAnalyzer.ResultFactory = _ => new DocumentAnalysisResult(
+            sensitiveName,
+            EstadoAnalisisDocumento.Completado,
+            EstadoAnalisisDocumento.Completado,
+            EditionDetected: false,
+            EditionSignals: [],
+            ElaAvailable: true,
+            MetadataAvailable: true,
+            UnavailableDetail: null);
+        _factory.Logs.Clear();
+
+        try
+        {
+            using var response = await UploadAsync(
+                client,
+                "mi-expediente/ine",
+                CreatePng(172, 122),
+                "ine.png",
+                "image/png");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+            var logs = string.Join('\n', _factory.Logs.Messages);
+            Assert.DoesNotContain(sensitiveName, logs, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(account.Email.Value, logs, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            _factory.DocumentAnalyzer.ResultFactory = null;
+        }
+    }
+
     private async Task<(Account Account, HttpClient Client)> CreateApplicantAsync(
         DateOnly? birthDate = null)
     {

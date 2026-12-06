@@ -30,7 +30,9 @@ public sealed class RateLimitedApiFactory : UniHomeApiFactory
                 ["Auth:RateLimit:PasswordResetRequestPermitLimit"] = "2",
                 ["Auth:RateLimit:PasswordResetRequestWindowSeconds"] = "60",
                 ["Auth:RateLimit:PasswordResetConfirmPermitLimit"] = "2",
-                ["Auth:RateLimit:PasswordResetConfirmWindowSeconds"] = "60"
+                ["Auth:RateLimit:PasswordResetConfirmWindowSeconds"] = "60",
+                ["Auth:RateLimit:DocumentUploadPermitLimit"] = "2",
+                ["Auth:RateLimit:DocumentUploadWindowSeconds"] = "60"
             });
         });
     }

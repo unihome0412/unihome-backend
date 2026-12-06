@@ -37,7 +37,8 @@ public sealed class MongoMigrationRegistry
             MongoReparacionesMigration.Definition,
             MongoAdminAuditMigration.Definition,
             MongoDevicesMigration.Definition,
-            MongoVisitsMigration.Definition
+            MongoVisitsMigration.Definition,
+            MongoDataProtectionMigration.Definition
         ]);
 
     public MongoMigrationRegistry(IEnumerable<MongoMigrationDefinition> migrations)

@@ -111,6 +111,22 @@ public sealed class AuthRateLimitTests : IClassFixture<RateLimitedApiFactory>
     }
 
     [Fact]
+    public async Task CargaDocumento_ExcedeElLimitePorIp_DebeResponder429()
+    {
+        using var first = await UploadDocumentAsync();
+        using var second = await UploadDocumentAsync();
+        using var third = await UploadDocumentAsync();
+
+        Assert.Equal(HttpStatusCode.Unauthorized, first.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, second.StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, third.StatusCode);
+        Assert.Equal(
+            "application/problem+json",
+            third.Content.Headers.ContentType?.MediaType);
+        Assert.True(third.Headers.Contains("Retry-After"));
+    }
+
+    [Fact]
     public async Task ConfirmacionRecuperacion_ExcedeElLimitePorIp_DebeResponder429()
     {
         using var first = await ConfirmResetAsync();
@@ -156,6 +172,16 @@ public sealed class AuthRateLimitTests : IClassFixture<RateLimitedApiFactory>
         _client.PostAsJsonAsync(
             "/api/v1/auth/recuperacion/solicitud",
             new { correo = AuthTestHelpers.UniqueEmail() });
+
+    private Task<HttpResponseMessage> UploadDocumentAsync()
+    {
+        var form = new MultipartFormDataContent();
+        form.Add(
+            new ByteArrayContent([0x89, 0x50, 0x4E, 0x47]),
+            "archivo",
+            "documento.png");
+        return _client.PostAsync("/api/v1/expedientes/mi-expediente/ine", form);
+    }
 
     private Task<HttpResponseMessage> ConfirmResetAsync() =>
         _client.PostAsJsonAsync(
