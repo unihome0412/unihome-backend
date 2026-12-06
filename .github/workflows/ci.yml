@@ -603,7 +603,7 @@ jobs:
         run: dotnet restore UniHome.Backend.slnx --locked-mode
       - name: Build Release
         run: dotnet build UniHome.Backend.slnx --configuration Release --no-restore -warnaserror
-      - name: Inicializar base efímera con M01-001, M01-002, M03-001, M05-001, M06-001, M07-001, M08-001, M09-001, M10-001, M11-001, M12-001, M14-001 y M15-001
+      - name: Inicializar base efímera con M01-001, M01-002, M03-001, M05-001, M06-001, M07-001, M08-001, M09-001, M10-001, M11-001, M12-001, M14-001, M15-001 y M16-001
         id: mongo-migration
         run: |
           set -euo pipefail
@@ -777,12 +777,25 @@ jobs:
           grep -F 'M15-001 coinciden: True' TestResults/mongo/migration-verify-m15.txt
           grep -F 'Escrituras pendientes: 0' TestResults/mongo/migration-verify-m15.txt
           grep -F 'Resultado: VÁLIDO' TestResults/mongo/migration-verify-m15.txt
+          dotnet run --project tools/UniHome.MongoMigrator/UniHome.MongoMigrator.csproj \
+            --configuration Release --no-build -- \
+            apply --database unihome_ci_verificacion --confirm --version M16-001 \
+            | tee TestResults/mongo/migration-apply-m16.txt
+          dotnet run --project tools/UniHome.MongoMigrator/UniHome.MongoMigrator.csproj \
+            --configuration Release --no-build -- \
+            verify --database unihome_ci_verificacion --version M16-001 \
+            | tee TestResults/mongo/migration-verify-m16.txt
+          grep -F 'Registrada: True' TestResults/mongo/migration-verify-m16.txt
+          grep -F 'Checksum coincide: True' TestResults/mongo/migration-verify-m16.txt
+          grep -F 'M16-001 coinciden: True' TestResults/mongo/migration-verify-m16.txt
+          grep -F 'Escrituras pendientes: 0' TestResults/mongo/migration-verify-m16.txt
+          grep -F 'Resultado: VÁLIDO' TestResults/mongo/migration-verify-m16.txt
       - name: Pruebas reales contra MongoDB
         id: mongo-tests
         run: >-
           dotnet test tests/UniHome.IntegrationTests/UniHome.IntegrationTests.csproj
           --configuration Release --no-build --no-restore
-          --filter "FullyQualifiedName~MongoIdentityPersistenceTests|FullyQualifiedName~MongoPromotionLockPersistenceTests|FullyQualifiedName~MongoPasswordResetPersistenceTests|FullyQualifiedName~MongoUniversityPersistenceTests|FullyQualifiedName~MongoPublicationPersistenceTests|FullyQualifiedName~MongoVerificationPersistenceTests|FullyQualifiedName~MongoExplorationPersistenceTests|FullyQualifiedName~MongoChatPersistenceTests|FullyQualifiedName~MongoOccupancyPersistenceTests|FullyQualifiedName~MongoOccupancyConcurrencyPersistenceTests|FullyQualifiedName~MongoDevicesPersistenceTests|FullyQualifiedName~MongoVisitsPersistenceTests"
+          --filter "FullyQualifiedName~MongoIdentityPersistenceTests|FullyQualifiedName~MongoPromotionLockPersistenceTests|FullyQualifiedName~MongoPasswordResetPersistenceTests|FullyQualifiedName~MongoUniversityPersistenceTests|FullyQualifiedName~MongoPublicationPersistenceTests|FullyQualifiedName~MongoVerificationPersistenceTests|FullyQualifiedName~MongoExplorationPersistenceTests|FullyQualifiedName~MongoChatPersistenceTests|FullyQualifiedName~MongoOccupancyPersistenceTests|FullyQualifiedName~MongoOccupancyConcurrencyPersistenceTests|FullyQualifiedName~MongoDevicesPersistenceTests|FullyQualifiedName~MongoVisitsPersistenceTests|FullyQualifiedName~DeleteAccountLinkedCouplesTests"
           --logger "trx;LogFileName=mongo-ci.trx"
           --results-directory TestResults/mongo
       - name: Validar evidencias y resumir MongoDB
@@ -1388,7 +1401,7 @@ jobs:
   dast-zap:
     name: DAST (OWASP ZAP) - baseline pasivo aislado
     needs: [detect-changes, build-test]
-    if: ${{ needs.detect-changes.outputs.code == 'true' && vars.UNIHOME_ENABLE_ZAP == 'true' && github.event_name == 'workflow_dispatch' && github.repository == 'unihome0412/unihome-backend' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/feature/') || startsWith(github.ref, 'refs/heads/fix/')) && needs.build-test.result == 'success' && github.event.inputs.run_mongo_only != 'true' }}
+    if: ${{ needs.detect-changes.outputs.code == 'true' && vars.UNIHOME_ENABLE_ZAP == 'true' && github.event_name == 'workflow_dispatch' && github.repository == 'unihome0412/unihome-backend' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/feature/') || startsWith(github.ref, 'refs/heads/fix/') || startsWith(github.ref, 'refs/heads/ci/')) && needs.build-test.result == 'success' && github.event.inputs.run_mongo_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
@@ -1479,7 +1492,7 @@ jobs:
           done
           echo "::error::MongoDB efímero no disponible para DAST."
           exit 1
-      - name: Inicializar base efímera DAST con M01-001, M01-002, M03-001, M05-001, M06-001, M07-001, M08-001, M09-001, M10-001, M11-001, M12-001, M14-001 y M15-001
+      - name: Inicializar base efímera DAST con M01-001, M01-002, M03-001, M05-001, M06-001, M07-001, M08-001, M09-001, M10-001, M11-001, M12-001, M14-001, M15-001 y M16-001
         run: |
           set -euo pipefail
           mkdir -p artifacts/dast-zap
@@ -1604,6 +1617,15 @@ jobs:
             verify --database "$MONGO_DAST_DATABASE" --version M15-001 \
             | tee artifacts/dast-zap/migration-verify-m15.txt
           grep -F 'Resultado: VÁLIDO' artifacts/dast-zap/migration-verify-m15.txt
+          dotnet run --project tools/UniHome.MongoMigrator/UniHome.MongoMigrator.csproj \
+            --configuration Release --no-build -- \
+            apply --database "$MONGO_DAST_DATABASE" --confirm --version M16-001 \
+            | tee artifacts/dast-zap/migration-apply-m16.txt
+          dotnet run --project tools/UniHome.MongoMigrator/UniHome.MongoMigrator.csproj \
+            --configuration Release --no-build -- \
+            verify --database "$MONGO_DAST_DATABASE" --version M16-001 \
+            | tee artifacts/dast-zap/migration-verify-m16.txt
+          grep -F 'Resultado: VÁLIDO' artifacts/dast-zap/migration-verify-m16.txt
       - name: Preparar SMTP de captura local y confianza TLS
         run: |
           set -euo pipefail
@@ -2043,7 +2065,7 @@ jobs:
   restler-fuzzing:
     name: RESTler Fuzzing - API efímera aislada
     needs: [detect-changes, contract-test]
-    if: ${{ needs.detect-changes.outputs.code == 'true' && vars.UNIHOME_ENABLE_RESTLER == 'true' && github.event_name == 'workflow_dispatch' && github.repository == 'unihome0412/unihome-backend' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/feature/') || startsWith(github.ref, 'refs/heads/fix/')) && github.event.inputs.run_mongo_only != 'true' }}
+    if: ${{ needs.detect-changes.outputs.code == 'true' && vars.UNIHOME_ENABLE_RESTLER == 'true' && github.event_name == 'workflow_dispatch' && github.repository == 'unihome0412/unihome-backend' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/feature/') || startsWith(github.ref, 'refs/heads/fix/') || startsWith(github.ref, 'refs/heads/ci/')) && github.event.inputs.run_mongo_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     services:
@@ -2127,7 +2149,7 @@ jobs:
           done
           echo "::error::MongoDB efímero no disponible para RESTler."
           exit 1
-      - name: Inicializar base efímera RESTler con M01-001, M01-002, M03-001, M05-001, M06-001, M07-001, M08-001, M09-001, M10-001, M11-001, M12-001, M14-001 y M15-001
+      - name: Inicializar base efímera RESTler con M01-001, M01-002, M03-001, M05-001, M06-001, M07-001, M08-001, M09-001, M10-001, M11-001, M12-001, M14-001, M15-001 y M16-001
         run: |
           set -euo pipefail
           mkdir -p artifacts/restler
@@ -2252,6 +2274,15 @@ jobs:
             verify --database "$MONGO_RESTLER_DATABASE" --version M15-001 \
             | tee artifacts/restler/migration-verify-m15.txt
           grep -F 'Resultado: VÁLIDO' artifacts/restler/migration-verify-m15.txt
+          dotnet run --project tools/UniHome.MongoMigrator/UniHome.MongoMigrator.csproj \
+            --configuration Release --no-build -- \
+            apply --database "$MONGO_RESTLER_DATABASE" --confirm --version M16-001 \
+            | tee artifacts/restler/migration-apply-m16.txt
+          dotnet run --project tools/UniHome.MongoMigrator/UniHome.MongoMigrator.csproj \
+            --configuration Release --no-build -- \
+            verify --database "$MONGO_RESTLER_DATABASE" --version M16-001 \
+            | tee artifacts/restler/migration-verify-m16.txt
+          grep -F 'Resultado: VÁLIDO' artifacts/restler/migration-verify-m16.txt
       - name: Preparar SMTP de captura local y confianza TLS
         run: |
           set -euo pipefail
@@ -2654,6 +2685,9 @@ jobs:
       AZURE_ACR_NAME: ${{ vars.AZURE_ACR_NAME || 'acrunihomedev' }}
       AZURE_CONTAINER_APP: ${{ vars.AZURE_CONTAINER_APP || 'unihome-api' }}
       AZURE_LOCATION: ${{ vars.AZURE_LOCATION || 'eastus' }}
+      # Firma keyless: no hay clave privada persistente. La activación es
+      # explícita con UNIHOME_ENABLE_COSIGN=true y el environment azure-dev.
+      COSIGN_VERSION: v2.6.6
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Validar autorización explícita y rama main
@@ -2688,6 +2722,25 @@ jobs:
           cp certified-scan/reports/sbom.cdx.json reports/sbom.cdx.json
           cp certified-scan/reports/sbom.cdx.json.sha256 reports/sbom.cdx.json.sha256
           python3 tools/ci/supply_chain.py verify
+      - name: Bloquear promoción si la revisión activa usa tag mutable
+        # El drift actual (tag 0f141185) no debe impedir CI de validación, pero
+        # sí una promoción productiva. La reconciliación es manual y previa.
+        run: |
+          set -euo pipefail
+          current_image="$(az containerapp show \
+            --name "$AZURE_CONTAINER_APP" \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --query 'properties.template.containers[0].image' -o tsv)"
+          if [[ "$current_image" != *"@sha256:"* ]]; then
+            echo "::error::Drift productivo: la revisión activa usa la imagen mutable '$current_image'. Reconcilie la procedencia a un digest certificado antes de promover."
+            exit 1
+          fi
+          current_digest="${current_image##*@}"
+          [[ "$current_digest" =~ ^sha256:[0-9a-f]{64}$ ]] || {
+            echo "::error::El digest productivo actual no es válido."
+            exit 1
+          }
+          echo "Digest productivo actual: $current_digest. La promoción continúa solo con la comprobación manual de drift aprobada."
       - name: Publicar imagen etiquetada por SHA en ACR
         run: |
           set -euo pipefail
@@ -2746,6 +2799,86 @@ jobs:
             echo "IMAGE_SHORT=${GITHUB_SHA::12}"
             echo "IMAGE_DIGEST=$image_digest"
           } >> "$GITHUB_ENV"
+      - name: Instalar Cosign fijado (solo con firma habilitada)
+        if: ${{ vars.UNIHOME_ENABLE_COSIGN == 'true' }}
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
+      - name: Firmar por digest y atestar procedencia y SBOM (keyless OIDC)
+        if: ${{ vars.UNIHOME_ENABLE_COSIGN == 'true' }}
+        run: |
+          set -euo pipefail
+          test -n "${IMAGE_REPOSITORY:-}"
+          test -n "${IMAGE_DIGEST:-}"
+          [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          test -n "${GITHUB_WORKFLOW_REF:-}"
+          IMAGE_REF="${IMAGE_REPOSITORY}@${IMAGE_DIGEST}"
+          test -f reports/sbom.cdx.json
+          # El SBOM ya fue validado contra su checksum y contra la identidad
+          # de la imagen por `supply_chain.py verify` antes de publicar.
+          python3 tools/ci/image_signing.py provenance \
+            --repository "$IMAGE_REPOSITORY" \
+            --digest "$IMAGE_DIGEST" \
+            --commit "$GITHUB_SHA" \
+            --run-id "$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --workflow-ref "$GITHUB_WORKFLOW_REF" \
+            --started-on "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          # La firma se asocia al digest inmutable, nunca al tag móvil.
+          cosign sign --yes "$IMAGE_REF"
+          cosign attest --yes --type slsaprovenance \
+            --predicate provenance.json "$IMAGE_REF"
+          cosign attest --yes --type cyclonedx \
+            --predicate reports/sbom.cdx.json "$IMAGE_REF"
+          cosign tree "$IMAGE_REF" | tee cosign-tree.txt
+      - name: Verificar firma, identidad y atestaciones antes del despliegue
+        if: ${{ vars.UNIHOME_ENABLE_COSIGN == 'true' }}
+        run: |
+          set -euo pipefail
+          IMAGE_REF="${IMAGE_REPOSITORY}@${IMAGE_DIGEST}"
+          CERTIFICATE_IDENTITY="https://github.com/${GITHUB_WORKFLOW_REF}"
+          OIDC_ISSUER='https://token.actions.githubusercontent.com'
+          cosign verify \
+            --certificate-identity "$CERTIFICATE_IDENTITY" \
+            --certificate-oidc-issuer "$OIDC_ISSUER" \
+            --output json "$IMAGE_REF" > cosign-verify.json
+          cosign verify-attestation --type slsaprovenance \
+            --certificate-identity "$CERTIFICATE_IDENTITY" \
+            --certificate-oidc-issuer "$OIDC_ISSUER" \
+            --output json "$IMAGE_REF" > cosign-provenance.json
+          cosign verify-attestation --type cyclonedx \
+            --certificate-identity "$CERTIFICATE_IDENTITY" \
+            --certificate-oidc-issuer "$OIDC_ISSUER" \
+            --output json "$IMAGE_REF" > cosign-sbom.json
+          python3 tools/ci/image_signing.py verify \
+            --repository "$IMAGE_REPOSITORY" \
+            --digest "$IMAGE_DIGEST" \
+            --commit "$GITHUB_SHA" \
+            --run-id "$GITHUB_RUN_ID" \
+            --workflow-ref "$GITHUB_WORKFLOW_REF"
+      - name: Registrar que la firma OCI no está habilitada
+        if: ${{ vars.UNIHOME_ENABLE_COSIGN != 'true' }}
+        run: |
+          {
+            echo "### Firma OCI no habilitada"
+            echo ""
+            echo "UNIHOME_ENABLE_COSIGN no es true. La imagen se despliega con"
+            echo "verificación de digest, SBOM y escaneo, pero sin firma keyless."
+            echo "Este estado no se acredita como firma/atestación implementada."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Conservar evidencia de firma OCI
+        if: ${{ always() && vars.UNIHOME_ENABLE_COSIGN == 'true' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: image-signature-evidence
+          path: |
+            provenance.json
+            cosign-verify.json
+            cosign-provenance.json
+            cosign-sbom.json
+            cosign-tree.txt
+          if-no-files-found: warn
+          retention-days: 30
       - name: Actualizar revisión y ejecutar recuperación verificada
         run: |
           set -euo pipefail
@@ -2775,6 +2908,16 @@ jobs:
           revision_mode="$(az containerapp show \
             --name "$AZURE_CONTAINER_APP" --resource-group "$AZURE_RESOURCE_GROUP" \
             --query 'properties.configuration.activeRevisionsMode' -o tsv)"
+          # H: el CD no debe restaurar accidentalmente una sola réplica. Se
+          # registra el escalado efectivo y se exige que la actualización de
+          # imagen no lo modifique (el cambio a 2/2 es un acto humano aparte).
+          previous_scale="$(az containerapp show \
+            --name "$AZURE_CONTAINER_APP" --resource-group "$AZURE_RESOURCE_GROUP" \
+            --query 'properties.template.scale' -o json)"
+          previous_min="$(printf '%s' "$previous_scale" | jq -r '.minReplicas // 0')"
+          previous_max="$(printf '%s' "$previous_scale" | jq -r '.maxReplicas // 0')"
+          [[ "$previous_min" =~ ^[0-9]+$ ]] || { echo "::error::minReplicas previo inválido."; exit 1; }
+          [[ "$previous_max" =~ ^[0-9]+$ ]] || { echo "::error::maxReplicas previo inválido."; exit 1; }
           if [ -z "$previous_image" ] || [ -z "$previous_revision" ] \
             || [ -z "$previous_fqdn" ] || [ "$revision_mode" != "Single" ]; then
             echo "::error::Se requiere imagen/revisión/FQDN y activeRevisionsMode=Single para un rollback seguro."
@@ -2813,6 +2956,8 @@ jobs:
             echo "PREVIOUS_IMAGE=$previous_image"
             echo "PREVIOUS_REVISION=$previous_revision"
             echo "PREVIOUS_FQDN=$previous_fqdn"
+            echo "PREVIOUS_MIN_REPLICAS=$previous_min"
+            echo "PREVIOUS_MAX_REPLICAS=$previous_max"
           } >> "$GITHUB_ENV"
 
           update_started=false
@@ -2921,6 +3066,20 @@ jobs:
             exit 1
           fi
           update_started=true
+
+          new_scale="$(az containerapp show \
+            --name "$AZURE_CONTAINER_APP" --resource-group "$AZURE_RESOURCE_GROUP" \
+            --query 'properties.template.scale' -o json)"
+          new_min="$(printf '%s' "$new_scale" | jq -r '.minReplicas // 0')"
+          new_max="$(printf '%s' "$new_scale" | jq -r '.maxReplicas // 0')"
+          if [ "$new_min" != "$previous_min" ] || [ "$new_max" != "$previous_max" ]; then
+            echo "::error::El despliegue modificó el escalado (${previous_min}/${previous_max} -> ${new_min}/${new_max}); se activa rollback."
+            exit 1
+          fi
+          {
+            echo "NEW_MIN_REPLICAS=$new_min"
+            echo "NEW_MAX_REPLICAS=$new_max"
+          } >> "$GITHUB_ENV"
 
           new_revision="$(az containerapp show \
             --name "$AZURE_CONTAINER_APP" --resource-group "$AZURE_RESOURCE_GROUP" \
@@ -3033,8 +3192,11 @@ jobs:
             echo "- FQDN anterior: \`${PREVIOUS_FQDN:-n/d}\`"
             echo "- Revisión nueva: \`${NEW_REVISION:-n/d}\`"
             echo "- FQDN nuevo: \`${HEALTH_FQDN:-n/d}\`"
+            echo "- Escalado antes: \`${PREVIOUS_MIN_REPLICAS:-n/d}/${PREVIOUS_MAX_REPLICAS:-n/d}\`"
+            echo "- Escalado después: \`${NEW_MIN_REPLICAS:-n/d}/${NEW_MAX_REPLICAS:-n/d}\`"
             echo "- Resultado: \`${{ job.status }}\`"
             echo "- Environment: \`azure-dev\`"
+            echo "- Firma OCI keyless: \`${{ vars.UNIHOME_ENABLE_COSIGN == 'true' && 'habilitada y verificada por digest' || 'deshabilitada (no acreditada)' }}\`"
           } >> "$GITHUB_STEP_SUMMARY"
           {
             echo "image=${IMAGE:-}"
@@ -3042,6 +3204,10 @@ jobs:
             echo "image_reference=${IMAGE_REPOSITORY:+${IMAGE_REPOSITORY}@}${IMAGE_DIGEST:-}"
             echo "previous_revision=${PREVIOUS_REVISION:-}"
             echo "previous_fqdn=${PREVIOUS_FQDN:-}"
+            echo "previous_min_replicas=${PREVIOUS_MIN_REPLICAS:-}"
+            echo "previous_max_replicas=${PREVIOUS_MAX_REPLICAS:-}"
+            echo "new_min_replicas=${NEW_MIN_REPLICAS:-}"
+            echo "new_max_replicas=${NEW_MAX_REPLICAS:-}"
             echo "new_revision=${NEW_REVISION:-}"
             echo "health_fqdn=${HEALTH_FQDN:-}"
             echo "result=${{ job.status }}"

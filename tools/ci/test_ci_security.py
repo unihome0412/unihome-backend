@@ -228,6 +228,121 @@ class SupplyChainWorkflowTests(unittest.TestCase):
         self.assertIn("sbom.cdx.json.sha256", deploy)
 
 
+class ImageSigningWorkflowTests(unittest.TestCase):
+    def test_firma_gated_por_variable_explicita(self):
+        deploy = job_block("deploy-azure")
+        self.assertIn("vars.UNIHOME_ENABLE_COSIGN == 'true'", deploy)
+        self.assertIn("cosign sign --yes", deploy)
+        self.assertIn("cosign attest --yes --type slsaprovenance", deploy)
+        self.assertIn("cosign attest --yes --type cyclonedx", deploy)
+
+    def test_cosign_instalado_con_accion_fijada(self):
+        deploy = job_block("deploy-azure")
+        self.assertIn(
+            "sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab",
+            deploy,
+        )
+        self.assertIn("cosign-release: ${{ env.COSIGN_VERSION }}", deploy)
+        self.assertIn("COSIGN_VERSION: v2.6.6", deploy)
+
+    def test_verificacion_antes_de_actualizar_container_app(self):
+        deploy = job_block("deploy-azure")
+        verify = deploy.index("Verificar firma, identidad y atestaciones")
+        update = deploy.index("az containerapp update")
+        self.assertLess(verify, update)
+
+    def test_identidad_y_emisor_oidc_exactos(self):
+        deploy = job_block("deploy-azure")
+        self.assertIn('CERTIFICATE_IDENTITY="https://github.com/${GITHUB_WORKFLOW_REF}"', deploy)
+        self.assertIn("OIDC_ISSUER='https://token.actions.githubusercontent.com'", deploy)
+        self.assertIn("--certificate-identity", deploy)
+        self.assertIn("--certificate-oidc-issuer", deploy)
+
+    def test_sbom_verificado_contra_el_certificado(self):
+        deploy = job_block("deploy-azure")
+        self.assertIn("supply_chain.py verify", deploy)
+        self.assertIn("--type cyclonedx", deploy)
+        self.assertIn("image_signing.py verify", deploy)
+        self.assertIn("cosign-sbom.json", deploy)
+
+    def test_no_hay_claves_privadas_ni_firma_simulada(self):
+        deploy = job_block("deploy-azure")
+        self.assertNotIn("COSIGN_PRIVATE_KEY", deploy)
+        self.assertNotIn("cosign.key", deploy)
+        self.assertNotIn("continue-on-error", deploy)
+        self.assertIn("keyless", deploy.lower())
+
+
+class WorkflowDeploymentSeparationTests(unittest.TestCase):
+    def test_pr_y_push_no_pueden_desplegar(self):
+        deploy = job_block("deploy-azure")
+        self.assertIn("github.event_name == 'workflow_dispatch'", deploy)
+        self.assertIn("github.ref == 'refs/heads/main'", deploy)
+        self.assertIn("inputs.deploy_to_azure == true", deploy)
+        self.assertIn("vars.UNIHOME_ENABLE_AZURE_CD == 'true'", deploy)
+        self.assertIn("environment: azure-dev", deploy)
+
+    def test_solo_el_deploy_autorizado_modifica_container_apps(self):
+        workflows = Path(__file__).resolve().parents[2] / ".github" / "workflows"
+        for path in workflows.glob("*.yml"):
+            text = path.read_text(encoding="utf-8")
+            if path.name == "ci.yml":
+                continue
+            for command in (
+                "az containerapp update",
+                "az containerapp revision restart",
+                "az containerapp ingress",
+                "az deployment group create",
+            ):
+                self.assertNotIn(command, text, msg=f"{path.name} contiene {command}")
+
+    def test_ci_jobs_no_modifican_container_apps(self):
+        before_deploy = TEXT.split("  deploy-azure:", 1)[0]
+        self.assertNotIn("az containerapp update", before_deploy)
+        self.assertNotIn("az containerapp revision restart", before_deploy)
+        self.assertNotIn("az deployment group create", before_deploy)
+        self.assertNotIn("docker push", before_deploy)
+
+    def test_drift_workflow_no_restaura(self):
+        drift = (
+            Path(__file__).resolve().parents[2]
+            / ".github"
+            / "workflows"
+            / "production-drift.yml"
+        ).read_text(encoding="utf-8")
+        for command in (
+            "az containerapp update",
+            "az containerapp revision restart",
+            "az deployment group create",
+            "az acr import",
+        ):
+            self.assertNotIn(command, drift)
+
+
+class OcrWorkflowTests(unittest.TestCase):
+    def setUp(self):
+        self.ocr = (
+            Path(__file__).resolve().parents[2]
+            / ".github"
+            / "workflows"
+            / "ocr-documental.yml"
+        ).read_text(encoding="utf-8")
+
+    def test_instala_tesseract_poppler_y_modelos_reales(self):
+        for package in ("tesseract-ocr", "tesseract-ocr-eng", "tesseract-ocr-spa", "poppler-utils"):
+            self.assertIn(package, self.ocr)
+        self.assertIn("command -v tesseract", self.ocr)
+        self.assertIn("command -v pdftoppm", self.ocr)
+        self.assertIn("tesseract --list-langs | grep -qx 'spa'", self.ocr)
+
+    def test_timeout_ocr_no_se_omite_silenciosamente(self):
+        self.assertIn("TimeoutOcrEnUnix_MataElProcesoYNoDejaTemporales", self.ocr)
+        self.assertIn("real-ocr-timeout.trx", self.ocr)
+        self.assertIn("if executed != 1 or skipped != 0 or failed != 0", self.ocr)
+        self.assertIn("no está en el SHA integrado", self.ocr)
+        self.assertIn("exit 1", self.ocr)
+
+
 class CurlWorkflowTests(unittest.TestCase):
     def test_todas_las_descargas_con_redirect_fuerzan_https(self):
         for line in TEXT.splitlines():

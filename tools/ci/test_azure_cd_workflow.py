@@ -90,6 +90,28 @@ class AzureCdWorkflowTests(unittest.TestCase):
         self.assertIn("rollback_health", self.deploy)
         self.assertIn("Rollback verificado", self.deploy)
 
+    def test_promocion_bloquea_tag_mutable_sin_afectar_ci(self):
+        self.assertIn("Bloquear promoción si la revisión activa usa tag mutable", self.deploy)
+        self.assertIn("Drift productivo: la revisión activa usa la imagen mutable", self.deploy)
+        self.assertIn('[[ "$current_image" != *"@sha256:"* ]]', self.deploy)
+        self.assertNotIn("continue-on-error", self.deploy)
+
+    def test_cd_no_modifica_el_escalado_efectivo(self):
+        self.assertIn("previous_scale=", self.deploy)
+        self.assertIn("previous_min=", self.deploy)
+        self.assertIn("new_scale=", self.deploy)
+        self.assertIn("El despliegue modificó el escalado", self.deploy)
+        self.assertLess(
+            self.deploy.index("previous_scale="),
+            self.deploy.index("az containerapp update"),
+        )
+        self.assertLess(
+            self.deploy.index("new_scale="),
+            self.deploy.index("HEALTH_FQDN"),
+        )
+        self.assertNotIn("--min-replicas", self.deploy)
+        self.assertNotIn("--max-replicas", self.deploy)
+
     def test_promocion_usa_digest_inmutable_no_solo_el_tag(self):
         self.assertIn('--image "${IMAGE_REPOSITORY}@${IMAGE_DIGEST}"', self.deploy)
         self.assertIn("Referencia inmutable (digest)", self.deploy)

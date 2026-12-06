@@ -35,6 +35,14 @@ EXPECTED_TESTS = (
     "MongoOccupancyConcurrencyPersistenceTests.BajaConcurrente_DelMismoInquilino_LiberaUnaSolaVez",
     "MongoOccupancyConcurrencyPersistenceTests.SalidaYBajaConcurrentes_DelMismoInquilino_LiberanUnaSolaVez",
     "MongoOccupancyConcurrencyPersistenceTests.ReactivacionConcurrente_DelMismoInquilino_ReservaUnaSolaVez",
+    "MongoIdentityPersistenceTests.ActualizacionObsoleta_TrasSuspension_NoDebeResucitarLaCuentaEnMongo",
+    "MongoDevicesPersistenceTests.FlujoM14_DebePersistirReasignarYBorrarTokensPush",
+    "MongoVisitsPersistenceTests.M15_DebeEstarAplicadaSinEscriturasPendientes",
+    "MongoVisitsPersistenceTests.SolicitudesSimultaneasAlMismoTurnoDelArrendador_SoloUnaSeInserta",
+    "MongoVisitsPersistenceTests.Repositorio_ListaConCursorCuentaPendientesYCancelaEnCascada",
+    "MongoVisitsPersistenceTests.Validador_RechazaTurnoFueraDeRangoYActivaIncoherente",
+    "MongoVisitsPersistenceTests.Horario_GuardaYLeeDiasConAcentoAunqueLleguenEnNfd",
+    "DeleteAccountLinkedCouplesTests.EscenarioCuatroCuentasEnlazadas_ContraMongoReal_SinNulosYPermiteReRegistro",
 )
 
 
@@ -162,7 +170,7 @@ def render_report(
         "|---|---|",
         f"| Versión de MongoDB | {mongo_version} |",
         f"| Base temporal | `{database}` |",
-        f"| Inicialización M01-001 a M12-001 | {initialization or 'desconocida'} |",
+        f"| Inicialización M01-001 a M16-001 | {initialization or 'desconocida'} |",
         f"| Pruebas ejecutadas | {evidence.executed} |",
         f"| Pruebas aprobadas | {evidence.passed} |",
         f"| Pruebas fallidas | {evidence.failed} |",

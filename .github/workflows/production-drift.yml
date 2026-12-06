@@ -1,0 +1,114 @@
+name: UniHome - Production drift check (read-only)
+
+# Control manual de solo lectura. No despliega, no reinicia, no escala y no
+# modifica Azure. Compara el digest activo con el artifact `azure-cd-evidence`
+# del último deploy certificado. Si la revisión activa usa un tag mutable o un
+# digest distinto, falla y conserva el reporte para revisión humana.
+
+on:
+  workflow_dispatch:
+    inputs:
+      expected_run_id:
+        description: "Run ID del último deploy certificado (artifact azure-cd-evidence)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+
+concurrency:
+  group: production-drift-${{ github.repository }}
+  cancel-in-progress: false
+
+env:
+  AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP || 'rg-unihome-dev' }}
+  AZURE_ACR_NAME: ${{ vars.AZURE_ACR_NAME || 'acrunihomedev' }}
+  AZURE_CONTAINER_APP: ${{ vars.AZURE_CONTAINER_APP || 'unihome-api' }}
+
+jobs:
+  drift-check:
+    name: Comparar digest activo contra deploy certificado
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: azure-dev
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Autenticar con OIDC (solo lectura)
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Descargar evidencia del deploy certificado
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_RUN_ID: ${{ inputs.expected_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_RUN_ID" =~ ^[0-9]+$ ]]
+          rm -rf certified
+          gh run download "$EXPECTED_RUN_ID" \
+            --repo "$GITHUB_REPOSITORY" \
+            --name azure-cd-evidence \
+            --dir certified
+          test -f certified/azure-deploy-summary.txt
+
+      - name: Consultar estado real y detectar drift
+        run: |
+          set -euo pipefail
+          app_json="$(az containerapp show \
+            --name "$AZURE_CONTAINER_APP" \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --query '{image:properties.template.containers[0].image,revision:properties.latestRevisionName,fqdn:properties.configuration.ingress.fqdn,provisioningState:properties.provisioningState,activeRevisionsMode:properties.configuration.activeRevisionsMode,minReplicas:properties.template.scale.minReplicas,maxReplicas:properties.template.scale.maxReplicas}' \
+            -o json)"
+          actual_image="$(printf '%s' "$app_json" | jq -r '.image')"
+          actual_revision="$(printf '%s' "$app_json" | jq -r '.revision')"
+          actual_fqdn="$(printf '%s' "$app_json" | jq -r '.fqdn')"
+          if [[ "$actual_image" == *"@sha256:"* ]]; then
+            actual_digest="${actual_image##*@}"
+          else
+            image_without_registry="${actual_image#*/}"
+            repository="${image_without_registry%%:*}"
+            tag="${image_without_registry##*:}"
+            case "$tag" in
+              ""|"$image_without_registry")
+                echo "::error::No se pudo derivar el tag de la imagen activa."
+                exit 2
+                ;;
+            esac
+            actual_digest="$(az acr repository show \
+              --name "$AZURE_ACR_NAME" \
+              --image "${repository}:${tag}" \
+              --query digest -o tsv)"
+          fi
+          {
+            echo "revision=$actual_revision"
+            echo "fqdn=$actual_fqdn"
+            echo "image=$actual_image"
+            echo "digest=$actual_digest"
+            echo "scale=$(printf '%s' "$app_json" | jq -r '.minReplicas|tostring')/$(printf '%s' "$app_json" | jq -r '.maxReplicas|tostring')"
+            echo "provisioningState=$(printf '%s' "$app_json" | jq -r '.provisioningState')"
+          } | tee drift-state.txt
+          set -o pipefail
+          python3 tools/ci/production_drift.py \
+            --expected-evidence certified/azure-deploy-summary.txt \
+            --actual-image "$actual_image" \
+            --actual-digest "$actual_digest" \
+            --actual-revision "$actual_revision" \
+            | tee drift-report.txt
+
+      - name: Conservar evidencia de drift
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: production-drift-evidence
+          path: |
+            drift-state.txt
+            drift-report.txt
+            certified/azure-deploy-summary.txt
+          if-no-files-found: warn
+          retention-days: 30

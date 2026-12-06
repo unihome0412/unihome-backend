@@ -27,8 +27,18 @@ OPTIONAL = {
 # El DAST con ZAP es una validación manual de main, feature y fix del repositorio autorizado.
 # En PR/push nunca se exige; en una rama de documentación no se bloquea el gate.
 OPTIONAL_REF_PATTERNS = {
-    "dast-zap": ("refs/heads/main", "refs/heads/feature/", "refs/heads/fix/"),
-    "restler-fuzzing": ("refs/heads/main", "refs/heads/feature/", "refs/heads/fix/"),
+    "dast-zap": (
+        "refs/heads/main",
+        "refs/heads/feature/",
+        "refs/heads/fix/",
+        "refs/heads/ci/",
+    ),
+    "restler-fuzzing": (
+        "refs/heads/main",
+        "refs/heads/feature/",
+        "refs/heads/fix/",
+        "refs/heads/ci/",
+    ),
 }
 
 # En el dispatch dedicado solo se exige MongoDB entre los jobs manuales; el
@@ -102,10 +112,10 @@ def make_report(
         "- `skipped` NO equivale a una prueba aprobada.",
         f"- DAST ZAP manual: **{'obligatorio' if 'dast-zap' in required else 'no exigido'}** "
         "(solo `workflow_dispatch` con `UNIHOME_ENABLE_ZAP=true` desde `main`, "
-        "`feature/*` o `fix/*` del repositorio autorizado).",
+        "`feature/*`, `fix/*` o `ci/*` del repositorio autorizado).",
         f"- RESTler manual: **{'obligatorio' if 'restler-fuzzing' in required else 'no exigido'}** "
         "(solo `workflow_dispatch` con `UNIHOME_ENABLE_RESTLER=true` desde `main`, "
-        "`feature/*` o `fix/*` del repositorio autorizado).",
+        "`feature/*`, `fix/*` o `ci/*` del repositorio autorizado).",
         f"- Cloudinary real: **{'obligatorio' if 'cloudinary-integration' in required else 'no exigido'}** "
         "(solo `workflow_dispatch`, environment protegido y credenciales dedicadas).",
         "",

@@ -167,6 +167,15 @@ class GateTests(unittest.TestCase):
         self.assertEqual([], issues)
         self.assertIn("dast-zap", required)
 
+    def test_dast_manual_ci_success_cumple(self):
+        needs = self._base_needs()
+        needs["dast-zap"] = {"result": "success"}
+        required, issues = evaluate(
+            needs, True, {"UNIHOME_ENABLE_ZAP": "true"},
+            "workflow_dispatch", "refs/heads/ci/final-devsecops-hardening")
+        self.assertEqual([], issues)
+        self.assertIn("dast-zap", required)
+
     def test_dast_manual_feature_skipped_bloquea(self):
         needs = self._base_needs()
         needs["dast-zap"] = {"result": "skipped"}
@@ -390,6 +399,8 @@ class GateTests(unittest.TestCase):
             self.assertIn("startsWith(github.ref, 'refs/heads/fix/')", block)
             self.assertIn(
                 "startsWith(github.ref, 'refs/heads/feature/')", block)
+            self.assertIn(
+                "startsWith(github.ref, 'refs/heads/ci/')", block)
             self.assertIn("github.ref == 'refs/heads/main'", block)
             self.assertIn(
                 "github.event.inputs.run_mongo_only != 'true'", block)
@@ -569,7 +580,7 @@ class GateTests(unittest.TestCase):
             "workflow_dispatch",
             "refs/heads/fix/sprint-01-hardening",
         )
-        expected = "`main`, `feature/*` o `fix/*` del repositorio autorizado"
+        expected = "`main`, `feature/*`, `fix/*` o `ci/*` del repositorio autorizado"
         self.assertEqual(2, report.count(expected))
 
 if __name__ == '__main__':

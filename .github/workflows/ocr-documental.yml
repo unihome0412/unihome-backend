@@ -57,6 +57,43 @@ jobs:
             --filter "FullyQualifiedName~RealOcrTests|FullyQualifiedName~RealScannedPdfTests" \
             --logger "trx;LogFileName=real-ocr-unit.trx" \
             --results-directory TestResults/ocr
+      - name: Prueba de timeout OCR en Unix (si existe en el SHA)
+        # La sesión A integra OcrSecurityTests.TimeoutOcrEnUnix... en su rama.
+        # Si aún no está en este SHA se declara PENDIENTE de forma visible; si
+        # está, se exige 1 ejecutada, 0 omitidas y 0 fallidas.
+        run: |
+          set -euo pipefail
+          if grep -R "TimeoutOcrEnUnix_MataElProcesoYNoDejaTemporales" \
+            tests/UniHome.UnitTests > /dev/null; then
+            dotnet test tests/UniHome.UnitTests/UniHome.UnitTests.csproj \
+              --configuration Release --no-build --no-restore \
+              --filter "FullyQualifiedName~TimeoutOcrEnUnix_MataElProcesoYNoDejaTemporales" \
+              --logger "trx;LogFileName=real-ocr-timeout.trx" \
+              --results-directory TestResults/ocr
+            python3 - <<'PY'
+          import glob
+          import sys
+          import xml.etree.ElementTree as ET
+
+          files = glob.glob("TestResults/ocr/real-ocr-timeout.trx")
+          if not files:
+              raise SystemExit("No se generó el TRX de timeout OCR.")
+          executed = skipped = failed = 0
+          for path in files:
+              counters = ET.parse(path).getroot().find(".//Counters")
+              if counters is None:
+                  raise SystemExit(f"Sin contadores en {path}")
+              executed += int(counters.attrib.get("executed", "0"))
+              skipped += int(counters.attrib.get("notExecuted", "0"))
+              failed += int(counters.attrib.get("failed", "0"))
+          print(f"Timeout OCR: ejecutadas={executed} omitidas={skipped} fallidas={failed}")
+          if executed != 1 or skipped != 0 or failed != 0:
+              raise SystemExit("El timeout OCR no se ejecutó exactamente una vez sin omisiones.")
+          PY
+          else
+            echo "::error::TimeoutOcrEnUnix_MataElProcesoYNoDejaTemporales no está en el SHA integrado; el candidato debe incluir la prueba de la sesión A."
+            exit 1
+          fi
       - name: Prueba end-to-end real de OCR
         run: |
           dotnet test tests/UniHome.IntegrationTests/UniHome.IntegrationTests.csproj \
