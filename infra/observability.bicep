@@ -349,6 +349,51 @@ resource dependencyAlert 'Microsoft.Insights/scheduledQueryRules@2021-08-01' = {
   }
 }
 
+
+var logAnalyticsReaderRoleId = subscriptionResourceId(
+  'Microsoft.Authorization/roleDefinitions',
+  '73c42c96-874c-492b-b04d-ab87d138a893')
+
+resource unhealthyReplicasLogReader 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(workspace.id, unhealthyReplicasAlert.id, 'log-reader')
+  scope: workspace
+  properties: {
+    principalId: unhealthyReplicasAlert.identity.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: logAnalyticsReaderRoleId
+  }
+}
+
+resource http5xxLogReader 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(workspace.id, http5xxAlert.id, 'log-reader')
+  scope: workspace
+  properties: {
+    principalId: http5xxAlert.identity.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: logAnalyticsReaderRoleId
+  }
+}
+
+resource latencyLogReader 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(workspace.id, latencyAlert.id, 'log-reader')
+  scope: workspace
+  properties: {
+    principalId: latencyAlert.identity.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: logAnalyticsReaderRoleId
+  }
+}
+
+resource dependencyLogReader 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(workspace.id, dependencyAlert.id, 'log-reader')
+  scope: workspace
+  properties: {
+    principalId: dependencyAlert.identity.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: logAnalyticsReaderRoleId
+  }
+}
+
 output actionGroupId string = actionGroup.id
 output monitoredContainerAppId string = containerApp.id
 output workspaceId string = workspace.id

@@ -15,9 +15,9 @@ WORKFLOW = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8
 
 
 class ReplicaBicepTests(unittest.TestCase):
-    def test_objetivo_dos_replicas_en_bicep(self):
-        self.assertIn("param minReplicas int = 2", BICEP)
-        self.assertIn("param maxReplicas int = 2", BICEP)
+    def test_estado_inicial_una_replica_en_bicep(self):
+        self.assertIn("param minReplicas int = 1", BICEP)
+        self.assertIn("param maxReplicas int = 1", BICEP)
 
     def test_conserva_cpu_memoria_ingress_probes_e_identidad(self):
         self.assertIn("param containerCpuCores string = '0.25'", BICEP)
@@ -47,9 +47,9 @@ class ReplicaBicepTests(unittest.TestCase):
             PARAMS["parameters"]["containerAppSecretValues"]["value"]["dataProtectionKeyEncryptionKey"],
         )
 
-    def test_parametros_de_ejemplo_fijan_dos_replicas(self):
-        self.assertEqual(2, PARAMS["parameters"]["minReplicas"]["value"])
-        self.assertEqual(2, PARAMS["parameters"]["maxReplicas"]["value"])
+    def test_parametros_de_ejemplo_fijan_estado_inicial_de_una_replica(self):
+        self.assertEqual(1, PARAMS["parameters"]["minReplicas"]["value"])
+        self.assertEqual(1, PARAMS["parameters"]["maxReplicas"]["value"])
 
     def test_bicep_no_contiene_valores_de_secretos_reales(self):
         self.assertNotIn("Password=", BICEP)
@@ -184,6 +184,13 @@ class ObservabilityBicepTests(unittest.TestCase):
         self.assertIn("metricName: 'Replicas'", OBS)
         # El runbook debe pasar expectedReplicas=2 después de H.
         self.assertIn("LessThan", OBS)
+
+    def test_alertas_de_log_tienen_identidad_y_lectura_del_workspace(self):
+        self.assertEqual(4, OBS.count("identity: {"))
+        self.assertEqual(4, OBS.count("type: 'SystemAssigned'"))
+        self.assertEqual(4, OBS.count("'Microsoft.Authorization/roleAssignments@2022-04-01'"))
+        self.assertIn("73c42c96-874c-492b-b04d-ab87d138a893", OBS)
+        self.assertEqual(4, OBS.count("roleDefinitionId: logAnalyticsReaderRoleId"))
 
 
 if __name__ == "__main__":

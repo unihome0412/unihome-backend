@@ -621,6 +621,46 @@ desde Google Play siguen **pendientes de validación final**, por decisión
 expresa del usuario. No se modificó el repositorio móvil. La matriz de los
 contratos afectados está en `docs/paquete-b-compatibilidad-android.md`.
 
+## Cierre prepublicación local (2026-12-06)
+
+El propietario suspendió toda publicación remota hasta terminar la
+implementación y las simulaciones locales. El trabajo se hizo exclusivamente en
+Git local, sin commits, push, PR, workflows, ACR, Azure ni servicios
+productivos.
+
+- SHA base publicado y certificado: `c74b7e3cf92212046e657185fe04c30bcb1b655f`;
+  PR #103 `CLEAN`, CI 16/0/7, SonarCloud 81.7% y Security A.
+- Se separó la certificación OCI del despliegue en
+  `.github/workflows/oci-certification.yml`: dispatch manual, gate humano,
+  evidencia CI exacta, publicación ACR por SHA, firma/atestación Cosign por
+  digest y verificación OIDC; no modifica Container Apps.
+- `ci.yml` incorpora `manual_controls` para elegir Mongo/Stryker/ZAP/RESTler/
+  Cloudinary sin depender de variables globales. El CD ya no construye,
+  publica ni firma: se autentica con OIDC, hace `az acr login` solo para leer
+  ACR, consume `oci-certification-evidence`, verifica firma, atestaciones, SHA
+  y digest, y actualiza Container Apps por digest. La ruta legada
+  build+push+sign quedó eliminada.
+- La separación de identidades RBAC entre certificación (`AcrPush`) y
+  promoción (`Container Apps Contributor` + lectura ACR) sigue pendiente de
+  autorización remota.
+- `infra/main.bicep` vuelve al estado inicial de una réplica; el cambio a 2/2
+  sigue siendo un acto humano independiente con el runbook H.
+- Observabilidad: identidades administradas y `Log Analytics Reader` acotado
+  para las cuatro reglas de consulta; no desplegada.
+- M16-001 se aplicó y verificó de forma idempotente en MongoDB 8.0.37 local
+  (puerto 27018, base sintética). Data Protection end-to-end en Azure sigue
+  pendiente.
+- S04 se completó con dos procesos, escritura/lectura de estado persistido,
+  sesiones compartidas, caída de una instancia y recuperación: PASS_REAL_LOCAL.
+  Las 11 ForwardedHeadersTests y las 23 pruebas Mongo se ejecutaron juntas en
+  una integración local de 585 aprobadas/1 omitida. Simulaciones: 15/15 con
+  evidencia (9 PASS_REAL_LOCAL, 5 PASS_SIMULACION, 1 PASS_ESTATICO). No se
+  incrementó la puntuación acreditada: 82% respaldado y 94% condicionado.
+- Reconciliación productiva: no se recuperó código fuente del tag/digest
+  activo; `SHA_PRODUCTIVO=NV`. Presupuesto de dos réplicas insuficiente.
+- Evidencia completa: `docs/cierre-final-prepublicacion.md` y
+  `docs/cierre-final-simulaciones.md`. No hubo cambios remotos.
+
 ## Dónde mirar para más contexto
 
 - Decisiones de producto/seguridad abiertas: `DEC-09`, `DEC-10`, `ADR-005`

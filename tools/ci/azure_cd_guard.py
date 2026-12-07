@@ -12,17 +12,7 @@ from typing import Iterable
 
 _DIGEST_PATTERN = re.compile(r"^sha256:[0-9a-f]{64}$")
 
-DEPLOY_JOB_DEPENDENCIES = (
-    "detect-changes",
-    "build-test",
-    "contract-test",
-    "docker-build",
-    "container-lint",
-    "container-scan",
-    "container-smoke",
-    "pr-quality-gate",
-    "hardening-report",
-)
+DEPLOY_JOB_DEPENDENCIES = ("detect-changes",)
 
 HEALTHY_RUNNING_STATES = frozenset({"Running", "RunningAtMaxScale"})
 TERMINAL_UNHEALTHY_RUNNING_STATES = frozenset(
@@ -77,6 +67,58 @@ def deploy_allowed(
         if needs.get(job) != "success":
             return DeployDecision(False, f"{job} no está en success")
     return DeployDecision(True, "autorización y gates completos")
+
+
+
+
+@dataclass(frozen=True)
+class CertifiedPromotionDecision:
+    allowed: bool
+    reason: str
+
+
+def certified_promotion_allowed(
+    *,
+    event_name: str,
+    ref: str,
+    deploy_input: bool,
+    enabled: bool,
+    cosign_enabled: bool,
+    certified_sha: str,
+    certified_digest: str,
+    certification_run_id: str,
+    confirm_promote: str,
+    certification_ready: bool,
+    evidence_ok: bool,
+    cancelled: bool = False,
+) -> CertifiedPromotionDecision:
+    """El CD solo promueve una imagen ya certificada y verificable."""
+    if cancelled:
+        return CertifiedPromotionDecision(False, "la ejecución fue cancelada")
+    if event_name != "workflow_dispatch":
+        return CertifiedPromotionDecision(False, "solo workflow_dispatch")
+    if ref != "refs/heads/main":
+        return CertifiedPromotionDecision(False, "solo desde main")
+    if deploy_input is not True:
+        return CertifiedPromotionDecision(False, "falta deploy_to_azure=true")
+    if enabled is not True:
+        return CertifiedPromotionDecision(False, "CD no habilitado")
+    if cosign_enabled is not True:
+        return CertifiedPromotionDecision(False, "firma OCI no habilitada")
+    if not re.fullmatch(r"[0-9a-f]{40}", certified_sha or ""):
+        return CertifiedPromotionDecision(False, "SHA certificado inválido")
+    if not _DIGEST_PATTERN.fullmatch(certified_digest or ""):
+        return CertifiedPromotionDecision(False, "digest certificado inválido")
+    if not str(certification_run_id or "").isdigit():
+        return CertifiedPromotionDecision(False, "run de certificación inválido")
+    expected = f"PROMOTE_{certified_sha[:12]}"
+    if confirm_promote != expected:
+        return CertifiedPromotionDecision(False, "confirmación humana inválida")
+    if not certification_ready:
+        return CertifiedPromotionDecision(False, "certificación OCI no aprobada")
+    if not evidence_ok:
+        return CertifiedPromotionDecision(False, "evidencia OCI incompleta")
+    return CertifiedPromotionDecision(True, "imagen certificada y autorizada")
 
 
 @dataclass(frozen=True)

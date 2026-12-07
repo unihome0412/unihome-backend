@@ -1,0 +1,293 @@
+name: UniHome - OCI Certification (manual, no deployment)
+
+# Certificación OCI independiente del despliegue. Reutiliza la evidencia de un
+# run CI manual exitoso (imagen, scan, SBOM, pruebas y contratos), publica la
+# imagen candidata en ACR mediante confirmación humana y la firma por digest.
+# No modifica Container Apps ni ejecuta comandos de despliegue.
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: "Run ID del CI manual exitoso que certificó el SHA"
+        required: true
+        type: string
+      expected_sha:
+        description: "SHA exacto de 40 hex que debe coincidir con la imagen"
+        required: true
+        type: string
+      confirm_publish:
+        description: "Escribe PUBLISH_OCI_<primeros 12 hex del SHA>"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: oci-certification-${{ inputs.expected_sha }}
+  cancel-in-progress: false
+
+env:
+  ACR_NAME: acrunihomedev
+  ACR_LOGIN_SERVER: acrunihomedev.azurecr.io
+  IMAGE_REPOSITORY: unihome-api
+  COSIGN_VERSION: v2.6.6
+
+jobs:
+  guard:
+    name: Guard de evidencia y autorización
+    if: ${{ github.repository == 'unihome0412/unihome-backend' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Validar inputs y confirmación humana
+        env:
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          CONFIRM_PUBLISH: ${{ inputs.confirm_publish }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          expected="PUBLISH_OCI_${EXPECTED_SHA:0:12}"
+          [ "$CONFIRM_PUBLISH" = "$expected" ] || {
+            echo "::error::Confirmación inválida. Se esperaba $expected."
+            exit 1
+          }
+
+      - name: Verificar run CI exacto
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: |
+          set -euo pipefail
+          run_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID")"
+          [ "$(jq -r '.name' <<<"$run_json")" = "UniHome CI/CD - DevSecOps" ]
+          [ "$(jq -r '.event' <<<"$run_json")" = "workflow_dispatch" ]
+          [ "$(jq -r '.head_sha' <<<"$run_json")" = "$EXPECTED_SHA" ]
+          [ "$(jq -r '.conclusion' <<<"$run_json")" = "success" ]
+
+          jobs_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/jobs?per_page=100")"
+          for name in \
+            "Build, formato y pruebas (.NET 10)" \
+            "Contract Test (OpenAPI)" \
+            "Docker Build (sin push ni Azure)" \
+            "Container Scan (Trivy)" \
+            "Semgrep SAST" \
+            "Gitleaks - historial completo"; do
+            jq -e --arg name "$name" \
+              '.jobs[] | select(.name == $name and .conclusion == "success")' \
+              <<<"$jobs_json" > /dev/null
+          done
+
+          artifacts_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/artifacts?per_page=100")"
+          for name in ci-container-image trivy-container-scan test-results openapi-contract-tests; do
+            jq -e --arg name "$name" \
+              '.artifacts[] | select(.name == $name and .expired == false)' \
+              <<<"$artifacts_json" > /dev/null
+          done
+
+  certify:
+    name: Publicar y firmar por digest
+    needs: guard
+    environment: azure-dev
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.expected_sha }}
+          persist-credentials: false
+
+      - name: Descargar evidencia del run CI exacto
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p ci-evidence
+          gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name ci-container-image --dir ci-evidence/image
+          gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name trivy-container-scan --dir ci-evidence/scan
+          gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name test-results --dir ci-evidence/tests
+          gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name openapi-contract-tests --dir ci-evidence/contracts
+
+      - name: Verificar SHA, pruebas, contratos e identidad del artefacto
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: |
+          set -euo pipefail
+          cmp ci-evidence/image/image-identity.json ci-evidence/scan/image-identity.json
+          cp ci-evidence/image/unihome-ci.tar .
+          cp ci-evidence/image/unihome-ci.tar.sha256 .
+          cp ci-evidence/image/image-identity.json .
+          mkdir -p reports
+          cp ci-evidence/scan/reports/trivy.json reports/trivy.json
+          cp ci-evidence/scan/reports/sbom.cdx.json reports/sbom.cdx.json
+          cp ci-evidence/scan/reports/sbom.cdx.json.sha256 reports/sbom.cdx.json.sha256
+          python3 tools/ci/supply_chain.py verify
+          python3 - <<'PY'
+          import glob
+          import json
+          import os
+          import xml.etree.ElementTree as ET
+
+          expected = os.environ["EXPECTED_SHA"]
+          identity = json.load(open("image-identity.json", encoding="utf-8"))
+          assert identity["commit"] == expected, "La imagen no corresponde al SHA"
+          assert identity["schema_version"] == 2
+          assert len(identity["rootfs_diff_ids"]) > 0
+
+          ns = "{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}"
+          unit_integration = []
+          for path in glob.glob("ci-evidence/tests/**/*.trx", recursive=True):
+              root = ET.parse(path).getroot()
+              unit_integration.extend(
+                  node.attrib.get("outcome", "")
+                  for node in root.findall(f".//{ns}UnitTestResult")
+              )
+          assert len(unit_integration) >= 2000, "Faltan resultados .NET"
+          assert all(item in {"Passed", "NotExecuted"} for item in unit_integration)
+          assert any(item == "Passed" for item in unit_integration)
+
+          contract_results = []
+          for path in glob.glob("ci-evidence/contracts/**/*.trx", recursive=True):
+              root = ET.parse(path).getroot()
+              contract_results.extend(
+                  node.attrib.get("outcome", "")
+                  for node in root.findall(f".//{ns}UnitTestResult")
+              )
+          assert len(contract_results) == 66, "Los contratos no son 66"
+          assert all(item == "Passed" for item in contract_results)
+          print("SHA, pruebas, contratos e identidad verificados.")
+          PY
+
+      - name: Autenticar con OIDC (sin credenciales persistentes)
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Publicar candidato por digest verificado
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: |
+          set -euo pipefail
+          docker load --input unihome-ci.tar
+          loaded_id="$(docker inspect --format '{{.Id}}' "unihome-ci:${EXPECTED_SHA:0:12}")"
+          certified_engine_id="$(jq -r '.docker_engine_id' image-identity.json)"
+          certified_index_digest="$(jq -r '.oci_index_digest' image-identity.json)"
+          certified_config_digest="$(jq -r '.oci_config_digest' image-identity.json)"
+          case "$loaded_id" in
+            "$certified_engine_id"|"$certified_index_digest"|"$certified_config_digest") ;;
+            *) echo "::error::Identidad de imagen cargada desconocida."; exit 1 ;;
+          esac
+
+          image="${ACR_LOGIN_SERVER}/${IMAGE_REPOSITORY}:sha-${EXPECTED_SHA}"
+          docker tag "unihome-ci:${EXPECTED_SHA:0:12}" "$image"
+          az acr login --name "$ACR_NAME"
+          push_output="$(docker push "$image" 2>&1)"
+          printf '%s\n' "$push_output"
+          image_digest="$(printf '%s\n' "$push_output" \
+            | sed -n 's/.*digest: \(sha256:[0-9a-f]*\).*/\1/p' \
+            | tail -n 1)"
+          [ -n "$image_digest" ]
+          remote_digest="$(az acr repository show \
+            --name "$ACR_NAME" \
+            --image "${IMAGE_REPOSITORY}:sha-${EXPECTED_SHA}" \
+            --query digest -o tsv)"
+          [ "$remote_digest" = "$image_digest" ] || {
+            echo "::error::El digest remoto no coincide con el publicado."
+            exit 1
+          }
+          {
+            echo "IMAGE_REFERENCE=${ACR_LOGIN_SERVER}/${IMAGE_REPOSITORY}@${image_digest}"
+            echo "IMAGE_DIGEST=${image_digest}"
+          } >> "$GITHUB_ENV"
+
+      - name: Instalar Cosign fijado
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
+
+      - name: Firmar y atestar el digest verificado (keyless OIDC)
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: |
+          set -euo pipefail
+          test -n "${IMAGE_REFERENCE:-}"
+          test -n "${IMAGE_DIGEST:-}"
+          test -f reports/sbom.cdx.json
+          python3 tools/ci/image_signing.py provenance \
+            --repository "${ACR_LOGIN_SERVER}/${IMAGE_REPOSITORY}" \
+            --digest "$IMAGE_DIGEST" \
+            --commit "$EXPECTED_SHA" \
+            --run-id "$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --workflow-ref "$GITHUB_WORKFLOW_REF" \
+            --started-on "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          # Firma keyless OIDC: no hay clave privada persistente.
+          cosign sign --yes "$IMAGE_REFERENCE"
+          cosign attest --yes --type slsaprovenance \
+            --predicate provenance.json "$IMAGE_REFERENCE"
+          cosign attest --yes --type cyclonedx \
+            --predicate reports/sbom.cdx.json "$IMAGE_REFERENCE"
+          cosign tree "$IMAGE_REFERENCE" | tee cosign-tree.txt
+
+      - name: Verificar firma, identidad OIDC y atestaciones
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: |
+          set -euo pipefail
+          CERTIFICATE_IDENTITY="https://github.com/${GITHUB_WORKFLOW_REF}"
+          OIDC_ISSUER='https://token.actions.githubusercontent.com'
+          cosign verify \
+            --certificate-identity "$CERTIFICATE_IDENTITY" \
+            --certificate-oidc-issuer "$OIDC_ISSUER" \
+            --output json "$IMAGE_REFERENCE" > cosign-verify.json
+          cosign verify-attestation --type slsaprovenance \
+            --certificate-identity "$CERTIFICATE_IDENTITY" \
+            --certificate-oidc-issuer "$OIDC_ISSUER" \
+            --output json "$IMAGE_REFERENCE" > cosign-provenance.json
+          cosign verify-attestation --type cyclonedx \
+            --certificate-identity "$CERTIFICATE_IDENTITY" \
+            --certificate-oidc-issuer "$OIDC_ISSUER" \
+            --output json "$IMAGE_REFERENCE" > cosign-sbom.json
+          python3 tools/ci/image_signing.py verify \
+            --repository "${ACR_LOGIN_SERVER}/${IMAGE_REPOSITORY}" \
+            --digest "$IMAGE_DIGEST" \
+            --commit "$EXPECTED_SHA" \
+            --run-id "$GITHUB_RUN_ID" \
+            --workflow-ref "$GITHUB_WORKFLOW_REF"
+
+      - name: Conservar evidencia de certificación
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: oci-certification-evidence
+          path: |
+            provenance.json
+            cosign-verify.json
+            cosign-provenance.json
+            cosign-sbom.json
+            cosign-tree.txt
+            image-identity.json
+            reports/trivy.json
+            reports/sbom.cdx.json
+            reports/sbom.cdx.json.sha256
+          if-no-files-found: warn
+          retention-days: 30

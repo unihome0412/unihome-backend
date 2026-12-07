@@ -10,7 +10,7 @@ from azure_cd_guard import (
     cancel_in_progress,
     cancellation_limits,
     concurrency_key,
-    deploy_allowed,
+    certified_promotion_allowed,
     loaded_image_allowed,
     promotion_allowed,
     recovery_actions,
@@ -47,17 +47,50 @@ class AzureCdWorkflowTests(unittest.TestCase):
             deploy_key,
             concurrency_key("workflow_dispatch", "refs/heads/main", True))
 
-    def test_deploy_solo_es_manual_desde_main_con_todas_las_autorizaciones(self):
+    def test_deploy_solo_es_manual_desde_main_con_autorizaciones_certificadas(self):
         self.assertIn("if: ${{ !cancelled() &&", self.deploy)
         self.assertIn("github.event_name == 'workflow_dispatch'", self.deploy)
         self.assertIn("github.ref == 'refs/heads/main'", self.deploy)
         self.assertIn("inputs.deploy_to_azure == true", self.deploy)
         self.assertIn("vars.UNIHOME_ENABLE_AZURE_CD == 'true'", self.deploy)
-        self.assertIn("needs.detect-changes.outputs.code == 'true'", self.deploy)
-        for job in DEPLOY_JOB_DEPENDENCIES:
-            self.assertIn(job, self.deploy)
-            if job != "detect-changes":
-                self.assertIn(f"needs.{job}.result == 'success'", self.deploy)
+        self.assertIn("vars.UNIHOME_ENABLE_COSIGN == 'true'", self.deploy)
+        self.assertIn("inputs.certified_sha != ''", self.deploy)
+        self.assertIn("inputs.certified_digest != ''", self.deploy)
+        self.assertIn("inputs.certification_run_id != ''", self.deploy)
+        self.assertIn("inputs.confirm_promote != ''", self.deploy)
+
+    def test_no_reconstruye_publica_ni_firma(self):
+        for forbidden in (
+            "docker build",
+            "docker push",
+            "cosign sign",
+            "cosign attest",
+            "supply_chain.py create",
+        ):
+            self.assertNotIn(forbidden, self.deploy)
+        # Solo se autentica lectura de ACR para que Cosign pueda verificar;
+        # no se publica ni se firma desde el CD.
+        self.assertIn("Autenticar lectura de ACR", self.deploy)
+        self.assertIn('az acr login --name "$AZURE_ACR_NAME"', self.deploy)
+        self.assertIn("fetch-depth: 0", self.deploy)
+        self.assertIn("cosign verify", self.deploy)
+        self.assertIn("cosign verify-attestation", self.deploy)
+        self.assertIn("image_signing.py verify", self.deploy)
+
+    def test_consume_certificacion_oci_exacta(self):
+        for token in (
+            "CERTIFICATION_RUN_ID",
+            "UniHome - OCI Certification (manual, no deployment)",
+            "oci-certification-evidence",
+            "certified/image-identity.json",
+            "certified/provenance.json",
+            "certified/cosign-verify.json",
+            "CERTIFIED_SHA",
+            "CERTIFIED_DIGEST",
+            "git merge-base --is-ancestor",
+            "az acr manifest show-metadata",
+        ):
+            self.assertIn(token, self.deploy)
 
     def test_deploy_tiene_oidc_environment_y_permisos_minimos(self):
         self.assertIn("environment: azure-dev", self.deploy)
@@ -66,32 +99,28 @@ class AzureCdWorkflowTests(unittest.TestCase):
         self.assertIn("actions: read", self.deploy)
         self.assertNotIn("client-secret", self.deploy)
 
-    def test_descarga_artifact_esta_fijada_por_sha(self):
-        self.assertIn(
-            "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-            self.workflow)
-        self.assertNotIn("actions/download-artifact@v4", self.workflow)
-
     def test_trazabilidad_y_rollback_estan_presentes(self):
-        self.assertIn("IMAGE_DIGEST", self.deploy)
-        self.assertIn("digest: \\(sha256:[0-9a-f]*\\)", self.deploy)
-        self.assertIn("PREVIOUS_FQDN", self.deploy)
-        self.assertIn("properties.runningState", self.deploy)
-        self.assertIn("properties.healthState", self.deploy)
-        self.assertIn("RunningAtMaxScale", self.deploy)
-        self.assertIn("Failed|Stopped|Degraded|Unknown", self.deploy)
-        self.assertIn("activeRevisionsMode", self.deploy)
-        self.assertIn("trap on_exit EXIT", self.deploy)
-        self.assertIn("PREVIOUS_IMAGE", self.deploy)
-        self.assertIn("rollback()", self.deploy)
-        self.assertIn("previous_state", self.deploy)
-        self.assertIn("previous_healthy", self.deploy)
-        self.assertIn("revision_health", self.deploy)
-        self.assertIn("rollback_health", self.deploy)
-        self.assertIn("Rollback verificado", self.deploy)
+        for token in (
+            "IMAGE_DIGEST",
+            "PREVIOUS_FQDN",
+            "properties.runningState",
+            "properties.healthState",
+            "RunningAtMaxScale",
+            "Failed|Stopped|Degraded|Unknown",
+            "activeRevisionsMode",
+            "trap on_exit EXIT",
+            "PREVIOUS_IMAGE",
+            "rollback()",
+            "previous_state",
+            "previous_healthy",
+            "revision_health",
+            "rollback_health",
+            "Rollback verificado",
+        ):
+            self.assertIn(token, self.deploy)
 
     def test_promocion_bloquea_tag_mutable_sin_afectar_ci(self):
-        self.assertIn("Bloquear promoción si la revisión activa usa tag mutable", self.deploy)
+        self.assertIn("Verificar digest remoto y bloquear tag mutable", self.deploy)
         self.assertIn("Drift productivo: la revisión activa usa la imagen mutable", self.deploy)
         self.assertIn('[[ "$current_image" != *"@sha256:"* ]]', self.deploy)
         self.assertNotIn("continue-on-error", self.deploy)
@@ -112,103 +141,69 @@ class AzureCdWorkflowTests(unittest.TestCase):
         self.assertNotIn("--min-replicas", self.deploy)
         self.assertNotIn("--max-replicas", self.deploy)
 
-    def test_promocion_usa_digest_inmutable_no_solo_el_tag(self):
+    def test_promocion_usa_digest_certificado(self):
         self.assertIn('--image "${IMAGE_REPOSITORY}@${IMAGE_DIGEST}"', self.deploy)
-        self.assertIn("Referencia inmutable (digest)", self.deploy)
+        self.assertIn("Referencia certificada (digest)", self.deploy)
         self.assertIn("az acr manifest show-metadata", self.deploy)
-        self.assertIn('if [ "$remote_digest" != "$image_digest" ]', self.deploy)
+        self.assertIn('if [ "$remote_digest" != "$CERTIFIED_DIGEST" ]', self.deploy)
         self.assertIn(
             'if [ "$recorded_image" != "${IMAGE_REPOSITORY}@${IMAGE_DIGEST}" ]',
             self.deploy)
         self.assertIn("image_reference=", self.deploy)
 
-    def test_identidad_escaneo_y_sbom_bloquean_publicacion(self):
-        self.assertIn("name: trivy-container-scan", self.deploy)
-        self.assertIn("cmp image-identity.json certified-scan/image-identity.json", self.deploy)
-        self.assertIn("cp certified-scan/reports/sbom.cdx.json.sha256", self.deploy)
-        self.assertIn("python3 tools/ci/supply_chain.py verify", self.deploy)
-        self.assertIn("La imagen cargada no coincide con la imagen escaneada", self.deploy)
-        self.assertIn("certified_engine_id=\"$(jq -r '.docker_engine_id'", self.deploy)
-        self.assertIn("certified_index_digest=\"$(jq -r '.oci_index_digest'", self.deploy)
-        self.assertIn("certified_config_digest=\"$(jq -r '.oci_config_digest'", self.deploy)
-        self.assertIn('case "$loaded_engine_id" in', self.deploy)
-        self.assertIn("Identidad de imagen cargada desconocida", self.deploy)
-        self.assertIn("certified_layers=\"$(jq -c '.rootfs_diff_ids'", self.deploy)
-        self.assertNotIn("docker build", self.deploy)
 
+class CertifiedPromotionGuardTests(unittest.TestCase):
+    SHA = "a" * 40
+    DIGEST = "sha256:" + "b" * 64
 
-class DeployGuardTests(unittest.TestCase):
-    def setUp(self):
-        self.needs = {job: "success" for job in DEPLOY_JOB_DEPENDENCIES}
+    def _decide(self, **overrides):
+        values = {
+            "event_name": "workflow_dispatch",
+            "ref": "refs/heads/main",
+            "deploy_input": True,
+            "enabled": True,
+            "cosign_enabled": True,
+            "certified_sha": self.SHA,
+            "certified_digest": self.DIGEST,
+            "certification_run_id": "123",
+            "confirm_promote": "PROMOTE_" + self.SHA[:12],
+            "certification_ready": True,
+            "evidence_ok": True,
+        }
+        values.update(overrides)
+        return certified_promotion_allowed(**values)
 
-    def test_pr_y_push_nunca_autorizan(self):
-        self.assertFalse(deploy_allowed(
-            event_name="pull_request", ref="refs/heads/main", deploy_input=False,
-            enabled=True, code_changed=True, needs=self.needs).allowed)
-        self.assertFalse(deploy_allowed(
-            event_name="push", ref="refs/heads/main", deploy_input=True,
-            enabled=True, code_changed=True, needs=self.needs).allowed)
+    def test_certificacion_completa_autoriza(self):
+        self.assertTrue(self._decide().allowed)
 
-    def test_manual_completo_autoriza(self):
-        decision = deploy_allowed(
-            event_name="workflow_dispatch", ref="refs/heads/main",
-            deploy_input=True, enabled=True, code_changed=True, needs=self.needs)
-        self.assertTrue(decision.allowed)
+    def test_rechaza_pr_push_rama_no_main_y_falta_input(self):
+        for value in (
+            {"event_name": "pull_request"},
+            {"event_name": "push"},
+            {"ref": "refs/heads/feature/x"},
+            {"deploy_input": False},
+        ):
+            with self.subTest(value=value):
+                self.assertFalse(self._decide(**value).allowed)
 
-    def test_manual_sin_input_variable_o_gate_no_autoriza(self):
-        cases = (
-            dict(deploy_input=False, enabled=True, code_changed=True),
-            dict(deploy_input=True, enabled=False, code_changed=True),
-            dict(deploy_input=True, enabled=True, code_changed=False),
-        )
-        for case in cases:
-            self.assertFalse(deploy_allowed(
-                event_name="workflow_dispatch", ref="refs/heads/main",
-                needs=self.needs, **case).allowed)
+    def test_rechaza_sin_cosign_y_sin_evidencia(self):
+        for value in (
+            {"cosign_enabled": False},
+            {"certification_ready": False},
+            {"evidence_ok": False},
+        ):
+            with self.subTest(value=value):
+                self.assertFalse(self._decide(**value).allowed)
 
-    def test_un_gate_fallido_bloquea(self):
-        needs = dict(self.needs)
-        needs["hardening-report"] = "skipped"
-        self.assertFalse(deploy_allowed(
-            event_name="workflow_dispatch", ref="refs/heads/main",
-            deploy_input=True, enabled=True, code_changed=True, needs=needs).allowed)
-
-    def test_cualquier_job_obligatorio_skipped_bloquea(self):
-        for job in DEPLOY_JOB_DEPENDENCIES:
-            needs = dict(self.needs)
-            needs[job] = "skipped"
-            self.assertFalse(deploy_allowed(
-                event_name="workflow_dispatch", ref="refs/heads/main",
-                deploy_input=True, enabled=True, code_changed=True,
-                needs=needs).allowed, job)
-
-    def test_quality_gate_fallido_bloquea(self):
-        needs = dict(self.needs)
-        needs["pr-quality-gate"] = "failure"
-        self.assertFalse(deploy_allowed(
-            event_name="workflow_dispatch", ref="refs/heads/main",
-            deploy_input=True, enabled=True, code_changed=True, needs=needs).allowed)
-
-    def test_cancelacion_bloquea(self):
-        self.assertFalse(deploy_allowed(
-            event_name="workflow_dispatch", ref="refs/heads/main",
-            deploy_input=True, enabled=True, code_changed=True,
-            needs=self.needs, cancelled=True).allowed)
-
-    def test_pact_optional_skipped_no_bloquea_si_obligatorios_ok(self):
-        # Pact no es dependencia directa de deploy-azure; su skip no debe
-        # sustituir la comprobación explícita de los needs obligatorios.
-        needs = dict(self.needs)
-        needs["pact-contract"] = "skipped"
-        self.assertTrue(deploy_allowed(
-            event_name="workflow_dispatch", ref="refs/heads/main",
-            deploy_input=True, enabled=True, code_changed=True,
-            needs=needs, cancelled=False).allowed)
-
-    def test_rama_no_main_bloquea(self):
-        self.assertFalse(deploy_allowed(
-            event_name="workflow_dispatch", ref="refs/heads/feature/ci-cd-azure-prep",
-            deploy_input=True, enabled=True, code_changed=True, needs=self.needs).allowed)
+    def test_rechaza_sha_digest_run_y_confirmacion_invalidos(self):
+        for value in (
+            {"certified_sha": "abc"},
+            {"certified_digest": "sha256:abc"},
+            {"certification_run_id": "no-numerico"},
+            {"confirm_promote": "PROMOTE_otro"},
+        ):
+            with self.subTest(value=value):
+                self.assertFalse(self._decide(**value).allowed)
 
 
 class RevisionHealthTests(unittest.TestCase):

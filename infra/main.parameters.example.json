@@ -6,10 +6,10 @@
       "value": "ejemplo-no-usar"
     },
     "minReplicas": {
-      "value": 2
+      "value": 1
     },
     "maxReplicas": {
-      "value": 2
+      "value": 1
     },
     "containerAppSecretValues": {
       "value": {

@@ -1,8 +1,9 @@
 // Bloque 3 de la auditoría de evaluación v2 (sección Backend): infraestructura
 // como código de los recursos REALES de rg-unihome-dev (East US), leídos con
 // `az resource list` / `az <servicio> show` el 2026-11-27. Desde la sesión B
-// (2026-12-06) minReplicas/maxReplicas valen 2 como estado objetivo aprobado
-// para H; el recurso desplegado sigue en 1/1 hasta ejecutar el runbook. No crea nada nuevo
+// (2026-12-06) minReplicas/maxReplicas permanecen en 1 como estado inicial
+// seguro; el cambio a 2/2 es una operación humana independiente mediante el
+// runbook H. No crea nada nuevo
 // por sí solo: describe lo que ya existe para poder validarlo (`az bicep
 // build`, `az deployment group what-if`, ambos de solo lectura) antes de que
 // cualquier cambio futuro pase por este archivo. Ningún valor de secreto vive
@@ -56,11 +57,11 @@ param containerCpuCores string = '0.25'
 @description('Memoria por réplica. Real: 0.5Gi.')
 param containerMemory string = '0.5Gi'
 
-@description('Réplicas mínimas. Estado objetivo aprobado para H: 2. El recurso desplegado sigue en 1 hasta ejecutar el runbook de habilitación; este valor evita que un CD completo restaure una sola réplica.')
-param minReplicas int = 2
+@description('Réplicas mínimas. Estado inicial seguro: 1. El cambio a 2 requiere el runbook H y autorización independiente.')
+param minReplicas int = 1
 
-@description('Réplicas máximas. Estado objetivo aprobado para H: 2. Se mantiene igual a minReplicas para no ocultar escalado no autorizado.')
-param maxReplicas int = 2
+@description('Réplicas máximas. Estado inicial seguro: 1. Se mantiene igual a minReplicas para no ocultar escalado no autorizado.')
+param maxReplicas int = 1
 
 @description('Sufijo de revisión para esta implementación (p. ej. sprintNN-YYYYMMDD). No tiene valor por defecto real: cada despliegue debe indicar uno propio.')
 param revisionSuffix string = 'auditoria-bloque3-placeholder'

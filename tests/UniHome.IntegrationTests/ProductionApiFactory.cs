@@ -34,10 +34,6 @@ public class ProductionApiFactory : WebApplicationFactory<Program>
     public const string TestDocumentUrlSigningKey =
         "unihome-production-test-document-url-signing-key-0123456789";
 
-    /// <summary>Clave de prueba del key ring; no es un secreto real.</summary>
-    public const string TestDataProtectionKey =
-        "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=";
-
     protected virtual bool TrustForwardedHeaders => false;
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -50,7 +46,6 @@ public class ProductionApiFactory : WebApplicationFactory<Program>
         Environment.SetEnvironmentVariable("Auth__RateLimit__IpHashSalt", TestIpHashSalt);
         Environment.SetEnvironmentVariable("DocumentSecurity__EncryptionKey", TestDocumentEncryptionKey);
         Environment.SetEnvironmentVariable("DocumentSecurity__UrlSigningKey", TestDocumentUrlSigningKey);
-        Environment.SetEnvironmentVariable("DataProtection__KeyEncryptionKey", TestDataProtectionKey);
         Environment.SetEnvironmentVariable("Redis__Enabled", "true");
         Environment.SetEnvironmentVariable("Redis__RestUrl", "https://test-mock.upstash.io");
         Environment.SetEnvironmentVariable("Redis__RestToken", "mock-token-test");
@@ -85,7 +80,6 @@ public class ProductionApiFactory : WebApplicationFactory<Program>
                 ["Auth:RateLimit:IpHashSalt"] = TestIpHashSalt,
                 ["DocumentSecurity:EncryptionKey"] = TestDocumentEncryptionKey,
                 ["DocumentSecurity:UrlSigningKey"] = TestDocumentUrlSigningKey,
-                ["DataProtection:KeyEncryptionKey"] = TestDataProtectionKey,
                 ["Redis:Enabled"] = "true",
                 ["Redis:RestUrl"] = "https://test-mock.upstash.io",
                 ["Redis:RestToken"] = "mock-token-test",
