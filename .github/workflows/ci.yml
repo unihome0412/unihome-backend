@@ -2663,6 +2663,7 @@ jobs:
       EVENT_NAME: ${{ github.event_name }}
       EVENT_REF: ${{ github.ref }}
       RUN_MONGO_ONLY: ${{ github.event.inputs.run_mongo_only }}
+      MANUAL_CONTROLS: ${{ inputs.manual_controls }}
       UNIHOME_ENABLE_SONAR: ${{ vars.UNIHOME_ENABLE_SONAR }}
       UNIHOME_ENABLE_MONGO_CI: ${{ vars.UNIHOME_ENABLE_MONGO_CI }}
       UNIHOME_ENABLE_MUTATION: ${{ vars.UNIHOME_ENABLE_MUTATION }}
@@ -2688,6 +2689,7 @@ jobs:
       EVENT_NAME: ${{ github.event_name }}
       EVENT_REF: ${{ github.ref }}
       RUN_MONGO_ONLY: ${{ github.event.inputs.run_mongo_only }}
+      MANUAL_CONTROLS: ${{ inputs.manual_controls }}
       UNIHOME_ENABLE_SONAR: ${{ vars.UNIHOME_ENABLE_SONAR }}
       UNIHOME_ENABLE_MONGO_CI: ${{ vars.UNIHOME_ENABLE_MONGO_CI }}
       UNIHOME_ENABLE_MUTATION: ${{ vars.UNIHOME_ENABLE_MUTATION }}

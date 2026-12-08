@@ -77,7 +77,8 @@ internal sealed class CloudinaryPhotoClient : ICloudinaryPhotoClient, IDisposabl
 
             if (result.Error is not null || string.IsNullOrWhiteSpace(result.PublicId))
             {
-                throw new CloudinaryProviderException();
+                throw CloudinaryProviderException.FromStatusCode(
+                    (int)result.StatusCode);
             }
 
             return result.PublicId;
@@ -92,7 +93,7 @@ internal sealed class CloudinaryPhotoClient : ICloudinaryPhotoClient, IDisposabl
         }
         catch (Exception exception)
         {
-            throw new CloudinaryProviderException(exception);
+            throw CloudinaryProviderException.FromTransport(exception);
         }
     }
 
@@ -124,20 +125,21 @@ internal sealed class CloudinaryPhotoClient : ICloudinaryPhotoClient, IDisposabl
             if ((int)response.StatusCode is >= 300 and < 400 ||
                 !response.IsSuccessStatusCode)
             {
-                throw new CloudinaryProviderException();
+                throw CloudinaryProviderException.FromStatusCode(
+                    (int)response.StatusCode);
             }
 
             var contentLength = response.Content.Headers.ContentLength;
             if (contentLength is > MaxDownloadBytes)
             {
-                throw new CloudinaryProviderException();
+                throw CloudinaryProviderException.FromUnidentifiedResponse();
             }
 
             var mediaType = response.Content.Headers.ContentType?.MediaType;
             if (string.IsNullOrWhiteSpace(mediaType) ||
                 !mediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
             {
-                throw new CloudinaryProviderException();
+                throw CloudinaryProviderException.FromUnidentifiedResponse();
             }
 
             await using var responseStream = await response.Content
@@ -161,7 +163,7 @@ internal sealed class CloudinaryPhotoClient : ICloudinaryPhotoClient, IDisposabl
                 total += read;
                 if (total > MaxDownloadBytes)
                 {
-                    throw new CloudinaryProviderException();
+                    throw CloudinaryProviderException.FromUnidentifiedResponse();
                 }
 
                 await buffer
@@ -181,7 +183,7 @@ internal sealed class CloudinaryPhotoClient : ICloudinaryPhotoClient, IDisposabl
         }
         catch (Exception exception)
         {
-            throw new CloudinaryProviderException(exception);
+            throw CloudinaryProviderException.FromTransport(exception);
         }
     }
 
@@ -207,7 +209,8 @@ internal sealed class CloudinaryPhotoClient : ICloudinaryPhotoClient, IDisposabl
             if (result.Error is not null &&
                 !result.Error.Message.Contains("not found", StringComparison.OrdinalIgnoreCase))
             {
-                throw new CloudinaryProviderException();
+                throw CloudinaryProviderException.FromStatusCode(
+                    (int)result.StatusCode);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -220,7 +223,7 @@ internal sealed class CloudinaryPhotoClient : ICloudinaryPhotoClient, IDisposabl
         }
         catch (Exception exception)
         {
-            throw new CloudinaryProviderException(exception);
+            throw CloudinaryProviderException.FromTransport(exception);
         }
     }
 
@@ -233,7 +236,7 @@ internal sealed class CloudinaryPhotoClient : ICloudinaryPhotoClient, IDisposabl
                 CloudinaryDeliveryHost,
                 StringComparison.OrdinalIgnoreCase))
         {
-            throw new CloudinaryProviderException();
+            throw CloudinaryProviderException.FromUnidentifiedResponse();
         }
 
         return uri;

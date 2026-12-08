@@ -654,12 +654,41 @@ productivos.
   sesiones compartidas, caída de una instancia y recuperación: PASS_REAL_LOCAL.
   Las 11 ForwardedHeadersTests y las 23 pruebas Mongo se ejecutaron juntas en
   una integración local de 585 aprobadas/1 omitida. Simulaciones: 15/15 con
-  evidencia (9 PASS_REAL_LOCAL, 5 PASS_SIMULACION, 1 PASS_ESTATICO). No se
-  incrementó la puntuación acreditada: 82% respaldado y 94% condicionado.
+  evidencia (9 PASS_REAL_LOCAL, 5 PASS_SIMULACION, 1 PASS_ESTATICO). En esa
+  sesión no se incrementó la puntuación acreditada: 82% respaldado y 94%
+  condicionado; la certificación remota posterior la eleva a 86% (ver la
+  sección siguiente).
 - Reconciliación productiva: no se recuperó código fuente del tag/digest
   activo; `SHA_PRODUCTIVO=NV`. Presupuesto de dos réplicas insuficiente.
 - Evidencia completa: `docs/cierre-final-prepublicacion.md` y
   `docs/cierre-final-simulaciones.md`. No hubo cambios remotos.
+
+## Certificación remota PR #103 (2026-12-08)
+
+La certificación del SHA `cc75af9325194069e2a70292cecd63f3025d2b5b` confirmó
+los checks obligatorios y CodeQL en success, y ejecutó MongoDB, Stryker, ZAP y
+RESTler con evidencia real. Encontró dos fallos y un defecto de gate:
+
+- Cloudinary falló en `CloudinaryUnitPhotoStorage.SaveAsync` (subida, no
+  lectura/borrado). El TRX no conservó el status del proveedor porque el código
+  lo descartaba; no se presume rol de la API Key. Se añadió diagnóstico
+  estructurado con status y categoría fija, sin mensaje crudo ni excepción
+  original; el rerun focalizado queda pendiente.
+- El workflow OCR dedicado falló en `Set up job` por usar el SHA de
+  `actions/download-artifact` en `actions/upload-artifact`. Se corrigió el pin
+  y se exigió SHA exacto; las 7 pruebas OCR del CI principal ya pasaban.
+- `hardening.py` solo evaluaba variables históricas, no `manual_controls`; por
+  eso Cloudinary falló pero el Quality Gate pasó. Ahora una selección
+  explícita es obligatoria, `none` no exige manuales y el fallback histórico se
+  conserva.
+- El PR está `BLOCKED` por el deployment fallido al environment
+  `cloudinary-integration` (deployment `8365565765`) en `cc75af93`, no por los
+  cuatro checks requeridos, que pasan.
+
+Evidencia: `docs/cierre-final-certificacion-pr103.md`. Puntuación acreditada:
+**86%** (ZAP y RESTler pasan de PARTIAL a PASS; 20 PASS + 3 PARTIAL × 0.5 +
+2 FAIL = 21.5/25). El 94% sigue condicionado. No se ejecutó commit, push,
+workflow, rerun, despliegue ni cambio remoto.
 
 ## Dónde mirar para más contexto
 

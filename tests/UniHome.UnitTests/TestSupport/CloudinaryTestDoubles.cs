@@ -28,7 +28,7 @@ internal sealed class FakeCloudinaryPhotoClient : ICloudinaryPhotoClient
 
         if (UploadFails)
         {
-            throw new CloudinaryProviderException();
+            throw CloudinaryProviderException.FromStatusCode(503);
         }
 
         Uploaded.Add((publicId, content, contentType));
@@ -41,7 +41,7 @@ internal sealed class FakeCloudinaryPhotoClient : ICloudinaryPhotoClient
     {
         if (DownloadFails)
         {
-            throw new CloudinaryProviderException();
+            throw CloudinaryProviderException.FromStatusCode(503);
         }
 
         return Task.FromResult(DownloadContent is null
@@ -55,7 +55,7 @@ internal sealed class FakeCloudinaryPhotoClient : ICloudinaryPhotoClient
     {
         if (DeleteFails)
         {
-            throw new CloudinaryProviderException();
+            throw CloudinaryProviderException.FromStatusCode(503);
         }
 
         Deleted.Add(publicId);

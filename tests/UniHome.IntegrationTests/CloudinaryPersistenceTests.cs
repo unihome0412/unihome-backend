@@ -1,5 +1,7 @@
 using System.Net;
 using Microsoft.Extensions.Options;
+using UniHome.Application.Identity.Exceptions;
+using UniHome.Application.Units.Abstractions;
 using UniHome.Infrastructure.Configuration;
 using UniHome.Infrastructure.Storage;
 using UniHome.IntegrationTests.TestSupport;
@@ -35,8 +37,22 @@ public sealed class CloudinaryPersistenceTests
 
         try
         {
-            await using var upload = new MemoryStream(Png);
-            var stored = await storage.SaveAsync(upload, "image/png");
+            StoredUnitPhoto stored;
+            try
+            {
+                await using var upload = new MemoryStream(Png);
+                stored = await storage.SaveAsync(upload, "image/png");
+            }
+            catch (StorageUnavailableException exception)
+                when (exception.InnerException is CloudinaryProviderException provider)
+            {
+                Assert.Fail(
+                    "Cloudinary upload failed. " +
+                    $"HTTP={provider.StatusCode?.ToString() ?? "sin respuesta"}; " +
+                    $"Categoría={provider.Category}; Detalle={provider.Message}");
+                return;
+            }
+
             storageKey = stored.StorageKey;
 
             Assert.StartsWith("unihome/integration-tests/", stored.StorageKey);

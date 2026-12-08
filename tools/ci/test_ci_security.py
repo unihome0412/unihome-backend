@@ -370,6 +370,39 @@ class OcrWorkflowTests(unittest.TestCase):
         self.assertIn("no está en el SHA integrado", self.ocr)
         self.assertIn("exit 1", self.ocr)
 
+    def test_publica_evidencia_con_el_pin_correcto_de_upload_artifact(self):
+        self.assertIn(
+            "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+            self.ocr,
+        )
+        self.assertNotIn(
+            "actions/upload-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+            self.ocr,
+        )
+
+    def test_checkout_exige_sha_exacto(self):
+        self.assertIn("SHA exacto de 40 hex a verificar", self.ocr)
+        self.assertIn("[[ \"$REF\" =~ ^[0-9a-f]{40}$ ]]", self.ocr)
+        self.assertIn('test "$(git rev-parse HEAD)" = "$REF"', self.ocr)
+        self.assertIn("group: ocr-documental-${{ inputs.ref }}", self.ocr)
+
+
+class ManualControlsGateWorkflowTests(unittest.TestCase):
+    def test_gates_reciben_seleccion_manual_explicita(self):
+        for job in ("pr-quality-gate", "hardening-report"):
+            block = job_block(job)
+            self.assertIn(
+                "MANUAL_CONTROLS: ${{ inputs.manual_controls }}", block)
+            self.assertIn(
+                "RUN_MONGO_ONLY: ${{ github.event.inputs.run_mongo_only }}", block)
+            self.assertIn("tools/ci/hardening.py", block)
+
+    def test_ningun_cambio_habilita_despliegue(self):
+        deploy = job_block("deploy-azure")
+        self.assertIn("inputs.deploy_to_azure == true", deploy)
+        self.assertIn("vars.UNIHOME_ENABLE_AZURE_CD == 'true'", deploy)
+        self.assertNotIn("manual_controls", deploy)
+
 
 class CurlWorkflowTests(unittest.TestCase):
     def test_todas_las_descargas_con_redirect_fuerzan_https(self):

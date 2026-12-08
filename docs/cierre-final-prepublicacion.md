@@ -6,6 +6,14 @@ SHA base publicado: `c74b7e3cf92212046e657185fe04c30bcb1b655f`.
 PR remoto: #103.
 Estado remoto: **CLEAN**, CI obligatorio PASS, merge **no ejecutado**.
 
+> Actualización 2026-12-08: la certificación remota del SHA
+> `cc75af9325194069e2a70292cecd63f3025d2b5b` detectó el fallo de subida de
+> Cloudinary, el pin inválido del workflow OCR y el falso positivo del Quality
+> Gate con `manual_controls`. Las correcciones locales, la evidencia y el
+> estado remoto actualizado están en
+> `docs/cierre-final-certificacion-pr103.md`. Los indicadores de este informe
+> se actualizan al estado remoto conocido.
+
 No se ejecutó commit, push, PR, merge, workflow, despliegue, publicación ni
 modificación remota. Los cambios de esta sesión son locales y quedan para
 revisión humana.
@@ -239,9 +247,9 @@ certificada de forma automática.
 | Integración con Mongo local | **585 aprobadas, 1 omitida, 0 fallidas** (586 total; incluye las 23 Mongo y las 11 `ForwardedHeadersTests`) |
 | Pruebas Mongo específicas | **23/23 esperadas** (55/55 casos Mongo relacionados) |
 | OpenAPI/contratos | **66/66** |
-| Python `tools/ci` | **464 consideradas, 462 aprobadas, 2 omitidas, 0 fallidas** |
+| Python `tools/ci` | **479 consideradas, 477 aprobadas, 2 omitidas, 0 fallidas** |
 | Semgrep real | **562 archivos, 0 hallazgos, 0 `PartialParsing`; allowlist vacía** |
-| Gitleaks real | **238 commits, 0 findings** |
+| Gitleaks real | **239 commits, 0 findings** |
 | Gitleaks worktree | **2 falsos positivos históricos ya documentados, 0 nuevos** (tag ACR en `infra/main.bicep` y token sintético en una prueba) |
 | YAML | 7 workflows parsean |
 | Bicep | `main.bicep` y `observability.bicep` PASS |
@@ -327,7 +335,14 @@ US), con 0.25 vCPU / 0.5 GiB y sin asumir free tier ilimitado:
 - Data Protection real entre réplicas Azure no se desplegó; la persistencia
   end-to-end del key ring en Mongo queda pendiente.
 - Observabilidad no desplegada ni probada con alertas reales.
-- ZAP/RESTler/Stryker/Cloudinary manuales no se ejecutaron localmente.
+- ZAP, RESTler y Stryker se ejecutaron en el run combinado `47960647714`;
+  Cloudinary falló en la subida y el OCR dedicado falló antes de ejecutar
+  pruebas por un pin inválido de acción. Correcciones locales en
+  `docs/cierre-final-certificacion-pr103.md`; rerun pendiente.
+- El Quality Gate no evaluaba `manual_controls`; se corrigió localmente y se
+  validó con pruebas positivas/negativas. Rerun pendiente.
+- El PR #103 está `BLOCKED` por el deployment fallido al environment
+  `cloudinary-integration` en `cc75af93`; los 4 checks requeridos pasan.
 - Reconciliación productiva: `SHA_PRODUCTIVO=NV`.
 - Presupuesto de dos réplicas insuficiente; límite Atlas no verificado.
 - Cola Push best-effort: pérdida posible al reiniciar; riesgo residual.
@@ -350,7 +365,7 @@ FORWARDED_HEADERS_TESTS = 11/11
 MONGODB_REAL_LOCAL = 23/23 esperadas (55/55 casos Mongo)
 M16 = PASS_REAL_LOCAL (8.0.37; permisos y fallo parcial PENDIENTE_AZURE)
 DATA_PROTECTION = PASS_SIMULACION (DI/key ring/cross-provider); persistencia real Azure PENDIENTE
-OCR = PASS_REAL_LOCAL Windows + timeout/OCR Linux en CI remoto; OCR workflow dedicado PENDIENTE
+OCR = PASS_REAL_LOCAL Windows + 7/7 pruebas OCR en CI remoto; workflow dedicado CORREGIDO_LOCAL, RERUN_PENDIENTE
 REDUNDANCIA_LOCAL = PASS_REAL_LOCAL_LIMITADO (dos procesos + estado funcional; sin Azure)
 OBSERVABILIDAD = PASS_ESTATICO_NO_DESPLEGADA
 RECONCILIACION_PRODUCTIVA = NV_NO_RECUPERADA
@@ -360,26 +375,27 @@ SIMULACIONES_PARCIALES = 0
 SIMULACIONES_FALLIDAS = 0
 SIMULACIONES_NO_EJECUTADAS = 0
 PRUEBAS_DOTNET = 1519 unitarias + 585 integración = 2104 aprobadas; 2 omitidas; 0 fallidas
-PRUEBAS_PYTHON = 464 consideradas, 462 aprobadas, 2 omitidas, 0 fallidas
+PRUEBAS_PYTHON = 479 consideradas, 477 aprobadas, 2 omitidas, 0 fallidas
 SEMGREP = PASS (562 archivos, 0 hallazgos, 0 PartialParsing; allowlist vacía)
-GITLEAKS = PASS (238 commits, 0 findings)
+GITLEAKS = PASS (239 commits, 0 findings)
 GITLEAKS_WORKTREE = 2 FP CONOCIDOS, 0 NUEVOS
 CONTRATOS_BACKEND = PRESERVADOS (66/66)
-DEVSECOPS_ACREDITADO = 82%
+DEVSECOPS_ACREDITADO = 86%
 DEVSECOPS_PROYECTADO = 94% condicionado
 PRESUPUESTO_DOS_REPLICAS = INSUFICIENTE
 CANDIDATO_PARA_COMMIT_LOCAL = READY
-CANDIDATO_PARA_PUBLICACION = READY_PARA_GATE_HUMANO
+CANDIDATO_PARA_PUBLICACION = BLOCKED (Cloudinary + OCR + rerun del gate)
 DESPLIEGUE = NO_AUTORIZADO
 SEGUNDA_REPLICA_PRODUCTIVA = NO_AUTORIZADA
-BLOQUEOS = firma OCI real no ejecutada; RBAC certificación/promoción sin separar; M16 requiere permisos/fallo parcial en Azure; Data Protection end-to-end pendiente; observabilidad no desplegada; ZAP/RESTler/Stryker/Cloudinary manuales no ejecutados; reconciliación SHA_PRODUCTIVO=NV; presupuesto de dos réplicas insuficiente; límite Atlas no verificado; push best-effort
+BLOQUEOS = Cloudinary falló en subida (status/categoría seguro pendiente de rerun); OCR dedicado falló por pin inválido (corregido, rerun pendiente); Quality Gate no evaluaba manual_controls (corregido, rerun pendiente); PR BLOCKED por deployment fallido a cloudinary-integration; firma OCI real no ejecutada; RBAC certificación/promoción sin separar; M16 requiere permisos/fallo parcial en Azure; Data Protection end-to-end pendiente; observabilidad no desplegada; reconciliación SHA_PRODUCTIVO=NV; presupuesto de dos réplicas insuficiente; límite Atlas no verificado; push best-effort
 CAMBIOS_REMOTOS = NINGUNO
 ```
 
-No se incrementa la puntuación acreditada por simulaciones: 82% sigue siendo el
-último porcentaje respaldado por evidencia remota real. El 94% continúa
-condicionado a reconciliación, ZAP/RESTler, observabilidad desplegada y firma
-real verificada.
+La puntuación acreditada sube de 82% a **86%** exclusivamente por la evidencia
+real de ZAP y RESTler en el SHA `cc75af93`: 20 PASS + 3 PARTIAL × 0.5 + 2 FAIL
+= 21.5/25. No se acreditan Cloudinary, OCR, el gate corregido sin rerun, la
+firma OCI ni la observabilidad desplegada. El 94% continúa condicionado a
+reconciliación, observabilidad desplegada y firma real verificada.
 
 ## 10. Staging selectivo y commit local (no ejecutado)
 
