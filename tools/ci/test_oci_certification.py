@@ -27,6 +27,7 @@ class OciWorkflowContractTests(unittest.TestCase):
     def test_inputs_exactos_y_confirmacion_humana(self):
         for token in (
             "source_run_id:",
+            "source_run_attempt:",
             "expected_sha:",
             "confirm_publish:",
             "PUBLISH_OCI_${EXPECTED_SHA:0:12}",
@@ -48,6 +49,42 @@ class OciWorkflowContractTests(unittest.TestCase):
             "Gitleaks - historial completo",
         ):
             self.assertIn(token, OCI)
+
+    def test_guard_valida_workflow_repositorio_rama_y_attempt(self):
+        guard = job_block(OCI, "guard")
+        for token in (
+            "'.path'",
+            '= ".github/workflows/ci.yml"',
+            "'.head_branch'",
+            '= "main"',
+            "'.repository.full_name'",
+            "'.run_attempt'",
+            "SOURCE_RUN_ATTEMPT",
+        ):
+            self.assertIn(token, guard)
+
+    def test_certificacion_verifica_evidencia_con_source_run_y_firma_con_certification_run(self):
+        certify = job_block(OCI, "certify")
+        verify_step = certify.split(
+            "Verificar SHA, pruebas, contratos e identidad", 1)[1].split(
+            "Autenticar con OIDC", 1)[0]
+        self.assertIn("SOURCE_RUN_ID: ${{ inputs.source_run_id }}", verify_step)
+        self.assertIn(
+            "SOURCE_RUN_ATTEMPT: ${{ inputs.source_run_attempt }}", verify_step)
+        self.assertIn("SOURCE_SHA: ${{ inputs.expected_sha }}", verify_step)
+        self.assertIn("supply_chain.py verify", verify_step)
+        self.assertIn('identity["run_id"] == source_run_id', verify_step)
+
+        signing = certify.split("Firmar y atestar", 1)[1].split(
+            "Verificar firma", 1)[0]
+        self.assertIn("--commit \"$SOURCE_SHA\"", signing)
+        self.assertIn("--run-id \"$CERTIFICATION_RUN_ID\"", signing)
+        self.assertNotIn('--run-id "$GITHUB_RUN_ID"', signing)
+
+        verification = certify.split("Verificar firma, identidad OIDC", 1)[1]
+        self.assertIn("--commit \"$SOURCE_SHA\"", verification)
+        self.assertIn("--run-id \"$CERTIFICATION_RUN_ID\"", verification)
+        self.assertNotIn('--run-id "$GITHUB_RUN_ID"', verification)
 
     def test_exige_artefactos_y_verifica_trx(self):
         for token in (
@@ -163,6 +200,19 @@ class CdConsumesCertificationTests(unittest.TestCase):
             "az containerapp update",
         ):
             self.assertIn(required, deploy)
+
+    def test_promocion_distingue_run_de_promocion_del_run_certificado(self):
+        deploy = job_block(CI, "deploy-azure")
+        self.assertIn("PROMOTION_RUN_ID: ${{ github.run_id }}", deploy)
+        self.assertIn(
+            '--revision-suffix "sha-${PROMOTION_RUN_ID}-${GITHUB_RUN_ATTEMPT}"',
+            deploy,
+        )
+        self.assertIn(
+            '--revision-suffix "rb-${PROMOTION_RUN_ID}-${GITHUB_RUN_ATTEMPT}"',
+            deploy,
+        )
+        self.assertIn('--run-id "$CERTIFICATION_RUN_ID"', deploy)
 
     def test_cd_exige_confirmacion_y_sha_certificado(self):
         deploy = job_block(CI, "deploy-azure")

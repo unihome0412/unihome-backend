@@ -225,6 +225,10 @@ class SupplyChainWorkflowTests(unittest.TestCase):
         self.assertIn("reports/", upload)
         self.assertIn("image-identity.json", upload)
 
+    def test_ci_productor_conserva_la_verificacion_del_mismo_run(self):
+        for token in ("SOURCE_RUN_ID", "SOURCE_SHA", "SOURCE_RUN_ATTEMPT"):
+            self.assertNotIn(token, TEXT)
+
     def test_scan_anota_y_verify_solo_valida(self):
         scan = job_block("container-scan")
         deploy = job_block("deploy-azure")
