@@ -1,10 +1,13 @@
 // Bloque 3 de la auditoría de evaluación v2 (sección Backend): infraestructura
 // como código de los recursos REALES de rg-unihome-dev (East US), leídos con
-// `az resource list` / `az <servicio> show` el 2026-11-27. No crea nada nuevo
+// `az resource list` / `az <servicio> show` el 2026-11-27. Desde la sesión B
+// (2026-12-06) minReplicas/maxReplicas permanecen en 1 como estado inicial
+// seguro; el cambio a 2/2 es una operación humana independiente mediante el
+// runbook H. No crea nada nuevo
 // por sí solo: describe lo que ya existe para poder validarlo (`az bicep
 // build`, `az deployment group what-if`, ambos de solo lectura) antes de que
 // cualquier cambio futuro pase por este archivo. Ningún valor de secreto vive
-// aquí: los 16 secretos del Container App se reciben como parámetros @secure()
+// aquí: los 17 secretos del Container App se reciben como parámetros @secure()
 // sin valor por defecto (ver main.parameters.example.json, con placeholders,
 // nunca secretos reales).
 //
@@ -54,10 +57,10 @@ param containerCpuCores string = '0.25'
 @description('Memoria por réplica. Real: 0.5Gi.')
 param containerMemory string = '0.5Gi'
 
-@description('Réplicas mínimas. Real: 1 (sin autoescalado todavía).')
+@description('Réplicas mínimas. Estado inicial seguro: 1. El cambio a 2 requiere el runbook H y autorización independiente.')
 param minReplicas int = 1
 
-@description('Réplicas máximas. Real: 1 (sin autoescalado todavía).')
+@description('Réplicas máximas. Estado inicial seguro: 1. Se mantiene igual a minReplicas para no ocultar escalado no autorizado.')
 param maxReplicas int = 1
 
 @description('Sufijo de revisión para esta implementación (p. ej. sprintNN-YYYYMMDD). No tiene valor por defecto real: cada despliegue debe indicar uno propio.')
@@ -85,9 +88,14 @@ param plainEnvironmentVariables array = [
   { name: 'SwaggerAccess__CookieLifetimeMinutes', value: '15' }
   { name: 'Proxy__KnownNetworks__0', value: '100.64.0.0/10' }
   { name: 'PasswordRecovery__ResetLinkBaseUrl', value: 'https://unihome0412.github.io/unihome-landing-page/restablecer' }
+  { name: 'Ai__Model', value: 'gemini-3.5-flash-lite' }
+  { name: 'Verification__AutoDecision__Enabled', value: 'true' }
+  { name: 'Verification__AutoDecision__FallbackTimeoutSeconds', value: '180' }
+  { name: 'Verification__AutoDecision__PollIntervalSeconds', value: '15' }
+  { name: 'Verification__AutoDecision__RejectOnSuspiciousSignals', value: 'true' }
 ]
 
-@description('Valores de los 16 secretos reales del Container App. Sin valor por defecto a propósito: quien aplique este archivo debe suministrarlos desde un almacén seguro (nunca desde un archivo versionado). Ver main.parameters.example.json para los nombres, con placeholders.')
+@description('Valores de los 17 secretos del Container App (16 reales + Data Protection de M16). Sin valor por defecto a propósito: quien aplique este archivo debe suministrarlos desde un almacén seguro (nunca desde un archivo versionado). Ver main.parameters.example.json para los nombres, con placeholders.')
 @secure()
 param containerAppSecretValues object
 
@@ -102,11 +110,11 @@ var secretDefinitions = [
   { name: 'auth-rate-limit-ip-hash-salt', envName: 'Auth__RateLimit__IpHashSalt', value: containerAppSecretValues.authRateLimitIpHashSalt }
   { name: 'cloudinary-cloud-name', envName: 'Cloudinary__CloudName', value: containerAppSecretValues.cloudinaryCloudName }
   { name: 'smtp-password', envName: 'Smtp__Password', value: containerAppSecretValues.smtpPassword }
-  // Secreto real observado en el entorno pero sin referencia activa en
-  // template.containers[].env (el pull de ACR usa la identidad administrada
-  // del Container App, no usuario/password) — candidato a limpieza, no a
-  // recrear tal cual; se documenta en docs/azure-infraestructura.md.
-  { name: 'acrunihomedevazurecrio-acrunihomedev', envName: '', value: containerAppSecretValues.legacyAcrCredential }
+  // El pull de ACR usa la identidad administrada del Container App, no
+  // usuario/password. El secreto legado `acrunihomedevazurecrio-...` ya no
+  // existe en el recurso; no se recrea. En su lugar se declara el secreto de
+  // Gemini que sí referencia `Ai__ApiKey` en la revisión real.
+  { name: 'gemini-api-key', envName: 'Ai__ApiKey', value: containerAppSecretValues.geminiApiKey }
   { name: 'jwt-signing-key', envName: 'Jwt__SigningKey', value: containerAppSecretValues.jwtSigningKey }
   { name: 'verification-code-hmac-secret', envName: 'VerificationCode__HmacSecret', value: containerAppSecretValues.verificationCodeHmacSecret }
   // Procedimiento de respaldo (docs/mongodb-promocion.md §5) en Bloque 4 real;
@@ -121,6 +129,9 @@ var secretDefinitions = [
   // escribir este archivo — se agrega en la misma `az containerapp update`
   // que despliega v1.9.0 (una sola revisión nueva, ver docs/sprint-0X-cierre.md).
   { name: 'appinsights-connection-string', envName: 'Observability__ApplicationInsightsConnectionString', value: containerAppSecretValues.applicationInsightsConnectionString }
+  // M16-001: clave exclusiva de Data Protection, 32 bytes Base64. Debe ser
+  // idéntica entre réplicas y estable entre despliegues. No se genera aquí.
+  { name: 'data-protection-key-encryption-key', envName: 'DataProtection__KeyEncryptionKey', value: containerAppSecretValues.dataProtectionKeyEncryptionKey }
 ]
 
 var secretsWithEnvironmentVariable = filter(secretDefinitions, secret => secret.envName != '')

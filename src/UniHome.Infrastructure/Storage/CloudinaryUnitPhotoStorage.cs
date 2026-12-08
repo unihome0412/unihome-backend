@@ -74,7 +74,7 @@ internal sealed class CloudinaryUnitPhotoStorage : IUnitPhotoStorage
         {
             throw;
         }
-        catch (CloudinaryProviderException)
+        catch (CloudinaryProviderException exception)
         {
             try
             {
@@ -85,7 +85,7 @@ internal sealed class CloudinaryUnitPhotoStorage : IUnitPhotoStorage
                 // Reconciliaci?n de blobs hu?rfanos; nunca se registra la clave.
             }
 
-            throw new StorageUnavailableException();
+            throw new StorageUnavailableException(exception);
         }
     }
 
@@ -105,9 +105,9 @@ internal sealed class CloudinaryUnitPhotoStorage : IUnitPhotoStorage
         {
             throw;
         }
-        catch (CloudinaryProviderException)
+        catch (CloudinaryProviderException exception)
         {
-            throw new StorageUnavailableException();
+            throw new StorageUnavailableException(exception);
         }
     }
 
@@ -137,9 +137,9 @@ internal sealed class CloudinaryUnitPhotoStorage : IUnitPhotoStorage
         {
             throw;
         }
-        catch (CloudinaryProviderException)
+        catch (CloudinaryProviderException exception)
         {
-            throw new StorageUnavailableException();
+            throw new StorageUnavailableException(exception);
         }
     }
 

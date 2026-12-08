@@ -140,6 +140,115 @@ class GateTests(unittest.TestCase):
             "pull_request", "refs/pull/15/merge")
         self.assertEqual([], issues)
 
+    def test_manual_controls_explicito_exige_cloudinary_aunque_la_variable_este_apagada(self):
+        needs = self._base_needs()
+        needs["cloudinary-integration"] = {"result": "failure"}
+        required, issues = evaluate(
+            needs, True, {}, "workflow_dispatch",
+            "refs/heads/ci/final-devsecops-hardening",
+            manual_controls="cloudinary")
+        self.assertIn("cloudinary-integration", required)
+        self.assertIn(
+            "cloudinary-integration: esperado success; encontrado failure",
+            issues)
+
+    def test_manual_controls_solicitado_omitido_bloquea(self):
+        needs = self._base_needs()
+        needs["cloudinary-integration"] = {"result": "skipped"}
+        required, issues = evaluate(
+            needs, True, {}, "workflow_dispatch",
+            "refs/heads/ci/final-devsecops-hardening",
+            manual_controls="cloudinary")
+        self.assertIn("cloudinary-integration", required)
+        self.assertIn(
+            "cloudinary-integration: esperado success; encontrado skipped",
+            issues)
+
+    def test_manual_controls_no_solicitados_pueden_omitirse(self):
+        needs = self._base_needs()
+        needs["cloudinary-integration"] = {"result": "success"}
+        for job in ("mongo-db-test", "mutation-test", "dast-zap", "restler-fuzzing"):
+            needs[job] = {"result": "skipped"}
+        required, issues = evaluate(
+            needs, True,
+            {
+                "UNIHOME_ENABLE_MONGO_CI": "true",
+                "UNIHOME_ENABLE_MUTATION": "true",
+                "UNIHOME_ENABLE_ZAP": "true",
+                "UNIHOME_ENABLE_RESTLER": "true",
+            },
+            "workflow_dispatch", "refs/heads/ci/final-devsecops-hardening",
+            manual_controls="cloudinary")
+        self.assertEqual([], issues)
+        self.assertIn("cloudinary-integration", required)
+        for job in ("mongo-db-test", "mutation-test", "dast-zap", "restler-fuzzing"):
+            self.assertNotIn(job, required)
+
+    def test_manual_controls_none_no_exige_ningun_manual(self):
+        needs = self._base_needs()
+        for job in (
+            "mongo-db-test", "mutation-test", "cloudinary-integration",
+            "dast-zap", "restler-fuzzing",
+        ):
+            needs[job] = {"result": "skipped"}
+        required, issues = evaluate(
+            needs, True,
+            {
+                "UNIHOME_ENABLE_MONGO_CI": "true",
+                "UNIHOME_ENABLE_MUTATION": "true",
+                "UNIHOME_ENABLE_CLOUDINARY_INTEGRATION": "true",
+                "UNIHOME_ENABLE_ZAP": "true",
+                "UNIHOME_ENABLE_RESTLER": "true",
+            },
+            "workflow_dispatch", "refs/heads/ci/final-devsecops-hardening",
+            manual_controls="none")
+        self.assertEqual([], issues)
+        for job in (
+            "mongo-db-test", "mutation-test", "cloudinary-integration",
+            "dast-zap", "restler-fuzzing",
+        ):
+            self.assertNotIn(job, required)
+
+    def test_manual_controls_invalido_bloquea(self):
+        required, issues = evaluate(
+            self._base_needs(), True, {}, "workflow_dispatch",
+            "refs/heads/ci/final-devsecops-hardening",
+            manual_controls="zap,no-existe")
+        self.assertEqual([], [job for job in required if job == "dast-zap"])
+        self.assertTrue(
+            any("manual_controls contiene controles no permitidos" in issue
+                for issue in issues))
+
+    def test_manual_controls_conflicto_con_run_mongo_only_bloquea(self):
+        needs = self._base_needs()
+        needs["mongo-db-test"] = {"result": "success"}
+        needs["dast-zap"] = {"result": "success"}
+        _, issues = evaluate(
+            needs, True, {}, "workflow_dispatch",
+            "refs/heads/ci/final-devsecops-hardening",
+            run_mongo_only=True,
+            manual_controls="mongo,zap")
+        self.assertTrue(
+            any("run_mongo_only=true no es compatible" in issue for issue in issues))
+
+    def test_manual_controls_explicito_sigue_obligatorio_sin_cambios_de_codigo(self):
+        needs = self._base_needs()
+        needs["cloudinary-integration"] = {"result": "skipped"}
+        required, issues = evaluate(
+            needs, False, {}, "workflow_dispatch",
+            "refs/heads/ci/final-devsecops-hardening",
+            manual_controls="cloudinary")
+        self.assertIn("cloudinary-integration", required)
+        self.assertTrue(any("cloudinary-integration" in issue for issue in issues))
+
+    def test_manual_controls_no_aplica_en_pull_request(self):
+        needs = self._base_needs()
+        needs["cloudinary-integration"] = {"result": "skipped"}
+        _, issues = evaluate(
+            needs, True, {}, "pull_request", "refs/pull/15/merge",
+            manual_controls="cloudinary")
+        self.assertEqual([], issues)
+
     def test_dast_manual_fix_success_cumple(self):
         needs = self._base_needs()
         needs["dast-zap"] = {"result": "success"}
@@ -164,6 +273,15 @@ class GateTests(unittest.TestCase):
         required, issues = evaluate(
             needs, True, {"UNIHOME_ENABLE_ZAP": "true"},
             "workflow_dispatch", "refs/heads/feature/ci-dast-zap")
+        self.assertEqual([], issues)
+        self.assertIn("dast-zap", required)
+
+    def test_dast_manual_ci_success_cumple(self):
+        needs = self._base_needs()
+        needs["dast-zap"] = {"result": "success"}
+        required, issues = evaluate(
+            needs, True, {"UNIHOME_ENABLE_ZAP": "true"},
+            "workflow_dispatch", "refs/heads/ci/final-devsecops-hardening")
         self.assertEqual([], issues)
         self.assertIn("dast-zap", required)
 
@@ -390,6 +508,8 @@ class GateTests(unittest.TestCase):
             self.assertIn("startsWith(github.ref, 'refs/heads/fix/')", block)
             self.assertIn(
                 "startsWith(github.ref, 'refs/heads/feature/')", block)
+            self.assertIn(
+                "startsWith(github.ref, 'refs/heads/ci/')", block)
             self.assertIn("github.ref == 'refs/heads/main'", block)
             self.assertIn(
                 "github.event.inputs.run_mongo_only != 'true'", block)
@@ -507,6 +627,75 @@ class GateTests(unittest.TestCase):
             stderr.getvalue(),
         )
 
+    def test_main_manual_controls_cloudinary_failure_bloquea_gate(self):
+        needs = self._base_needs()
+        needs["cloudinary-integration"] = {"result": "failure"}
+        env = {
+            "NEEDS_JSON": json.dumps(needs),
+            "CODE_CHANGED": "true",
+            "EVENT_NAME": "workflow_dispatch",
+            "EVENT_REF": "refs/heads/ci/final-devsecops-hardening",
+            "MANUAL_CONTROLS": "cloudinary",
+        }
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch.object(sys, "argv", ["hardening.py", "--gate"]),
+            redirect_stdout(StringIO()),
+            redirect_stderr(StringIO()) as stderr,
+        ):
+            result = main()
+        self.assertEqual(1, result)
+        self.assertIn(
+            "cloudinary-integration: esperado success; encontrado failure",
+            stderr.getvalue(),
+        )
+
+    def test_main_manual_controls_none_ignora_variable_historica(self):
+        needs = self._base_needs()
+        needs["cloudinary-integration"] = {"result": "skipped"}
+        env = {
+            "NEEDS_JSON": json.dumps(needs),
+            "CODE_CHANGED": "true",
+            "EVENT_NAME": "workflow_dispatch",
+            "EVENT_REF": "refs/heads/ci/final-devsecops-hardening",
+            "MANUAL_CONTROLS": "none",
+            "UNIHOME_ENABLE_CLOUDINARY_INTEGRATION": "true",
+        }
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch.object(sys, "argv", ["hardening.py", "--gate"]),
+            redirect_stdout(StringIO()) as stdout,
+            redirect_stderr(StringIO()),
+        ):
+            result = main()
+        self.assertEqual(0, result)
+        report = stdout.getvalue()
+        self.assertIn("Controles manuales: **none (ninguno)**", report)
+        self.assertIn("| `cloudinary-integration` | **skipped** | no |", report)
+
+    def test_main_manual_controls_vacio_usa_fallback_historico(self):
+        needs = self._base_needs()
+        needs["cloudinary-integration"] = {"result": "skipped"}
+        env = {
+            "NEEDS_JSON": json.dumps(needs),
+            "CODE_CHANGED": "true",
+            "EVENT_NAME": "workflow_dispatch",
+            "EVENT_REF": "refs/heads/ci/final-devsecops-hardening",
+            "UNIHOME_ENABLE_CLOUDINARY_INTEGRATION": "true",
+        }
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch.object(sys, "argv", ["hardening.py", "--gate"]),
+            redirect_stdout(StringIO()),
+            redirect_stderr(StringIO()) as stderr,
+        ):
+            result = main()
+        self.assertEqual(1, result)
+        self.assertIn(
+            "cloudinary-integration: esperado success; encontrado skipped",
+            stderr.getvalue(),
+        )
+
     def test_main_mongo_only_reporta_modo_y_omite_manuales(self):
         needs = self._base_needs()
         needs["mongo-db-test"] = {"result": "success"}
@@ -569,7 +758,7 @@ class GateTests(unittest.TestCase):
             "workflow_dispatch",
             "refs/heads/fix/sprint-01-hardening",
         )
-        expected = "`main`, `feature/*` o `fix/*` del repositorio autorizado"
+        expected = "`main`, `feature/*`, `fix/*` o `ci/*` del repositorio autorizado"
         self.assertEqual(2, report.count(expected))
 
 if __name__ == '__main__':

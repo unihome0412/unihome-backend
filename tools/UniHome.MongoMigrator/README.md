@@ -60,10 +60,10 @@ dotnet run --project tools/UniHome.MongoMigrator -- promote `
   --version M01-002
 ```
 
-`--version M01-001|M01-002|M03-001|M05-001|M07-001|M09-001` es opcional; el
+`--version M01-001|M01-002|M03-001|M05-001|M07-001|M09-001|M16-001` es opcional; el
 valor predeterminado es M01-001. No se admiten alias, mayúsculas distintas,
 espacios ni nombres parciales. La secuencia para `unihome_verificacion` es
-M01-001, M01-002, M03-001, M05-001, M07-001 y M09-001; no se promueve una
+M01-001, M01-002, M03-001, M05-001, M07-001, M09-001 y M16-001; no se promueve una
 versión si falta la anterior.
 
 ## Alcance
@@ -240,3 +240,26 @@ La promoción real no se ejecutó. Siguen abiertos: conectividad TLS/SSPI, usuar
 técnico separado verificado, respaldo/restauración y autorización humana. Las 20
 colecciones externas no tienen migración versionada ni contratos BSON/DTO
 aprobados.
+
+## M16-001 - Data Protection (key ring compartido)
+
+`M16-001` crea la coleccion `data_protection_keys` que usa el key ring de
+ASP.NET Core Data Protection. No agrega indices propios: MongoDB indexa `_id`,
+que es el nombre amigable de la clave. La migracion es aditiva e idempotente:
+solo crea la coleccion si falta y no elimina claves ni datos existentes.
+
+```powershell
+dotnet run --project tools/UniHome.MongoMigrator -- audit --database unihome_verificacion --migration-credential
+dotnet run --project tools/UniHome.MongoMigrator -- plan --database unihome_verificacion --migration-credential --version M16-001
+dotnet run --project tools/UniHome.MongoMigrator -- verify --database unihome_verificacion --migration-credential --version M16-001
+```
+
+La aplicacion real se hace con el procedimiento de promocion y aprobacion
+existente, nunca desde la API y nunca sin respaldo. El usuario operativo de la
+API necesita `find`, `insert`/`update` sobre `data_protection_keys` y permiso
+para leer metadatos (`listIndexes`); tras aplicar M16 no necesita
+`createCollection`. El migrador es quien crea la coleccion.
+
+La rotacion de la clave de cifrado debe conservar las claves anteriores en
+`DataProtection:PreviousEncryptionKeys`; no se debe eliminar la coleccion ni las
+claves del key ring durante un rollback.

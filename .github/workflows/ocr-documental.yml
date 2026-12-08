@@ -4,16 +4,15 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: Rama o SHA a verificar
-        required: false
-        default: main
+        description: SHA exacto de 40 hex a verificar
+        required: true
         type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: ocr-documental-${{ github.ref }}
+  group: ocr-documental-${{ inputs.ref }}
   cancel-in-progress: true
 
 env:
@@ -27,9 +26,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
+      - name: Validar SHA exacto
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          [[ "$REF" =~ ^[0-9a-f]{40}$ ]]
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.ref }}
+      - name: Verificar checkout del SHA exacto
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$REF"
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
           dotnet-version: '10.0.x'
@@ -57,6 +68,51 @@ jobs:
             --filter "FullyQualifiedName~RealOcrTests|FullyQualifiedName~RealScannedPdfTests" \
             --logger "trx;LogFileName=real-ocr-unit.trx" \
             --results-directory TestResults/ocr
+      - name: Prueba de timeout OCR en Unix (si existe en el SHA)
+        # La sesión A integra OcrSecurityTests.TimeoutOcrEnUnix... en su rama.
+        # Si aún no está en este SHA se declara PENDIENTE de forma visible; si
+        # está, se exige 1 ejecutada, 0 omitidas y 0 fallidas.
+        run: |
+          set -euo pipefail
+          if grep -R "TimeoutOcrEnUnix_MataElProcesoYNoDejaTemporales" \
+            tests/UniHome.UnitTests > /dev/null; then
+            dotnet test tests/UniHome.UnitTests/UniHome.UnitTests.csproj \
+              --configuration Release --no-build --no-restore \
+              --filter "FullyQualifiedName~TimeoutOcrEnUnix_MataElProcesoYNoDejaTemporales" \
+              --logger "trx;LogFileName=real-ocr-timeout.trx" \
+              --results-directory TestResults/ocr
+            python3 - <<'PY'
+          import glob
+          import sys
+          import xml.etree.ElementTree as ET
+
+          files = glob.glob("TestResults/ocr/real-ocr-timeout.trx")
+          if not files:
+              raise SystemExit("No se generó el TRX de timeout OCR.")
+          ns = "{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}"
+          expected = "TimeoutOcrEnUnix_MataElProcesoYNoDejaTemporales"
+          executed = skipped = failed = 0
+          names = []
+          for path in files:
+              root = ET.parse(path).getroot()
+              counters = root.find(f".//{ns}Counters")
+              if counters is None:
+                  raise SystemExit(f"Sin contadores en {path}")
+              executed += int(counters.attrib.get("executed", "0"))
+              skipped += int(counters.attrib.get("notExecuted", "0"))
+              failed += int(counters.attrib.get("failed", "0"))
+              for node in root.findall(f".//{ns}UnitTestResult"):
+                  names.append(node.attrib.get("testName", ""))
+          print(f"Timeout OCR: ejecutadas={executed} omitidas={skipped} fallidas={failed}")
+          if executed != 1 or skipped != 0 or failed != 0:
+              raise SystemExit("El timeout OCR no se ejecutó exactamente una vez sin omisiones.")
+          if len(names) != 1 or expected not in names[0]:
+              raise SystemExit("El TRX no corresponde a la prueba de timeout OCR esperada.")
+          PY
+          else
+            echo "::error::TimeoutOcrEnUnix_MataElProcesoYNoDejaTemporales no está en el SHA integrado; el candidato debe incluir la prueba de la sesión A."
+            exit 1
+          fi
       - name: Prueba end-to-end real de OCR
         run: |
           dotnet test tests/UniHome.IntegrationTests/UniHome.IntegrationTests.csproj \
@@ -76,12 +132,13 @@ jobs:
           if not files:
               raise SystemExit("No se generaron evidencias TRX de OCR.")
 
+          ns = "{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}"
           executed = 0
           skipped = 0
           failed = 0
           for path in files:
               root = ET.parse(path).getroot()
-              counters = root.find(".//Counters")
+              counters = root.find(f".//{ns}Counters")
               if counters is None:
                   raise SystemExit(f"Sin contadores en {path}")
               executed += int(counters.attrib.get("executed", "0"))
@@ -98,7 +155,7 @@ jobs:
           PY
       - name: Publicar evidencia OCR
         if: always()
-        uses: actions/upload-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ocr-documental-results
           path: TestResults/ocr/**/*.trx

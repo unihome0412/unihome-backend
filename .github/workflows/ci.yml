@@ -21,6 +21,33 @@ on:
         required: false
         default: false
         type: boolean
+      manual_controls:
+        description: >-
+          Lista explícita separada por comas: mongo,mutation,zap,restler,cloudinary.
+          Vacío usa las variables históricas; "none" no ejecuta controles manuales.
+        required: false
+        default: ""
+        type: string
+      certified_sha:
+        description: "SHA exacto de 40 hex que fue certificado por oci-certification.yml"
+        required: false
+        default: ""
+        type: string
+      certified_digest:
+        description: "Digest sha256 que fue publicado y firmado por la certificación OCI"
+        required: false
+        default: ""
+        type: string
+      certification_run_id:
+        description: "Run ID del workflow OCI Certification exitoso"
+        required: false
+        default: ""
+        type: string
+      confirm_promote:
+        description: "Escribe PROMOTE_<primeros 12 hex del SHA certificado>"
+        required: false
+        default: ""
+        type: string
 
 # El job deploy-azure es manual y falla cerrado. No se ejecuta en PR/push y
 # requiere la variable de repositorio y el environment protegido.
@@ -73,6 +100,26 @@ jobs:
           printf '```\n' >> "$GITHUB_STEP_SUMMARY"
           head -100 changes.txt >> "$GITHUB_STEP_SUMMARY"
           printf '```\n' >> "$GITHUB_STEP_SUMMARY"
+      - name: Validar selección manual explícita
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          MANUAL_CONTROLS: ${{ inputs.manual_controls }}
+        run: |
+          set -euo pipefail
+          controls="$(printf '%s' "$MANUAL_CONTROLS" | tr -d '[:space:]')"
+          if [ -z "$controls" ] || [ "$controls" = "none" ]; then
+            exit 0
+          fi
+          IFS=',' read -ra items <<< "$controls"
+          for item in "${items[@]}"; do
+            case "$item" in
+              mongo|mutation|zap|restler|cloudinary) ;;
+              *)
+                echo "::error::Control manual no permitido: $item"
+                exit 1
+                ;;
+            esac
+          done
 
   semgrep-sast:
     name: Semgrep SAST
@@ -519,7 +566,7 @@ jobs:
   mongo-db-test:
     name: Database Test (MongoDB efímero, manual)
     needs: detect-changes
-    if: ${{ needs.detect-changes.outputs.code == 'true' && vars.UNIHOME_ENABLE_MONGO_CI == 'true' && github.event_name == 'workflow_dispatch' }}
+    if: ${{ needs.detect-changes.outputs.code == 'true' && github.event_name == 'workflow_dispatch' && (contains(inputs.manual_controls, 'mongo') || (inputs.manual_controls == '' && vars.UNIHOME_ENABLE_MONGO_CI == 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     services:
@@ -603,7 +650,7 @@ jobs:
         run: dotnet restore UniHome.Backend.slnx --locked-mode
       - name: Build Release
         run: dotnet build UniHome.Backend.slnx --configuration Release --no-restore -warnaserror
-      - name: Inicializar base efímera con M01-001, M01-002, M03-001, M05-001, M06-001, M07-001, M08-001, M09-001, M10-001, M11-001, M12-001, M14-001 y M15-001
+      - name: Inicializar base efímera con M01-001, M01-002, M03-001, M05-001, M06-001, M07-001, M08-001, M09-001, M10-001, M11-001, M12-001, M14-001, M15-001 y M16-001
         id: mongo-migration
         run: |
           set -euo pipefail
@@ -777,12 +824,25 @@ jobs:
           grep -F 'M15-001 coinciden: True' TestResults/mongo/migration-verify-m15.txt
           grep -F 'Escrituras pendientes: 0' TestResults/mongo/migration-verify-m15.txt
           grep -F 'Resultado: VÁLIDO' TestResults/mongo/migration-verify-m15.txt
+          dotnet run --project tools/UniHome.MongoMigrator/UniHome.MongoMigrator.csproj \
+            --configuration Release --no-build -- \
+            apply --database unihome_ci_verificacion --confirm --version M16-001 \
+            | tee TestResults/mongo/migration-apply-m16.txt
+          dotnet run --project tools/UniHome.MongoMigrator/UniHome.MongoMigrator.csproj \
+            --configuration Release --no-build -- \
+            verify --database unihome_ci_verificacion --version M16-001 \
+            | tee TestResults/mongo/migration-verify-m16.txt
+          grep -F 'Registrada: True' TestResults/mongo/migration-verify-m16.txt
+          grep -F 'Checksum coincide: True' TestResults/mongo/migration-verify-m16.txt
+          grep -F 'M16-001 coinciden: True' TestResults/mongo/migration-verify-m16.txt
+          grep -F 'Escrituras pendientes: 0' TestResults/mongo/migration-verify-m16.txt
+          grep -F 'Resultado: VÁLIDO' TestResults/mongo/migration-verify-m16.txt
       - name: Pruebas reales contra MongoDB
         id: mongo-tests
         run: >-
           dotnet test tests/UniHome.IntegrationTests/UniHome.IntegrationTests.csproj
           --configuration Release --no-build --no-restore
-          --filter "FullyQualifiedName~MongoIdentityPersistenceTests|FullyQualifiedName~MongoPromotionLockPersistenceTests|FullyQualifiedName~MongoPasswordResetPersistenceTests|FullyQualifiedName~MongoUniversityPersistenceTests|FullyQualifiedName~MongoPublicationPersistenceTests|FullyQualifiedName~MongoVerificationPersistenceTests|FullyQualifiedName~MongoExplorationPersistenceTests|FullyQualifiedName~MongoChatPersistenceTests|FullyQualifiedName~MongoOccupancyPersistenceTests|FullyQualifiedName~MongoOccupancyConcurrencyPersistenceTests|FullyQualifiedName~MongoDevicesPersistenceTests|FullyQualifiedName~MongoVisitsPersistenceTests"
+          --filter "FullyQualifiedName~MongoIdentityPersistenceTests|FullyQualifiedName~MongoPromotionLockPersistenceTests|FullyQualifiedName~MongoPasswordResetPersistenceTests|FullyQualifiedName~MongoUniversityPersistenceTests|FullyQualifiedName~MongoPublicationPersistenceTests|FullyQualifiedName~MongoVerificationPersistenceTests|FullyQualifiedName~MongoExplorationPersistenceTests|FullyQualifiedName~MongoChatPersistenceTests|FullyQualifiedName~MongoOccupancyPersistenceTests|FullyQualifiedName~MongoOccupancyConcurrencyPersistenceTests|FullyQualifiedName~MongoDevicesPersistenceTests|FullyQualifiedName~MongoVisitsPersistenceTests|FullyQualifiedName~DeleteAccountLinkedCouplesTests"
           --logger "trx;LogFileName=mongo-ci.trx"
           --results-directory TestResults/mongo
       - name: Validar evidencias y resumir MongoDB
@@ -828,7 +888,7 @@ jobs:
   mutation-test:
     name: Mutation Test (Stryker.NET, manual)
     needs: detect-changes
-    if: ${{ needs.detect-changes.outputs.code == 'true' && vars.UNIHOME_ENABLE_MUTATION == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.run_mongo_only != 'true' }}
+    if: ${{ needs.detect-changes.outputs.code == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.run_mongo_only != 'true' && (contains(inputs.manual_controls, 'mutation') || (inputs.manual_controls == '' && vars.UNIHOME_ENABLE_MUTATION == 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -888,7 +948,7 @@ jobs:
   cloudinary-integration:
     name: Cloudinary Integration (manual, credenciales dedicadas)
     needs: detect-changes
-    if: ${{ needs.detect-changes.outputs.code == 'true' && vars.UNIHOME_ENABLE_CLOUDINARY_INTEGRATION == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.run_mongo_only != 'true' }}
+    if: ${{ needs.detect-changes.outputs.code == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.run_mongo_only != 'true' && (contains(inputs.manual_controls, 'cloudinary') || (inputs.manual_controls == '' && vars.UNIHOME_ENABLE_CLOUDINARY_INTEGRATION == 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: cloudinary-integration
@@ -1388,7 +1448,7 @@ jobs:
   dast-zap:
     name: DAST (OWASP ZAP) - baseline pasivo aislado
     needs: [detect-changes, build-test]
-    if: ${{ needs.detect-changes.outputs.code == 'true' && vars.UNIHOME_ENABLE_ZAP == 'true' && github.event_name == 'workflow_dispatch' && github.repository == 'unihome0412/unihome-backend' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/feature/') || startsWith(github.ref, 'refs/heads/fix/')) && needs.build-test.result == 'success' && github.event.inputs.run_mongo_only != 'true' }}
+    if: ${{ needs.detect-changes.outputs.code == 'true' && github.event_name == 'workflow_dispatch' && github.repository == 'unihome0412/unihome-backend' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/feature/') || startsWith(github.ref, 'refs/heads/fix/') || startsWith(github.ref, 'refs/heads/ci/')) && needs.build-test.result == 'success' && github.event.inputs.run_mongo_only != 'true' && (contains(inputs.manual_controls, 'zap') || (inputs.manual_controls == '' && vars.UNIHOME_ENABLE_ZAP == 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
@@ -1479,7 +1539,7 @@ jobs:
           done
           echo "::error::MongoDB efímero no disponible para DAST."
           exit 1
-      - name: Inicializar base efímera DAST con M01-001, M01-002, M03-001, M05-001, M06-001, M07-001, M08-001, M09-001, M10-001, M11-001, M12-001, M14-001 y M15-001
+      - name: Inicializar base efímera DAST con M01-001, M01-002, M03-001, M05-001, M06-001, M07-001, M08-001, M09-001, M10-001, M11-001, M12-001, M14-001, M15-001 y M16-001
         run: |
           set -euo pipefail
           mkdir -p artifacts/dast-zap
@@ -1604,6 +1664,15 @@ jobs:
             verify --database "$MONGO_DAST_DATABASE" --version M15-001 \
             | tee artifacts/dast-zap/migration-verify-m15.txt
           grep -F 'Resultado: VÁLIDO' artifacts/dast-zap/migration-verify-m15.txt
+          dotnet run --project tools/UniHome.MongoMigrator/UniHome.MongoMigrator.csproj \
+            --configuration Release --no-build -- \
+            apply --database "$MONGO_DAST_DATABASE" --confirm --version M16-001 \
+            | tee artifacts/dast-zap/migration-apply-m16.txt
+          dotnet run --project tools/UniHome.MongoMigrator/UniHome.MongoMigrator.csproj \
+            --configuration Release --no-build -- \
+            verify --database "$MONGO_DAST_DATABASE" --version M16-001 \
+            | tee artifacts/dast-zap/migration-verify-m16.txt
+          grep -F 'Resultado: VÁLIDO' artifacts/dast-zap/migration-verify-m16.txt
       - name: Preparar SMTP de captura local y confianza TLS
         run: |
           set -euo pipefail
@@ -2043,7 +2112,7 @@ jobs:
   restler-fuzzing:
     name: RESTler Fuzzing - API efímera aislada
     needs: [detect-changes, contract-test]
-    if: ${{ needs.detect-changes.outputs.code == 'true' && vars.UNIHOME_ENABLE_RESTLER == 'true' && github.event_name == 'workflow_dispatch' && github.repository == 'unihome0412/unihome-backend' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/feature/') || startsWith(github.ref, 'refs/heads/fix/')) && github.event.inputs.run_mongo_only != 'true' }}
+    if: ${{ needs.detect-changes.outputs.code == 'true' && github.event_name == 'workflow_dispatch' && github.repository == 'unihome0412/unihome-backend' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/feature/') || startsWith(github.ref, 'refs/heads/fix/') || startsWith(github.ref, 'refs/heads/ci/')) && github.event.inputs.run_mongo_only != 'true' && (contains(inputs.manual_controls, 'restler') || (inputs.manual_controls == '' && vars.UNIHOME_ENABLE_RESTLER == 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     services:
@@ -2127,7 +2196,7 @@ jobs:
           done
           echo "::error::MongoDB efímero no disponible para RESTler."
           exit 1
-      - name: Inicializar base efímera RESTler con M01-001, M01-002, M03-001, M05-001, M06-001, M07-001, M08-001, M09-001, M10-001, M11-001, M12-001, M14-001 y M15-001
+      - name: Inicializar base efímera RESTler con M01-001, M01-002, M03-001, M05-001, M06-001, M07-001, M08-001, M09-001, M10-001, M11-001, M12-001, M14-001, M15-001 y M16-001
         run: |
           set -euo pipefail
           mkdir -p artifacts/restler
@@ -2252,6 +2321,15 @@ jobs:
             verify --database "$MONGO_RESTLER_DATABASE" --version M15-001 \
             | tee artifacts/restler/migration-verify-m15.txt
           grep -F 'Resultado: VÁLIDO' artifacts/restler/migration-verify-m15.txt
+          dotnet run --project tools/UniHome.MongoMigrator/UniHome.MongoMigrator.csproj \
+            --configuration Release --no-build -- \
+            apply --database "$MONGO_RESTLER_DATABASE" --confirm --version M16-001 \
+            | tee artifacts/restler/migration-apply-m16.txt
+          dotnet run --project tools/UniHome.MongoMigrator/UniHome.MongoMigrator.csproj \
+            --configuration Release --no-build -- \
+            verify --database "$MONGO_RESTLER_DATABASE" --version M16-001 \
+            | tee artifacts/restler/migration-verify-m16.txt
+          grep -F 'Resultado: VÁLIDO' artifacts/restler/migration-verify-m16.txt
       - name: Preparar SMTP de captura local y confianza TLS
         run: |
           set -euo pipefail
@@ -2585,6 +2663,7 @@ jobs:
       EVENT_NAME: ${{ github.event_name }}
       EVENT_REF: ${{ github.ref }}
       RUN_MONGO_ONLY: ${{ github.event.inputs.run_mongo_only }}
+      MANUAL_CONTROLS: ${{ inputs.manual_controls }}
       UNIHOME_ENABLE_SONAR: ${{ vars.UNIHOME_ENABLE_SONAR }}
       UNIHOME_ENABLE_MONGO_CI: ${{ vars.UNIHOME_ENABLE_MONGO_CI }}
       UNIHOME_ENABLE_MUTATION: ${{ vars.UNIHOME_ENABLE_MUTATION }}
@@ -2610,6 +2689,7 @@ jobs:
       EVENT_NAME: ${{ github.event_name }}
       EVENT_REF: ${{ github.ref }}
       RUN_MONGO_ONLY: ${{ github.event.inputs.run_mongo_only }}
+      MANUAL_CONTROLS: ${{ inputs.manual_controls }}
       UNIHOME_ENABLE_SONAR: ${{ vars.UNIHOME_ENABLE_SONAR }}
       UNIHOME_ENABLE_MONGO_CI: ${{ vars.UNIHOME_ENABLE_MONGO_CI }}
       UNIHOME_ENABLE_MUTATION: ${{ vars.UNIHOME_ENABLE_MUTATION }}
@@ -2632,12 +2712,9 @@ jobs:
           retention-days: 7
 
   deploy-azure:
-    name: Deploy Azure Container Apps (manual y aprobado)
-    # Explícito para no heredar el success() implícito del job: los skips de
-    # jobs opcionales transitivos (por ejemplo Pact) no deben omitir el deploy.
-    # Los needs obligatorios se exigen uno a uno como success.
-    needs: [detect-changes, build-test, contract-test, docker-build, container-lint, container-scan, container-smoke, pr-quality-gate, hardening-report]
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.UNIHOME_ENABLE_AZURE_CD == 'true' && inputs.deploy_to_azure == true && github.event.inputs.run_mongo_only != 'true' && needs.detect-changes.outputs.code == 'true' && needs.build-test.result == 'success' && needs.contract-test.result == 'success' && needs.docker-build.result == 'success' && needs.container-lint.result == 'success' && needs.container-scan.result == 'success' && needs.container-smoke.result == 'success' && needs.pr-quality-gate.result == 'success' && needs.hardening-report.result == 'success' }}
+    name: Promote certified OCI image (manual, no build)
+    needs: [detect-changes]
+    if: ${{ !cancelled() && github.repository == 'unihome0412/unihome-backend' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.UNIHOME_ENABLE_AZURE_CD == 'true' && vars.UNIHOME_ENABLE_COSIGN == 'true' && inputs.deploy_to_azure == true && github.event.inputs.run_mongo_only != 'true' && inputs.certified_sha != '' && inputs.certified_digest != '' && inputs.certification_run_id != '' && inputs.confirm_promote != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: azure-dev
@@ -2650,102 +2727,128 @@ jobs:
       id-token: write
     env:
       DEPLOY_TO_AZURE: ${{ inputs.deploy_to_azure }}
+      CERTIFIED_SHA: ${{ inputs.certified_sha }}
+      CERTIFIED_DIGEST: ${{ inputs.certified_digest }}
+      CERTIFICATION_RUN_ID: ${{ inputs.certification_run_id }}
+      CONFIRM_PROMOTE: ${{ inputs.confirm_promote }}
       AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP || 'rg-unihome-dev' }}
       AZURE_ACR_NAME: ${{ vars.AZURE_ACR_NAME || 'acrunihomedev' }}
       AZURE_CONTAINER_APP: ${{ vars.AZURE_CONTAINER_APP || 'unihome-api' }}
+      AZURE_IMAGE_REPOSITORY: ${{ vars.AZURE_IMAGE_REPOSITORY || 'unihome-api' }}
       AZURE_LOCATION: ${{ vars.AZURE_LOCATION || 'eastus' }}
+      COSIGN_VERSION: v2.6.6
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Validar autorización explícita y rama main
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Validar autorización de promoción certificada
         run: |
           set -euo pipefail
           test "${DEPLOY_TO_AZURE:-}" = "true"
           test "${GITHUB_REF}" = "refs/heads/main"
           test "${GITHUB_EVENT_NAME}" = "workflow_dispatch"
-          echo "Despliegue autorizado por input manual; environment=azure-dev."
+          [[ "$CERTIFIED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$CERTIFIED_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          [[ "$CERTIFICATION_RUN_ID" =~ ^[0-9]+$ ]]
+          expected="PROMOTE_${CERTIFIED_SHA:0:12}"
+          [ "$CONFIRM_PROMOTE" = "$expected" ] || {
+            echo "::error::Confirmación inválida. Se esperaba $expected."
+            exit 1
+          }
+          git cat-file -e "${CERTIFIED_SHA}^{commit}"
+          git merge-base --is-ancestor "$CERTIFIED_SHA" HEAD
+          echo "Promoción autorizada para SHA $CERTIFIED_SHA y digest $CERTIFIED_DIGEST."
+      - name: Descargar evidencia de certificación OCI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CERTIFICATION_RUN_ID")"
+          [ "$(jq -r '.name' <<<"$run_json")" = "UniHome - OCI Certification (manual, no deployment)" ]
+          [ "$(jq -r '.event' <<<"$run_json")" = "workflow_dispatch" ]
+          [ "$(jq -r '.conclusion' <<<"$run_json")" = "success" ]
+          [ "$(jq -r '.head_branch' <<<"$run_json")" = "main" ]
+          [ "$(jq -r '.path' <<<"$run_json")" = ".github/workflows/oci-certification.yml" ]
+          jq -e --arg name oci-certification-evidence             '.artifacts[] | select(.name == $name and .expired == false)'             < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CERTIFICATION_RUN_ID/artifacts?per_page=100") > /dev/null
+          mkdir -p certified
+          gh run download "$CERTIFICATION_RUN_ID" --repo "$GITHUB_REPOSITORY"             --name oci-certification-evidence --dir certified
+          test -s certified/image-identity.json
+          test -s certified/provenance.json
+          test -s certified/cosign-verify.json
+          test -s certified/cosign-provenance.json
+          test -s certified/cosign-sbom.json
+          test -s certified/reports/trivy.json
+          test -s certified/reports/sbom.cdx.json
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          sha = os.environ["CERTIFIED_SHA"]
+          digest = os.environ["CERTIFIED_DIGEST"]
+          identity = json.load(open("certified/image-identity.json", encoding="utf-8"))
+          assert identity.get("commit") == sha, "La identidad no corresponde al SHA certificado"
+          assert isinstance(identity.get("rootfs_diff_ids"), list) and identity["rootfs_diff_ids"]
+          trivy = json.load(open("certified/reports/trivy.json", encoding="utf-8"))
+          assert trivy.get("ArtifactName") == "unihome-ci.tar"
+          for result in trivy.get("Results", []):
+              for vuln in result.get("Vulnerabilities") or []:
+                  assert vuln.get("Severity") not in {"CRITICAL", "HIGH"}, "Scan bloqueante"
+          assert re.fullmatch(r"sha256:[0-9a-f]{64}", digest)
+          print("Evidencia de certificación íntegra para el SHA y digest indicados.")
+          PY
       - name: Autenticar con OIDC (sin credenciales persistentes)
         uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-      - name: Descargar imagen exacta auditada por Dockle
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - name: Autenticar lectura de ACR (sin push ni firma)
+        run: az acr login --name "$AZURE_ACR_NAME"
+      - name: Instalar Cosign fijado para verificación (sin firmar)
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
-          name: ci-container-image
-      - name: Descargar evidencia de escaneo y SBOM
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: trivy-container-scan
-          path: certified-scan
-      - name: Verificar identidad, escaneo y SBOM antes de publicar
-        # Ninguna imagen sin identidad, reporte y SBOM certificados llega al ACR.
+          cosign-release: ${{ env.COSIGN_VERSION }}
+      - name: Verificar firma, atestaciones e identidad de certificación
         run: |
           set -euo pipefail
-          cmp image-identity.json certified-scan/image-identity.json
+          IMAGE_REPOSITORY="${AZURE_ACR_NAME}.azurecr.io/${AZURE_IMAGE_REPOSITORY}"
+          IMAGE_REF="${IMAGE_REPOSITORY}@${CERTIFIED_DIGEST}"
+          CERTIFICATE_IDENTITY='https://github.com/unihome0412/unihome-backend/.github/workflows/oci-certification.yml@refs/heads/main'
+          OIDC_ISSUER='https://token.actions.githubusercontent.com'
+          cosign verify             --certificate-identity "$CERTIFICATE_IDENTITY"             --certificate-oidc-issuer "$OIDC_ISSUER"             --output json "$IMAGE_REF" > certified/cosign-verify.json
+          cosign verify-attestation --type slsaprovenance             --certificate-identity "$CERTIFICATE_IDENTITY"             --certificate-oidc-issuer "$OIDC_ISSUER"             --output json "$IMAGE_REF" > certified/cosign-provenance.json
+          cosign verify-attestation --type cyclonedx             --certificate-identity "$CERTIFICATE_IDENTITY"             --certificate-oidc-issuer "$OIDC_ISSUER"             --output json "$IMAGE_REF" > certified/cosign-sbom.json
           mkdir -p reports
-          cp certified-scan/reports/trivy.json reports/trivy.json
-          cp certified-scan/reports/sbom.cdx.json reports/sbom.cdx.json
-          cp certified-scan/reports/sbom.cdx.json.sha256 reports/sbom.cdx.json.sha256
-          python3 tools/ci/supply_chain.py verify
-      - name: Publicar imagen etiquetada por SHA en ACR
-        run: |
-          set -euo pipefail
-          IMAGE_REPOSITORY="${AZURE_ACR_NAME}.azurecr.io/${AZURE_CONTAINER_APP}"
-          IMAGE="${IMAGE_REPOSITORY}:${GITHUB_SHA}"
-          docker load --input unihome-ci.tar
-          loaded_engine_id="$(docker inspect --format '{{.Id}}' "unihome-ci:${GITHUB_SHA::12}")"
-          certified_engine_id="$(jq -r '.docker_engine_id' image-identity.json)"
-          certified_index_digest="$(jq -r '.oci_index_digest' image-identity.json)"
-          certified_config_digest="$(jq -r '.oci_config_digest' image-identity.json)"
-          # El ID cargado debe ser una representación criptográfica conocida
-          # del mismo TAR: engine ID, índice OCI o config digest. Un ID
-          # desconocido bloquea la promoción aunque las capas coincidan.
-          case "$loaded_engine_id" in
-            "$certified_engine_id"|"$certified_index_digest"|"$certified_config_digest") ;;
-            *)
-              echo "::error::Identidad de imagen cargada desconocida; no corresponde al índice ni al config certificados."
-              exit 1
-              ;;
-          esac
-          # Verificación complementaria: las capas nunca sustituyen la identidad.
-          loaded_layers="$(docker image inspect \
-            --format '{{json .RootFS.Layers}}' \
-            "unihome-ci:${GITHUB_SHA::12}" | jq -c .)"
-          certified_layers="$(jq -c '.rootfs_diff_ids' image-identity.json)"
-          if [ "$loaded_layers" != "$certified_layers" ]; then
-            echo "::error::La imagen cargada no coincide con la imagen escaneada (capas rootfs)."
-            exit 1
-          fi
-          docker tag "unihome-ci:${GITHUB_SHA::12}" "$IMAGE"
-          az acr login --name "$AZURE_ACR_NAME"
-          push_output="$(docker push "$IMAGE" 2>&1)"
-          printf '%s\n' "$push_output"
-          image_digest="$(printf '%s\n' "$push_output" \
-            | sed -n 's/.*digest: \(sha256:[0-9a-f]*\).*/\1/p' \
-            | tail -n 1)"
-          if [ -z "$image_digest" ]; then
-            image_digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE" 2>/dev/null \
-              | sed 's/^.*@//' || true)"
-          fi
-          if [[ ! "$image_digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-            echo "::error::No se pudo registrar un digest válido de la imagen publicada."
-            exit 1
-          fi
-          remote_digest="$(az acr manifest show-metadata \
-            --registry "$AZURE_ACR_NAME" \
-            --name "${AZURE_CONTAINER_APP}:${GITHUB_SHA}" \
-            --query digest -o tsv)"
-          if [ "$remote_digest" != "$image_digest" ]; then
-            echo "::error::El digest remoto del ACR no coincide con el digest publicado."
-            exit 1
-          fi
+          cp certified/reports/sbom.cdx.json reports/sbom.cdx.json
+          cp certified/cosign-verify.json cosign-verify.json
+          cp certified/cosign-provenance.json cosign-provenance.json
+          cp certified/cosign-sbom.json cosign-sbom.json
+          python3 tools/ci/image_signing.py verify             --repository "$IMAGE_REPOSITORY"             --digest "$CERTIFIED_DIGEST"             --commit "$CERTIFIED_SHA"             --run-id "$CERTIFICATION_RUN_ID"             --workflow-ref 'unihome0412/unihome-backend/.github/workflows/oci-certification.yml@refs/heads/main'
           {
             echo "IMAGE_REPOSITORY=$IMAGE_REPOSITORY"
-            echo "IMAGE=$IMAGE"
-            echo "IMAGE_SHORT=${GITHUB_SHA::12}"
-            echo "IMAGE_DIGEST=$image_digest"
+            echo "IMAGE_DIGEST=$CERTIFIED_DIGEST"
+            echo "IMAGE_REFERENCE=$IMAGE_REF"
           } >> "$GITHUB_ENV"
+      - name: Verificar digest remoto y bloquear tag mutable
+        run: |
+          set -euo pipefail
+          remote_digest="$(az acr manifest show-metadata             --registry "$AZURE_ACR_NAME"             --name "${AZURE_IMAGE_REPOSITORY}@${CERTIFIED_DIGEST}"             --query digest -o tsv)"
+          if [ "$remote_digest" != "$CERTIFIED_DIGEST" ]; then
+            echo "::error::El digest certificado no existe o no coincide en ACR."
+            exit 1
+          fi
+          current_image="$(az containerapp show             --name "$AZURE_CONTAINER_APP"             --resource-group "$AZURE_RESOURCE_GROUP"             --query 'properties.template.containers[0].image' -o tsv)"
+          if [[ "$current_image" != *"@sha256:"* ]]; then
+            echo "::error::Drift productivo: la revisión activa usa la imagen mutable '$current_image'. Reconcilie la procedencia antes de promover."
+            exit 1
+          fi
+          current_digest="${current_image##*@}"
+          [[ "$current_digest" =~ ^sha256:[0-9a-f]{64}$ ]] || {
+            echo "::error::El digest productivo actual no es válido."
+            exit 1
+          }
+          echo "Digest productivo actual: $current_digest. Promoción certificada autorizada."
       - name: Actualizar revisión y ejecutar recuperación verificada
         run: |
           set -euo pipefail
@@ -2775,6 +2878,16 @@ jobs:
           revision_mode="$(az containerapp show \
             --name "$AZURE_CONTAINER_APP" --resource-group "$AZURE_RESOURCE_GROUP" \
             --query 'properties.configuration.activeRevisionsMode' -o tsv)"
+          # H: el CD no debe restaurar accidentalmente una sola réplica. Se
+          # registra el escalado efectivo y se exige que la actualización de
+          # imagen no lo modifique (el cambio a 2/2 es un acto humano aparte).
+          previous_scale="$(az containerapp show \
+            --name "$AZURE_CONTAINER_APP" --resource-group "$AZURE_RESOURCE_GROUP" \
+            --query 'properties.template.scale' -o json)"
+          previous_min="$(printf '%s' "$previous_scale" | jq -r '.minReplicas // 0')"
+          previous_max="$(printf '%s' "$previous_scale" | jq -r '.maxReplicas // 0')"
+          [[ "$previous_min" =~ ^[0-9]+$ ]] || { echo "::error::minReplicas previo inválido."; exit 1; }
+          [[ "$previous_max" =~ ^[0-9]+$ ]] || { echo "::error::maxReplicas previo inválido."; exit 1; }
           if [ -z "$previous_image" ] || [ -z "$previous_revision" ] \
             || [ -z "$previous_fqdn" ] || [ "$revision_mode" != "Single" ]; then
             echo "::error::Se requiere imagen/revisión/FQDN y activeRevisionsMode=Single para un rollback seguro."
@@ -2813,6 +2926,8 @@ jobs:
             echo "PREVIOUS_IMAGE=$previous_image"
             echo "PREVIOUS_REVISION=$previous_revision"
             echo "PREVIOUS_FQDN=$previous_fqdn"
+            echo "PREVIOUS_MIN_REPLICAS=$previous_min"
+            echo "PREVIOUS_MAX_REPLICAS=$previous_max"
           } >> "$GITHUB_ENV"
 
           update_started=false
@@ -2922,6 +3037,20 @@ jobs:
           fi
           update_started=true
 
+          new_scale="$(az containerapp show \
+            --name "$AZURE_CONTAINER_APP" --resource-group "$AZURE_RESOURCE_GROUP" \
+            --query 'properties.template.scale' -o json)"
+          new_min="$(printf '%s' "$new_scale" | jq -r '.minReplicas // 0')"
+          new_max="$(printf '%s' "$new_scale" | jq -r '.maxReplicas // 0')"
+          if [ "$new_min" != "$previous_min" ] || [ "$new_max" != "$previous_max" ]; then
+            echo "::error::El despliegue modificó el escalado (${previous_min}/${previous_max} -> ${new_min}/${new_max}); se activa rollback."
+            exit 1
+          fi
+          {
+            echo "NEW_MIN_REPLICAS=$new_min"
+            echo "NEW_MAX_REPLICAS=$new_max"
+          } >> "$GITHUB_ENV"
+
           new_revision="$(az containerapp show \
             --name "$AZURE_CONTAINER_APP" --resource-group "$AZURE_RESOURCE_GROUP" \
             --query 'properties.latestRevisionName' -o tsv)"
@@ -3026,22 +3155,30 @@ jobs:
             echo "# Azure Container Apps — despliegue manual"
             echo ""
             echo "- Repositorio: \`$GITHUB_REPOSITORY\`"
-            echo "- Commit: \`$GITHUB_SHA\`"
-            echo "- Imagen publicada (tag SHA): \`${IMAGE:-no-publicada}\`"
-            echo "- Referencia inmutable (digest): \`${IMAGE_REPOSITORY:+${IMAGE_REPOSITORY}@}${IMAGE_DIGEST:-n/d}\`"
+            echo "- Commit certificado: \`${CERTIFIED_SHA:-n/d}\`"
+            echo "- Referencia certificada (digest): \`${IMAGE_REFERENCE:-n/d}\`"
+            echo "- Certificación OCI run: \`${CERTIFICATION_RUN_ID:-n/d}\`"
             echo "- Revisión anterior: \`${PREVIOUS_REVISION:-n/d}\`"
             echo "- FQDN anterior: \`${PREVIOUS_FQDN:-n/d}\`"
             echo "- Revisión nueva: \`${NEW_REVISION:-n/d}\`"
             echo "- FQDN nuevo: \`${HEALTH_FQDN:-n/d}\`"
+            echo "- Escalado antes: \`${PREVIOUS_MIN_REPLICAS:-n/d}/${PREVIOUS_MAX_REPLICAS:-n/d}\`"
+            echo "- Escalado después: \`${NEW_MIN_REPLICAS:-n/d}/${NEW_MAX_REPLICAS:-n/d}\`"
             echo "- Resultado: \`${{ job.status }}\`"
             echo "- Environment: \`azure-dev\`"
+            echo "- Firma OCI keyless: verificada por digest antes de la promoción"
           } >> "$GITHUB_STEP_SUMMARY"
           {
-            echo "image=${IMAGE:-}"
+            echo "certified_sha=${CERTIFIED_SHA:-}"
             echo "image_digest=${IMAGE_DIGEST:-}"
-            echo "image_reference=${IMAGE_REPOSITORY:+${IMAGE_REPOSITORY}@}${IMAGE_DIGEST:-}"
+            echo "image_reference=${IMAGE_REFERENCE:-}"
+            echo "certification_run_id=${CERTIFICATION_RUN_ID:-}"
             echo "previous_revision=${PREVIOUS_REVISION:-}"
             echo "previous_fqdn=${PREVIOUS_FQDN:-}"
+            echo "previous_min_replicas=${PREVIOUS_MIN_REPLICAS:-}"
+            echo "previous_max_replicas=${PREVIOUS_MAX_REPLICAS:-}"
+            echo "new_min_replicas=${NEW_MIN_REPLICAS:-}"
+            echo "new_max_replicas=${NEW_MAX_REPLICAS:-}"
             echo "new_revision=${NEW_REVISION:-}"
             echo "health_fqdn=${HEALTH_FQDN:-}"
             echo "result=${{ job.status }}"

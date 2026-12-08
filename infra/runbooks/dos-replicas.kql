@@ -1,0 +1,47 @@
+// UniHome - consultas de solo lectura para validar 2 réplicas.
+// Ejecutar en Log Analytics (workspace log-unihome-dev) o Application Insights.
+// No modifican datos.
+
+// 1. Distribución real de solicitudes por instancia/réplica.
+//    AppRoleInstance es la instancia de Application Insights; con 2 réplicas
+//    deben aparecer al menos dos valores no vacíos tras generar tráfico.
+AppRequests
+| where TimeGenerated > ago(30m)
+| summarize Requests = count(), Errores5xx = countif(ResultCode startswith "5") by AppRoleInstance
+| order by Requests desc
+
+// 2. Errores 5xx por réplica y por operación.
+AppRequests
+| where TimeGenerated > ago(30m)
+| where ResultCode startswith "5"
+| summarize Errores = count() by AppRoleInstance, Name, ResultCode
+| order by Errores desc
+
+// 3. Latencia p95 por réplica (ms).
+AppRequests
+| where TimeGenerated > ago(30m)
+| summarize P95 = percentile(DurationMs, 95), Solicitudes = count() by AppRoleInstance
+| order by P95 desc
+
+// 4. Fallos de dependencias (MongoDB, Redis, SMTP, Cloudinary, IA).
+AppDependencies
+| where TimeGenerated > ago(30m)
+| where Success == false
+| summarize Fallos = count() by AppRoleInstance, Name, ResultCode
+| order by Fallos desc
+
+// 5. Reinicios/terminaciones reportados por Container Apps.
+//    Si el esquema no expone Reason_s en el workspace, revisar primero
+//    ContainerAppSystemLogs_CL | getschema.
+ContainerAppSystemLogs_CL
+| where TimeGenerated > ago(30m)
+| where Reason_s in ("KillingContainer", "BackOff", "Unhealthy", "ContainerTerminated")
+| summarize Eventos = count() by ReplicaName_s, Reason_s
+| order by Eventos desc
+
+// 6. Sesiones: errores de refresh/logout por réplica.
+AppRequests
+| where TimeGenerated > ago(30m)
+| where Name has_any ("/api/v1/auth/refresh", "/api/v1/auth/logout")
+| summarize Solicitudes = count(), Errores = countif(Success == false) by AppRoleInstance, Name
+| order by Errores desc

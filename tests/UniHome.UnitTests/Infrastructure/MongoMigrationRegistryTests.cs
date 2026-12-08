@@ -14,13 +14,14 @@ using UniHome.Infrastructure.Persistence.Mongo.Reparaciones;
 using UniHome.Infrastructure.Persistence.Mongo.Universities;
 using UniHome.Infrastructure.Persistence.Mongo.Verification;
 using UniHome.Infrastructure.Persistence.Mongo.Visits;
+using UniHome.Infrastructure.Security;
 
 namespace UniHome.UnitTests.Infrastructure;
 
 public sealed class MongoMigrationRegistryTests
 {
     [Fact]
-    public void RegistroPorDefecto_DebeContenerM01AM15EnOrden()
+    public void RegistroPorDefecto_DebeContenerM01AM16EnOrden()
     {
         var registry = MongoMigrationRegistry.Default;
 
@@ -39,7 +40,8 @@ public sealed class MongoMigrationRegistryTests
                 MongoNotificationsMigration.Version,
                 MongoAdminAuditMigration.Version,
                 MongoDevicesMigration.Version,
-                MongoVisitsMigration.Version
+                MongoVisitsMigration.Version,
+                MongoDataProtectionMigration.Version
             ],
             registry.Migrations.Select(migration => migration.Version));
         Assert.Equal(MongoIdentityMigration.Definition.Checksum, registry.Migrations[0].Checksum);
@@ -56,6 +58,7 @@ public sealed class MongoMigrationRegistryTests
         Assert.Equal(MongoAdminAuditMigration.Definition.Checksum, registry.Migrations[11].Checksum);
         Assert.Equal(MongoDevicesMigration.Definition.Checksum, registry.Migrations[12].Checksum);
         Assert.Equal(MongoVisitsMigration.Definition.Checksum, registry.Migrations[13].Checksum);
+        Assert.Equal(MongoDataProtectionMigration.Definition.Checksum, registry.Migrations[14].Checksum);
         Assert.Contains(MongoIdentitySchema.AccountsCollection, registry.ManagedCollections);
         Assert.Contains(MongoIdentitySchema.AccountRecoveryCollection, registry.ManagedCollections);
         Assert.Contains(MongoUniversitySchema.Collection, registry.ManagedCollections);
@@ -78,6 +81,7 @@ public sealed class MongoMigrationRegistryTests
         Assert.Contains(MongoDevicesSchema.PushTokensCollection, registry.ManagedCollections);
         Assert.Contains(MongoVisitsSchema.SchedulesCollection, registry.ManagedCollections);
         Assert.Contains(MongoVisitsSchema.VisitsCollection, registry.ManagedCollections);
+        Assert.Contains(MongoDataProtectionKeyStore.CollectionName, registry.ManagedCollections);
     }
 
     [Fact]
@@ -95,6 +99,18 @@ public sealed class MongoMigrationRegistryTests
         Assert.Equal(
             [("accountId", 1), ("actualizadoEn", -1)],
             index.Fields.Select(field => (field.Name, field.Direction)));
+    }
+
+    [Fact]
+    public void M16_DebeCrearSoloLaColeccionDelKeyRingSinIndicesNiValidador()
+    {
+        var migration = MongoDataProtectionMigration.Definition;
+
+        Assert.Equal("M16-001", migration.Version);
+        var collection = Assert.Single(migration.Collections);
+        Assert.Equal(MongoDataProtectionKeyStore.CollectionName, collection.Name);
+        Assert.Empty(collection.Indexes);
+        Assert.Null(collection.Validator);
     }
 
     [Fact]
@@ -206,7 +222,9 @@ public sealed class MongoMigrationRegistryTests
             // M14-001 (tokens push): nueva, sin publicar en ningún entorno.
             [MongoDevicesMigration.Version] = MongoDevicesMigration.Definition.Checksum,
             // M15-001 (visitas): nueva, sin publicar en ningún entorno.
-            [MongoVisitsMigration.Version] = MongoVisitsMigration.Definition.Checksum
+            [MongoVisitsMigration.Version] = MongoVisitsMigration.Definition.Checksum,
+            // M16-001 (key ring de Data Protection): nueva, sin publicar aún.
+            [MongoDataProtectionMigration.Version] = MongoDataProtectionMigration.Definition.Checksum
         };
 
         Assert.Equal(

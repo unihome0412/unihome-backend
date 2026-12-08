@@ -77,7 +77,8 @@ internal sealed class CloudinaryPhotoClient : ICloudinaryPhotoClient, IDisposabl
 
             if (result.Error is not null || string.IsNullOrWhiteSpace(result.PublicId))
             {
-                throw new CloudinaryProviderException();
+                throw CloudinaryProviderException.FromStatusCode(
+                    (int)result.StatusCode);
             }
 
             return result.PublicId;
@@ -92,7 +93,7 @@ internal sealed class CloudinaryPhotoClient : ICloudinaryPhotoClient, IDisposabl
         }
         catch (Exception exception)
         {
-            throw new CloudinaryProviderException(exception);
+            throw CloudinaryProviderException.FromTransport(exception);
         }
     }
 
@@ -124,20 +125,21 @@ internal sealed class CloudinaryPhotoClient : ICloudinaryPhotoClient, IDisposabl
             if ((int)response.StatusCode is >= 300 and < 400 ||
                 !response.IsSuccessStatusCode)
             {
-                throw new CloudinaryProviderException();
+                throw CloudinaryProviderException.FromStatusCode(
+                    (int)response.StatusCode);
             }
 
             var contentLength = response.Content.Headers.ContentLength;
             if (contentLength is > MaxDownloadBytes)
             {
-                throw new CloudinaryProviderException();
+                throw CloudinaryProviderException.FromUnidentifiedResponse();
             }
 
             var mediaType = response.Content.Headers.ContentType?.MediaType;
             if (string.IsNullOrWhiteSpace(mediaType) ||
                 !mediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
             {
-                throw new CloudinaryProviderException();
+                throw CloudinaryProviderException.FromUnidentifiedResponse();
             }
 
             await using var responseStream = await response.Content
@@ -161,7 +163,7 @@ internal sealed class CloudinaryPhotoClient : ICloudinaryPhotoClient, IDisposabl
                 total += read;
                 if (total > MaxDownloadBytes)
                 {
-                    throw new CloudinaryProviderException();
+                    throw CloudinaryProviderException.FromUnidentifiedResponse();
                 }
 
                 await buffer
@@ -181,7 +183,7 @@ internal sealed class CloudinaryPhotoClient : ICloudinaryPhotoClient, IDisposabl
         }
         catch (Exception exception)
         {
-            throw new CloudinaryProviderException(exception);
+            throw CloudinaryProviderException.FromTransport(exception);
         }
     }
 
@@ -193,22 +195,14 @@ internal sealed class CloudinaryPhotoClient : ICloudinaryPhotoClient, IDisposabl
 
         try
         {
+            // Destroy es la operación de un solo asset del Upload API. Es la
+            // que aplica invalidate=true; el borrado masivo Admin no garantiza
+            // invalidación CDN salvo que la cuenta la tenga habilitada.
             var result = await _cloudinary
-                .DeleteResourcesAsync(
-                    new DelResParams
-                    {
-                        PublicIds = [publicId],
-                        Type = "authenticated",
-                        Invalidate = true
-                    },
-                    cancellationToken)
+                .DestroyAsync(BuildDeletionParams(publicId))
+                .WaitAsync(cancellationToken)
                 .ConfigureAwait(false);
-
-            if (result.Error is not null &&
-                !result.Error.Message.Contains("not found", StringComparison.OrdinalIgnoreCase))
-            {
-                throw new CloudinaryProviderException();
-            }
+            ValidateDeletionResult(result);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -220,8 +214,51 @@ internal sealed class CloudinaryPhotoClient : ICloudinaryPhotoClient, IDisposabl
         }
         catch (Exception exception)
         {
-            throw new CloudinaryProviderException(exception);
+            throw CloudinaryProviderException.FromTransport(exception);
         }
+    }
+
+    internal static DeletionParams BuildDeletionParams(string publicId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(publicId);
+
+        return new DeletionParams(publicId)
+        {
+            Type = "authenticated",
+            ResourceType = ResourceType.Image,
+            Invalidate = true
+        };
+    }
+
+    internal static void ValidateDeletionResult(DeletionResult? result)
+    {
+        if (result is null)
+        {
+            throw CloudinaryProviderException.FromUnidentifiedResponse();
+        }
+
+        // Destruir un recurso ya inexistente es idempotente, incluso si el SDK
+        // no adjuntó un objeto Error al 404.
+        if ((int)result.StatusCode == (int)HttpStatusCode.NotFound)
+        {
+            return;
+        }
+
+        if (result.Error is not null)
+        {
+            throw CloudinaryProviderException.FromStatusCode(
+                (int)result.StatusCode);
+        }
+
+        var outcome = (result.Result ?? string.Empty).Trim();
+        if (outcome.Equals("ok", StringComparison.OrdinalIgnoreCase) ||
+            outcome.Equals("not found", StringComparison.OrdinalIgnoreCase) ||
+            outcome.Equals("not_found", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        throw CloudinaryProviderException.FromUnidentifiedResponse();
     }
 
     internal static Uri CreateTrustedDeliveryUri(string signedUrl)
@@ -233,7 +270,7 @@ internal sealed class CloudinaryPhotoClient : ICloudinaryPhotoClient, IDisposabl
                 CloudinaryDeliveryHost,
                 StringComparison.OrdinalIgnoreCase))
         {
-            throw new CloudinaryProviderException();
+            throw CloudinaryProviderException.FromUnidentifiedResponse();
         }
 
         return uri;

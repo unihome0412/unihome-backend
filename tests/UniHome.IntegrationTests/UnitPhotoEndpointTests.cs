@@ -110,6 +110,20 @@ public sealed class UnitPhotoEndpointTests : IClassFixture<UniHomeApiFactory>
     }
 
     [Fact]
+    public async Task FotoConReferenciaPersistidaPeroBinarioEliminado_DebeResponder404()
+    {
+        var owner = await SeedAccountAsync();
+        var (_, key) = await SeedUnitWithPhotoAsync(owner.Id, PublicationState.Aprobada);
+        var reference = PhotoReference.Encode(key);
+
+        await _factory.PhotoStorage.DeleteAsync(key);
+
+        using var response = await _client.GetAsync($"/api/v1/fotos/{reference}");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
     public async Task FotoInexistente_DebeResponder404()
     {
         using var unknownReference = await _client.GetAsync(

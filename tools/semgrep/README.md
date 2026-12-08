@@ -16,6 +16,31 @@ Los fixtures se guardan con extension `.txt` para que el compilador, CodeQL y
 los analizadores del producto no los traten como codigo. No contienen secretos
 ni se publican en la imagen final.
 
+## Cierre del parsing parcial (Semgrep 1.188.0)
+
+El 2026-12-06 se ejecuto Semgrep 1.188.0 real sobre el candidato integrado
+(merge de las sesiones A y B): **562 archivos, 0 hallazgos y 0
+`PartialParsing`**. Los seis archivos que antes estaban en la allowlist siguen
+dentro del alcance `src`, no hay exclusiones nuevas y el reporte real se
+correspondio con las reglas C# efectivas.
+
+`partial-parsing-allowlist.txt` quedo **vacia a proposito**. El guard falla si
+Semgrep vuelve a emitir parsing parcial no justificado o si la lista contiene
+entradas obsoletas. El historico queda solo como referencia:
+
+| Archivo | Sintaxis corregida | Correccion aplicada |
+|---|---|---|
+| `src/UniHome.Api/Program.cs` | `public partial class Program;` | `public partial class Program { }` |
+| `src/UniHome.Application/Ai/SearchAssistantService.cs` | collection expression e inicializador de indice | `new[] { ... }` y `{ field, new[] { message } }` |
+| `src/UniHome.Infrastructure/Email/PasswordResetEmailTemplate.cs` | raw string interpolada | plantilla verbatim |
+| `src/UniHome.Infrastructure/Email/VerificationEmailTemplate.cs` | raw string interpolada | plantilla verbatim |
+| `src/UniHome.Infrastructure/Persistence/Mongo/AdminAudit/MongoAdminAuditMigration.cs` | raw string interpolada con JSON | plantilla verbatim y `BsonDocument.Parse` |
+| `src/UniHome.Infrastructure/Persistence/Mongo/Properties/MongoPropertyRepository.cs` | collection expression | `new[] { ... }` |
+
+Medidas compensatorias vigentes: compilacion Roslyn con `-warnaserror`,
+CodeQL C# y SonarCloud analizan los mismos archivos; el job de Semgrep sigue
+recorriendo y reportando hallazgos en ellos.
+
 ## Frontera de confianza del guard
 
 `tools/ci/semgrep_guard.py` se ejecuta sin argumentos:

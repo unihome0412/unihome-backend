@@ -88,6 +88,7 @@ using UniHome.Application.Verification.Documents;
 using UniHome.Api.Verification;
 using UniHome.Infrastructure;
 using UniHome.Infrastructure.Configuration;
+using UniHome.Infrastructure.Security;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -487,6 +488,18 @@ builder.Services.Configure<ProxyOptions>(
 
 builder.Services.Configure<ApiOptions>(
     builder.Configuration.GetSection(ApiOptions.SectionName));
+
+// Data Protection solo protege la cookie antiforgery de Swagger. Si falta su
+// clave fuera de Development, se desactiva Swagger para no tumbar la API móvil
+// ni aceptar un key ring local no compartido entre réplicas.
+var dataProtectionKey = builder.Configuration[
+    $"{DataProtectionKeyRingOptions.SectionName}:KeyEncryptionKey"];
+
+if (!builder.Environment.IsDevelopment() &&
+    string.IsNullOrWhiteSpace(dataProtectionKey))
+{
+    builder.Services.PostConfigure<ApiOptions>(options => options.EnableSwagger = false);
+}
 
 // Azure Container Apps termina TLS en su ingress y reenvía HTTP.
 // Seguridad estricta contra spoofing: nunca se confía ciegamente en X-Forwarded-For.
@@ -980,6 +993,23 @@ if (documentSecurity.EphemeralEncryptionKey)
         "Development; los documentos cifrados dejarán de poder abrirse al reiniciar el proceso.");
 }
 
+var dataProtection = app.Services
+    .GetRequiredService<IOptions<DataProtectionKeyRingOptions>>()
+    .Value;
+
+if (dataProtection.Misconfigured)
+{
+    app.Logger.LogError(
+        "DataProtection:KeyEncryptionKey no está configurada. Swagger se desactiva; " +
+        "la API móvil continúa y no se usa un key ring local como sustituto.");
+}
+else if (dataProtection.EphemeralKey)
+{
+    app.Logger.LogWarning(
+        "DataProtection:KeyEncryptionKey no está configurada. Se usa una clave efímera de " +
+        "Development; el key ring compartido dejará de poder descifrarse al reiniciar el proceso.");
+}
+
 // Errores homogéneos: excepciones no controladas y códigos sin cuerpo.
 app.UseExceptionHandler();
 app.UseStatusCodePages(async statusCodeContext =>
@@ -1107,4 +1137,4 @@ static bool IsUnitVisitPath(PathString path) =>
 static string GetClientPartitionKey(HttpContext context, string? salt) =>
     ClientIpHasher.Hash(context.Connection.RemoteIpAddress?.ToString(), salt);
 
-public partial class Program;
+public partial class Program { }

@@ -131,6 +131,7 @@ public class ProductionApiFactory : WebApplicationFactory<Program>
         Environment.SetEnvironmentVariable("Auth__RateLimit__IpHashSalt", null);
         Environment.SetEnvironmentVariable("DocumentSecurity__EncryptionKey", null);
         Environment.SetEnvironmentVariable("DocumentSecurity__UrlSigningKey", null);
+        Environment.SetEnvironmentVariable("DataProtection__KeyEncryptionKey", null);
         Environment.SetEnvironmentVariable("Redis__Enabled", null);
         Environment.SetEnvironmentVariable("Redis__RestUrl", null);
         Environment.SetEnvironmentVariable("Redis__RestToken", null);

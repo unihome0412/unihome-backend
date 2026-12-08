@@ -10,4 +10,13 @@ public sealed class StorageUnavailableException : Exception
         : base("El almacenamiento no está disponible.")
     {
     }
+
+    /// <summary>
+    /// Conserva la causa técnica para diagnóstico interno sin cambiar el
+    /// mensaje de dominio que se devuelve al cliente.
+    /// </summary>
+    public StorageUnavailableException(Exception innerException)
+        : base("El almacenamiento no está disponible.", innerException)
+    {
+    }
 }

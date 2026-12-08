@@ -5,6 +5,12 @@
     "revisionSuffix": {
       "value": "ejemplo-no-usar"
     },
+    "minReplicas": {
+      "value": 1
+    },
+    "maxReplicas": {
+      "value": 1
+    },
     "containerAppSecretValues": {
       "value": {
         "mongoDbConnectionString": "CHANGEME-nunca-un-valor-real-en-este-archivo",
@@ -20,9 +26,10 @@
         "cloudinaryApiSecret": "CHANGEME",
         "documentEncryptionKey": "CHANGEME",
         "documentUrlSigningKey": "CHANGEME",
-        "legacyAcrCredential": "CHANGEME",
+        "geminiApiKey": "CHANGEME",
         "backupRecoveryKey": "CHANGEME",
-        "applicationInsightsConnectionString": "CHANGEME"
+        "applicationInsightsConnectionString": "CHANGEME",
+        "dataProtectionKeyEncryptionKey": "CHANGEME-32-bytes-base64"
       }
     }
   }

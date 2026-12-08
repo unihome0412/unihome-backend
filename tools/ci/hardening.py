@@ -24,11 +24,32 @@ OPTIONAL = {
     "restler-fuzzing": ("UNIHOME_ENABLE_RESTLER", {"workflow_dispatch"}),
 }
 
+# Los cinco controles manuales tienen un input explícito e independiente de
+# las variables históricas. El quality gate debe evaluar esa selección.
+MANUAL_CONTROLS = {
+    "mongo": "mongo-db-test",
+    "mutation": "mutation-test",
+    "cloudinary": "cloudinary-integration",
+    "zap": "dast-zap",
+    "restler": "restler-fuzzing",
+}
+MANUAL_CONTROL_JOBS = frozenset(MANUAL_CONTROLS.values())
+
 # El DAST con ZAP es una validación manual de main, feature y fix del repositorio autorizado.
 # En PR/push nunca se exige; en una rama de documentación no se bloquea el gate.
 OPTIONAL_REF_PATTERNS = {
-    "dast-zap": ("refs/heads/main", "refs/heads/feature/", "refs/heads/fix/"),
-    "restler-fuzzing": ("refs/heads/main", "refs/heads/feature/", "refs/heads/fix/"),
+    "dast-zap": (
+        "refs/heads/main",
+        "refs/heads/feature/",
+        "refs/heads/fix/",
+        "refs/heads/ci/",
+    ),
+    "restler-fuzzing": (
+        "refs/heads/main",
+        "refs/heads/feature/",
+        "refs/heads/fix/",
+        "refs/heads/ci/",
+    ),
 }
 
 # En el dispatch dedicado solo se exige MongoDB entre los jobs manuales; el
@@ -52,6 +73,23 @@ def _ref_allowed(job: str, ref: str) -> bool:
     )
 
 
+def _parse_manual_controls(value: str) -> tuple[set[str] | None, list[str]]:
+    """Devuelve None para el fallback histórico y un set para selección explícita."""
+    text = (value or "").strip().lower()
+    if not text:
+        return None, []
+    if text == "none":
+        return set(), []
+
+    tokens = {token.strip() for token in text.split(",") if token.strip()}
+    unknown = sorted(tokens - MANUAL_CONTROLS.keys())
+    if unknown:
+        return set(), [
+            "manual_controls contiene controles no permitidos: " + ", ".join(unknown)
+        ]
+    return tokens, []
+
+
 def evaluate(
     needs: dict,
     changed: bool,
@@ -59,12 +97,32 @@ def evaluate(
     event: str,
     ref: str = "",
     run_mongo_only: bool = False,
+    manual_controls: str = "",
 ) -> tuple[list, list]:
     required = set(MUST_RUN_ALWAYS)
+    manual, problems = _parse_manual_controls(manual_controls)
+
+    # Una selección explícita en workflow_dispatch es obligatoria aunque el
+    # código no haya cambiado y aunque la variable histórica esté apagada.
+    if manual is not None and event == "workflow_dispatch":
+        requested = {MANUAL_CONTROLS[name] for name in manual}
+        if run_mongo_only and requested - {"mongo-db-test"}:
+            problems.append(
+                "run_mongo_only=true no es compatible con manual_controls que "
+                "solicita controles distintos de mongo"
+            )
+        required.update(requested)
+
     if changed:
         required.update(MUST_RUN_FOR_CODE)
         for job, (flag, events) in OPTIONAL.items():
-            if str(flags.get(flag, "")).lower() != "true" or event not in events:
+            if event not in events:
+                continue
+            if job in MANUAL_CONTROL_JOBS and manual is not None:
+                # La selección explícita ya se agregó arriba; un control no
+                # solicitado puede omitirse legítimamente.
+                continue
+            if str(flags.get(flag, "")).lower() != "true":
                 continue
             if run_mongo_only and job in MONGO_ONLY_SUPPRESSED:
                 continue
@@ -75,7 +133,7 @@ def evaluate(
             if not _ref_allowed(job, ref):
                 continue
             required.add(job)
-    problems = []
+
     for job in sorted(required):
         status = needs.get(job, {}).get("result", "missing")
         if status != "success":
@@ -91,21 +149,31 @@ def make_report(
     event: str = "",
     ref: str = "",
     run_mongo_only: bool = False,
+    manual_controls: str = "",
 ) -> str:
+    selected = (manual_controls or "").strip().lower()
+    if not selected:
+        manual_label = "fallback histórico por variables"
+    elif selected == "none":
+        manual_label = "none (ninguno)"
+    else:
+        manual_label = selected
+
     rows = [
         "# UniHome — Hardening Report",
         "",
         f"- Cambios de código o CI: **{'sí' if changed else 'no (solo documentación)'}**",
         f"- Evento / rama evaluados: **{event or 'n/d'} / {ref or 'n/d'}**",
         f"- Modo solo MongoDB: **{'sí' if run_mongo_only else 'no'}**",
+        f"- Controles manuales: **{manual_label}**",
         f"- Quality Gate: **{'FAIL' if issues else 'PASS'}**",
         "- `skipped` NO equivale a una prueba aprobada.",
         f"- DAST ZAP manual: **{'obligatorio' if 'dast-zap' in required else 'no exigido'}** "
         "(solo `workflow_dispatch` con `UNIHOME_ENABLE_ZAP=true` desde `main`, "
-        "`feature/*` o `fix/*` del repositorio autorizado).",
+        "`feature/*`, `fix/*` o `ci/*` del repositorio autorizado).",
         f"- RESTler manual: **{'obligatorio' if 'restler-fuzzing' in required else 'no exigido'}** "
         "(solo `workflow_dispatch` con `UNIHOME_ENABLE_RESTLER=true` desde `main`, "
-        "`feature/*` o `fix/*` del repositorio autorizado).",
+        "`feature/*`, `fix/*` o `ci/*` del repositorio autorizado).",
         f"- Cloudinary real: **{'obligatorio' if 'cloudinary-integration' in required else 'no exigido'}** "
         "(solo `workflow_dispatch`, environment protegido y credenciales dedicadas).",
         "",
@@ -134,10 +202,15 @@ def main() -> int:
     event = os.environ.get("EVENT_NAME", "")
     ref = os.environ.get("EVENT_REF", "")
     run_mongo_only = os.environ.get("RUN_MONGO_ONLY", "").lower() == "true"
+    manual_controls = os.environ.get("MANUAL_CONTROLS", "")
     required, problems = evaluate(
-        needs, changed, flags, event, ref, run_mongo_only=run_mongo_only)
+        needs, changed, flags, event, ref,
+        run_mongo_only=run_mongo_only,
+        manual_controls=manual_controls)
     report = make_report(
-        needs, required, problems, changed, event, ref, run_mongo_only=run_mongo_only)
+        needs, required, problems, changed, event, ref,
+        run_mongo_only=run_mongo_only,
+        manual_controls=manual_controls)
     if args.output:
         path = Path(args.output)
         path.parent.mkdir(parents=True, exist_ok=True)

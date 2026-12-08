@@ -6,10 +6,9 @@
 # una razon verificable y una medida compensatoria (compilador Roslyn, CodeQL y
 # SonarCloud tambien analizan estos archivos).
 #
+# 2026-12-06: el scan real del candidato integrado reporto 0 PartialParsing.
+# Los seis archivos que estaban justificados ya no aplican; la lista queda
+# vacia a proposito. Si Semgrep vuelve a emitir PartialParsing, el gate
+# fallara hasta que la causa se documente y se justifique una entrada.
+#
 # Formato: ruta relativa a la raiz del repositorio.
-src/UniHome.Api/Program.cs  # partial class Program para WebApplicationFactory (limitacion del parser)
-src/UniHome.Application/Ai/SearchAssistantService.cs  # collection expressions de C# 12 (limitacion del parser)
-src/UniHome.Infrastructure/Email/PasswordResetEmailTemplate.cs  # raw string literal $$""" de C# 11 (limitacion del parser)
-src/UniHome.Infrastructure/Email/VerificationEmailTemplate.cs  # raw string literal $$""" de C# 11 (limitacion del parser)
-src/UniHome.Infrastructure/Persistence/Mongo/AdminAudit/MongoAdminAuditMigration.cs  # raw string literal $$""" de C# 11 (limitacion del parser)
-src/UniHome.Infrastructure/Persistence/Mongo/Properties/MongoPropertyRepository.cs  # collection expression de C# 12 (limitacion del parser)

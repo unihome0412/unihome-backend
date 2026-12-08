@@ -76,5 +76,26 @@ public sealed class VerificationOptionsTests
         Assert.False(new DocumentAnalysisOptions { TesseractPageSegmentationMode = 14 }.IsValid());
         Assert.False(new DocumentAnalysisOptions { TesseractExecutablePath = " " }.IsValid());
         Assert.False(new DocumentAnalysisOptions { TesseractLanguage = "" }.IsValid());
+        Assert.False(new DocumentAnalysisOptions { MaxOcrOutputCharacters = 999 }.IsValid());
+        Assert.False(new DocumentAnalysisOptions { MaxOcrOutputCharacters = 2_000_001 }.IsValid());
+        Assert.False(new DocumentAnalysisOptions { MaxRasterPageBytes = 1024 }.IsValid());
+        Assert.False(new DocumentAnalysisOptions { PdfInspectionMaxPages = 0 }.IsValid());
+        Assert.False(new DocumentAnalysisOptions { PdfInspectionMaxPages = 11 }.IsValid());
+        Assert.False(new DocumentAnalysisOptions { PdfInspectionMaxTextCharacters = 999 }.IsValid());
+        Assert.False(new DocumentAnalysisOptions { TempDirectory = "relativa/tmp" }.IsValid());
+
+        var configuredTemp = Path.Combine(
+            Path.GetTempPath(),
+            $"unihome-ocr-config-{Guid.NewGuid():N}");
+        var configured = new DocumentAnalysisOptions
+        {
+            TempDirectory = configuredTemp,
+            TesseractTimeoutSeconds = 45,
+            PdfRasterMaxPages = 2
+        };
+        Assert.True(configured.IsValid());
+        Assert.Equal(configuredTemp, configured.GetTempRoot());
+        Assert.Equal(45, configured.TesseractTimeoutSeconds);
+        Assert.Equal(2, configured.PdfRasterMaxPages);
     }
 }

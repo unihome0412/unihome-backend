@@ -129,7 +129,7 @@ internal sealed class LocalDocumentAnalyzer : IDocumentAnalyzer
 
         try
         {
-            inspection = PdfInspector.Inspect(content);
+            inspection = PdfInspector.Inspect(content, _options);
         }
         catch (Exception)
         {

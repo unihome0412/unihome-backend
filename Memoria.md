@@ -621,6 +621,88 @@ desde Google Play siguen **pendientes de validación final**, por decisión
 expresa del usuario. No se modificó el repositorio móvil. La matriz de los
 contratos afectados está en `docs/paquete-b-compatibilidad-android.md`.
 
+## Cierre prepublicación local (2026-12-06)
+
+El propietario suspendió toda publicación remota hasta terminar la
+implementación y las simulaciones locales. El trabajo se hizo exclusivamente en
+Git local, sin commits, push, PR, workflows, ACR, Azure ni servicios
+productivos.
+
+- SHA base publicado y certificado: `c74b7e3cf92212046e657185fe04c30bcb1b655f`;
+  PR #103 `CLEAN`, CI 16/0/7, SonarCloud 81.7% y Security A.
+- Se separó la certificación OCI del despliegue en
+  `.github/workflows/oci-certification.yml`: dispatch manual, gate humano,
+  evidencia CI exacta, publicación ACR por SHA, firma/atestación Cosign por
+  digest y verificación OIDC; no modifica Container Apps.
+- `ci.yml` incorpora `manual_controls` para elegir Mongo/Stryker/ZAP/RESTler/
+  Cloudinary sin depender de variables globales. El CD ya no construye,
+  publica ni firma: se autentica con OIDC, hace `az acr login` solo para leer
+  ACR, consume `oci-certification-evidence`, verifica firma, atestaciones, SHA
+  y digest, y actualiza Container Apps por digest. La ruta legada
+  build+push+sign quedó eliminada.
+- La separación de identidades RBAC entre certificación (`AcrPush`) y
+  promoción (`Container Apps Contributor` + lectura ACR) sigue pendiente de
+  autorización remota.
+- `infra/main.bicep` vuelve al estado inicial de una réplica; el cambio a 2/2
+  sigue siendo un acto humano independiente con el runbook H.
+- Observabilidad: identidades administradas y `Log Analytics Reader` acotado
+  para las cuatro reglas de consulta; no desplegada.
+- M16-001 se aplicó y verificó de forma idempotente en MongoDB 8.0.37 local
+  (puerto 27018, base sintética). Data Protection end-to-end en Azure sigue
+  pendiente.
+- S04 se completó con dos procesos, escritura/lectura de estado persistido,
+  sesiones compartidas, caída de una instancia y recuperación: PASS_REAL_LOCAL.
+  Las 11 ForwardedHeadersTests y las 23 pruebas Mongo se ejecutaron juntas en
+  una integración local de 585 aprobadas/1 omitida. Simulaciones: 15/15 con
+  evidencia (9 PASS_REAL_LOCAL, 5 PASS_SIMULACION, 1 PASS_ESTATICO). En esa
+  sesión no se incrementó la puntuación acreditada: 82% respaldado y 94%
+  condicionado; la certificación remota posterior la eleva a 86% (ver la
+  sección siguiente).
+- Reconciliación productiva: no se recuperó código fuente del tag/digest
+  activo; `SHA_PRODUCTIVO=NV`. Presupuesto de dos réplicas insuficiente.
+- Evidencia completa: `docs/cierre-final-prepublicacion.md` y
+  `docs/cierre-final-simulaciones.md`. No hubo cambios remotos.
+
+## Certificación remota PR #103 (2026-12-08)
+
+La certificación del SHA `cc75af9325194069e2a70292cecd63f3025d2b5b` confirmó
+los checks obligatorios y CodeQL en success, y ejecutó MongoDB, Stryker, ZAP y
+RESTler con evidencia real. Encontró dos fallos y un defecto de gate:
+
+- Cloudinary falló en `CloudinaryUnitPhotoStorage.SaveAsync` (subida, no
+  lectura/borrado). El TRX no conservó el status del proveedor porque el código
+  lo descartaba; no se presume rol de la API Key. Se añadió diagnóstico
+  estructurado con status y categoría fija, sin mensaje crudo ni excepción
+  original; el rerun focalizado queda pendiente.
+- El workflow OCR dedicado falló en `Set up job` por usar el SHA de
+  `actions/download-artifact` en `actions/upload-artifact`. Se corrigió el pin
+  y se exigió SHA exacto; las 7 pruebas OCR del CI principal ya pasaban.
+- `hardening.py` solo evaluaba variables históricas, no `manual_controls`; por
+  eso Cloudinary falló pero el Quality Gate pasó. Ahora una selección
+  explícita es obligatoria, `none` no exige manuales y el fallback histórico se
+  conserva.
+- El PR está `BLOCKED` por el deployment fallido al environment
+  `cloudinary-integration` (deployment `8365565765`) en `cc75af93`, no por los
+  cuatro checks requeridos, que pasan.
+- Continuación sobre `afed1b8f369222a6fe5e505ae9fcc691e9f9cee8`: tras corregir
+  el 403, la prueba real avanzó a la eliminación y falló al comprobar la
+  ausencia mediante una URL firmada CDN. Se sustituyó el borrado Admin bulk
+  por `DestroyAsync` con `Invalidate=true`, se valida `ok`/`not found`/404 y se
+  comprueba el almacenamiento con Admin API, no con la CDN. Las URLs firmadas
+  pueden seguir en caché por contrato de Cloudinary; el endpoint revalida
+  referencia, autorización y almacenamiento. Rerun real pendiente.
+- En `3335147e9f1162a2a05b96beb61e430925ae9f21` la prueba avanzó hasta la
+  lectura, pero comparaba bytes exactos. `fl_strip_profile` reencodea el PNG
+  RGB8 a indexed2; el contrato es equivalencia visual, no binaria. Se añadió
+  comparación SkiaSharp de dimensiones, píxeles RGBA y transparencia, hash de
+  entrada en metadatos y controles negativos. La prueba real completa sigue
+  pendiente de ejecución local del usuario.
+
+Evidencia: `docs/cierre-final-certificacion-pr103.md`. Puntuación acreditada:
+**86%** (ZAP y RESTler pasan de PARTIAL a PASS; 20 PASS + 3 PARTIAL × 0.5 +
+2 FAIL = 21.5/25). El 94% sigue condicionado. No se ejecutó commit, push,
+workflow, rerun, despliegue ni cambio remoto.
+
 ## Dónde mirar para más contexto
 
 - Decisiones de producto/seguridad abiertas: `DEC-09`, `DEC-10`, `ADR-005`

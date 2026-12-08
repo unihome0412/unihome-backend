@@ -122,14 +122,28 @@ public static class AutomaticVerificationPolicy
 
         var submittedAt = expediente.SubmittedAt ?? expediente.UpdatedAt;
 
-        if (now - submittedAt >= options.EffectiveFallbackTimeout)
+        if (now - submittedAt < options.EffectiveFallbackTimeout)
         {
-            return new AutomaticVerificationVerdict(
-                AutomaticVerificationOutcome.ApproveByTimeoutFallback,
-                null,
-                ApprovedByTimeoutAuditDetail);
+            return AutomaticVerificationVerdict.Pending;
         }
 
-        return AutomaticVerificationVerdict.Pending;
+        // El tiempo por sí solo no acredita identidad ni propiedad. El respaldo
+        // solo aprueba con evidencia legible y consistente; un documento no
+        // disponible, ilegible, editado, sospechoso o con nombres distintos se
+        // queda para revisión humana.
+        var hasSufficientEvidence =
+            bothOcrCompleted &&
+            !expediente.IsSuspicious &&
+            !ine.EdicionDetectada &&
+            !proof.EdicionDetectada &&
+            expediente.EffectiveNameComparison ==
+                ResultadoComparacionNombres.CoincidenciaOrientativa;
+
+        return hasSufficientEvidence
+            ? new AutomaticVerificationVerdict(
+                AutomaticVerificationOutcome.ApproveByTimeoutFallback,
+                null,
+                ApprovedByTimeoutAuditDetail)
+            : AutomaticVerificationVerdict.Pending;
     }
 }

@@ -39,13 +39,34 @@ public sealed class CloudinaryUnitPhotoStorageTests
     }
 
     [Fact]
-    public async Task Save_ErrorDelProveedor_DebeTraducirseA503()
+    public async Task Save_ErrorDelProveedor_DebeTraducirseA503YConservarCausa()
     {
         var client = new FakeCloudinaryPhotoClient { UploadFails = true };
         var storage = CreateStorage(client);
 
-        await Assert.ThrowsAsync<StorageUnavailableException>(() =>
+        var exception = await Assert.ThrowsAsync<StorageUnavailableException>(() =>
             storage.SaveAsync(new MemoryStream(Png), "image/png"));
+
+        var provider = Assert.IsType<CloudinaryProviderException>(exception.InnerException);
+        Assert.Equal(503, provider.StatusCode);
+        Assert.Equal(CloudinaryFailureCategory.ProviderFailure, provider.Category);
+        Assert.Null(provider.InnerException);
+        Assert.Equal("El almacenamiento no está disponible.", exception.Message);
+    }
+
+    [Fact]
+    public void ProviderException_ConEstado_ConservaCategoriaSeguraSinMensajeDelProveedor()
+    {
+        var exception = CloudinaryProviderException.FromStatusCode(401);
+
+        Assert.Equal(401, exception.StatusCode);
+        Assert.Equal(
+            CloudinaryFailureCategory.AuthenticationRejected,
+            exception.Category);
+        Assert.Equal(
+            "Cloudinary rechazó la autenticación (HTTP 401).",
+            exception.Message);
+        Assert.Null(exception.InnerException);
     }
 
     [Fact]
@@ -87,6 +108,18 @@ public sealed class CloudinaryUnitPhotoStorageTests
         var storage = CreateStorage(new FakeCloudinaryPhotoClient());
 
         Assert.Null(await storage.ReadAsync("unihome/unidades/inexistente"));
+    }
+
+    [Fact]
+    public async Task Delete_Exito_DebeUsarLaMismaClave()
+    {
+        var client = new FakeCloudinaryPhotoClient();
+        var storage = CreateStorage(client);
+        const string key = "unihome/unidades/foto";
+
+        await storage.DeleteAsync(key);
+
+        Assert.Equal(new[] { key }, client.Deleted);
     }
 
     [Fact]
