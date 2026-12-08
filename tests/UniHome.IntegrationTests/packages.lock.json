@@ -632,8 +632,8 @@
       },
       "SkiaSharp.NativeAssets.Linux.NoDependencies": {
         "type": "Transitive",
-        "resolved": "4.156.1",
-        "contentHash": "p7LcHVbwsLOmvugPySgjA/ncq/BFap1MMbRs1u119PD8ZYFZYWaFS7MIT1e6ObwJGkJ9HVV9lEvugt30IjmFOA=="
+        "resolved": "4.159.0",
+        "contentHash": "TNJ8884ReQvhX9AYsCOLcxRfxBBLjKvHeCZk45yyudADP4yNZ3eEyAktjcDc4jZU2inb8YLxfXRqInm3bCNo7g=="
       },
       "SkiaSharp.NativeAssets.macOS": {
         "type": "Transitive",
@@ -788,7 +788,7 @@
           "MongoDB.Driver": "[3.13.0, )",
           "PdfPig": "[0.1.16, )",
           "SkiaSharp": "[4.156.1, )",
-          "SkiaSharp.NativeAssets.Linux.NoDependencies": "[4.156.1, )",
+          "SkiaSharp.NativeAssets.Linux.NoDependencies": "[4.159.0, )",
           "UniHome.Application": "[1.11.0, )",
           "UniHome.Domain": "[1.11.0, )"
         }
