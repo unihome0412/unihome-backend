@@ -17,6 +17,12 @@ la comparacion de Trivy se hace contra oci_config_digest.
 La CLI no acepta rutas por argumento: usa nombres fijos, igual que el guard de
 Semgrep, para no reintroducir Path Traversal. Los TAR se leen con `tarfile` sin
 extractall y solo se leen blobs concretos con limites de tamano.
+
+El run y el commit duenos de la evidencia se toman de SOURCE_RUN_ID y
+SOURCE_SHA cuando el consumidor es otro workflow; en el CI que produce la
+evidencia se conservan GITHUB_RUN_ID y GITHUB_SHA. SOURCE_RUN_ATTEMPT es
+opcional y solo se exige si el consumidor lo fija. Nunca se usa la identidad
+del propio archivo como autoridad.
 """
 from __future__ import annotations
 
@@ -499,6 +505,7 @@ def verify_identity(
     expected_commit: str,
     expected_repository: str | None = None,
     expected_run_id: str | None = None,
+    expected_run_attempt: str | None = None,
 ) -> None:
     _require(identity.get("schema_version") == 2, "Version de identidad no soportada.")
     _require(tar_path.is_file(), f"No existe el artefacto {tar_path.name}.")
@@ -547,8 +554,19 @@ def verify_identity(
             "La identidad fue creada para otro run.",
         )
 
-    # run_attempt no se compara a proposito: un job reejecutado puede reutilizar
-    # el artefacto exitoso de un intento anterior del mismo run.
+    # run_attempt solo se compara cuando el consumidor lo fija de forma
+    # explicita. El CI de origen puede reutilizar el artefacto exitoso de un
+    # intento anterior del mismo run; la certificacion cruzada puede exigir un
+    # intento exacto con SOURCE_RUN_ATTEMPT.
+    if expected_run_attempt is not None:
+        _require(
+            bool(RUN_ID_PATTERN.fullmatch(expected_run_attempt)),
+            "El run_attempt esperado es invalido.",
+        )
+        _require(
+            identity.get("run_attempt") == expected_run_attempt,
+            "La identidad fue creada para otro intento del run.",
+        )
 
     tar_hash = sha256_file(tar_path)
     _require(
@@ -791,11 +809,35 @@ def _create_from_environment() -> None:
     print(f"Identidad de imagen escrita en {IDENTITY_FILE}.")
 
 
+def _expected_evidence_commit() -> str:
+    """Commit dueno de la evidencia, nunca inferido solo desde la identidad."""
+    return os.environ.get("SOURCE_SHA") or os.environ.get("GITHUB_SHA", "")
+
+
+def _expected_evidence_run_id() -> str:
+    """Run dueno de la evidencia, nunca inferido solo desde la identidad.
+
+    En el CI de origen el productor y el consumidor son el mismo run, por lo
+    que GITHUB_RUN_ID sigue siendo el valor por defecto. En la certificacion
+    OCI, SOURCE_RUN_ID ya fue validado por el guard contra la API de GitHub y
+    debe prevalecer; no se reescribe ni se toma del archivo de identidad.
+    """
+    run_id = os.environ.get("SOURCE_RUN_ID") or os.environ.get("GITHUB_RUN_ID")
+    _require(bool(run_id), "No hay un run de evidencia definido.")
+    return run_id
+
+
+def _expected_evidence_run_attempt() -> str | None:
+    """Intento opcional de la evidencia; vacio conserva la tolerancia a reruns."""
+    return os.environ.get("SOURCE_RUN_ATTEMPT") or None
+
+
 def _load_identity() -> dict[str, Any]:
     identity = _read_json(IDENTITY_FILE)
-    expected_commit = os.environ.get("GITHUB_SHA", "")
+    expected_commit = _expected_evidence_commit()
     expected_repository = os.environ.get("GITHUB_REPOSITORY") or None
-    expected_run_id = os.environ.get("GITHUB_RUN_ID") or None
+    expected_run_id = _expected_evidence_run_id()
+    expected_run_attempt = _expected_evidence_run_attempt()
 
     verify_identity(
         identity,
@@ -803,6 +845,7 @@ def _load_identity() -> dict[str, Any]:
         expected_commit=expected_commit,
         expected_repository=expected_repository,
         expected_run_id=expected_run_id,
+        expected_run_attempt=expected_run_attempt,
     )
     return identity
 

@@ -2730,6 +2730,7 @@ jobs:
       CERTIFIED_SHA: ${{ inputs.certified_sha }}
       CERTIFIED_DIGEST: ${{ inputs.certified_digest }}
       CERTIFICATION_RUN_ID: ${{ inputs.certification_run_id }}
+      PROMOTION_RUN_ID: ${{ github.run_id }}
       CONFIRM_PROMOTE: ${{ inputs.confirm_promote }}
       AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP || 'rg-unihome-dev' }}
       AZURE_ACR_NAME: ${{ vars.AZURE_ACR_NAME || 'acrunihomedev' }}
@@ -2788,6 +2789,10 @@ jobs:
           digest = os.environ["CERTIFIED_DIGEST"]
           identity = json.load(open("certified/image-identity.json", encoding="utf-8"))
           assert identity.get("commit") == sha, "La identidad no corresponde al SHA certificado"
+          assert identity.get("schema_version") == 2, "Esquema de identidad no soportado"
+          assert identity.get("repository") == os.environ["GITHUB_REPOSITORY"], "Repositorio de identidad incorrecto"
+          assert re.fullmatch(r"[0-9]+", str(identity.get("run_id", ""))), "run_id de identidad inválido"
+          assert re.fullmatch(r"[0-9]+", str(identity.get("run_attempt", ""))), "run_attempt de identidad inválido"
           assert isinstance(identity.get("rootfs_diff_ids"), list) and identity["rootfs_diff_ids"]
           trivy = json.load(open("certified/reports/trivy.json", encoding="utf-8"))
           assert trivy.get("ArtifactName") == "unihome-ci.tar"
@@ -2946,7 +2951,7 @@ jobs:
                 "Proxy__TrustForwardedHeaders=true" \
                 "Proxy__KnownProxies__0=127.0.0.1" \
                 "Proxy__KnownProxies__1=::1" \
-              --revision-suffix "rb-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"; then
+              --revision-suffix "rb-${PROMOTION_RUN_ID}-${GITHUB_RUN_ATTEMPT}"; then
               echo "::error::Falló el rollback a la imagen anterior."
               return 1
             fi
@@ -3031,7 +3036,7 @@ jobs:
               "Proxy__TrustForwardedHeaders=true" \
               "Proxy__KnownProxies__0=127.0.0.1" \
               "Proxy__KnownProxies__1=::1" \
-            --revision-suffix "sha-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"; then
+            --revision-suffix "sha-${PROMOTION_RUN_ID}-${GITHUB_RUN_ATTEMPT}"; then
             echo "::error::Container Apps rechazó la promoción por digest; no se creó revisión."
             exit 1
           fi

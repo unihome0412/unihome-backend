@@ -18,6 +18,7 @@ OTHER_COMMIT = "b" * 40
 TAG = "unihome-ci:" + COMMIT[:12]
 REPOSITORY = "unihome0412/unihome-backend"
 RUN_ID = "123456"
+OTHER_RUN_ID = "654321"
 DIGEST_A = "sha256:" + "1" * 64
 DIGEST_B = "sha256:" + "2" * 64
 DIGEST_C = "sha256:" + "3" * 64
@@ -282,6 +283,59 @@ class IdentityTests(unittest.TestCase):
                 expected_repository=REPOSITORY,
                 expected_run_id=RUN_ID,
             )
+
+    def test_consumidor_cruzado_puede_exigir_el_intento_exacto(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            tar = root / "unihome-ci.tar"
+            _write_docker_archive(tar)
+            identity = _identity_from_archive(tar, run_attempt="7")
+
+            supply_chain.verify_identity(
+                identity,
+                tar_path=tar,
+                expected_commit=COMMIT,
+                expected_repository=REPOSITORY,
+                expected_run_id=RUN_ID,
+                expected_run_attempt="7",
+            )
+
+            with self.assertRaisesRegex(
+                    supply_chain.SupplyChainError, "otro intento"):
+                supply_chain.verify_identity(
+                    identity,
+                    tar_path=tar,
+                    expected_commit=COMMIT,
+                    expected_repository=REPOSITORY,
+                    expected_run_id=RUN_ID,
+                    expected_run_attempt="8",
+                )
+
+    def test_run_id_esperado_invalido_falla(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            tar = root / "unihome-ci.tar"
+            _write_docker_archive(tar)
+            identity = _identity_from_archive(tar)
+
+            with self.assertRaisesRegex(
+                    supply_chain.SupplyChainError, "run_id esperado"):
+                supply_chain.verify_identity(
+                    identity,
+                    tar_path=tar,
+                    expected_commit=COMMIT,
+                    expected_run_id="run-1",
+                )
+
+            with self.assertRaisesRegex(
+                    supply_chain.SupplyChainError, "run_attempt esperado"):
+                supply_chain.verify_identity(
+                    identity,
+                    tar_path=tar,
+                    expected_commit=COMMIT,
+                    expected_run_id=RUN_ID,
+                    expected_run_attempt="intento-1",
+                )
 
     def test_reproduce_run_47383187350_engine_index_y_config_distintos(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -716,6 +770,87 @@ class CliContractTests(unittest.TestCase):
 
         self.assertEqual(sbom_before, self.sbom_file.read_bytes())
         self.assertEqual(hash_before, self.sbom_hash.read_bytes())
+
+    def _scan_with_base_environment(self):
+        with mock.patch.dict(os.environ, self._environment(), clear=True):
+            self.assertEqual(0, supply_chain.main(["supply_chain.py", "scan"]))
+
+    def test_verify_cruzado_usa_source_run_id_validado_por_el_guard(self):
+        self._seed()
+        self._scan_with_base_environment()
+
+        cross_run = dict(self._environment())
+        cross_run["GITHUB_RUN_ID"] = OTHER_RUN_ID
+        cross_run["SOURCE_RUN_ID"] = RUN_ID
+        with mock.patch.dict(os.environ, cross_run, clear=True):
+            self.assertEqual(0, supply_chain.main(["supply_chain.py", "verify"]))
+
+    def test_verify_cruzado_usa_source_sha_validado_por_el_guard(self):
+        self._seed()
+        self._scan_with_base_environment()
+
+        cross_sha = dict(self._environment())
+        cross_sha["GITHUB_SHA"] = OTHER_COMMIT
+        cross_sha["SOURCE_SHA"] = COMMIT
+        cross_sha["SOURCE_RUN_ID"] = RUN_ID
+        with mock.patch.dict(os.environ, cross_sha, clear=True):
+            self.assertEqual(0, supply_chain.main(["supply_chain.py", "verify"]))
+
+        wrong_sha = dict(cross_sha)
+        wrong_sha["SOURCE_SHA"] = OTHER_COMMIT
+        with mock.patch.dict(os.environ, wrong_sha, clear=True):
+            self.assertEqual(1, supply_chain.main(["supply_chain.py", "verify"]))
+
+    def test_verify_sin_source_sha_conserva_el_commit_actual_del_ci(self):
+        self._seed()
+        self._scan_with_base_environment()
+
+        current_sha = dict(self._environment())
+        current_sha["GITHUB_SHA"] = OTHER_COMMIT
+        with mock.patch.dict(os.environ, current_sha, clear=True):
+            self.assertEqual(1, supply_chain.main(["supply_chain.py", "verify"]))
+
+    def test_verify_sin_source_run_id_conserva_el_run_actual_del_ci(self):
+        self._seed()
+        self._scan_with_base_environment()
+
+        current_run = dict(self._environment())
+        current_run["GITHUB_RUN_ID"] = OTHER_RUN_ID
+        with mock.patch.dict(os.environ, current_run, clear=True):
+            self.assertEqual(1, supply_chain.main(["supply_chain.py", "verify"]))
+
+    def test_verify_source_run_id_incorrecto_no_cae_en_github_run_id(self):
+        self._seed()
+        self._scan_with_base_environment()
+
+        wrong_source = dict(self._environment())
+        wrong_source["SOURCE_RUN_ID"] = OTHER_RUN_ID
+        with mock.patch.dict(os.environ, wrong_source, clear=True):
+            self.assertEqual(1, supply_chain.main(["supply_chain.py", "verify"]))
+
+    def test_verify_source_run_attempt_opcional_debe_coincidir(self):
+        self._seed()
+        self._scan_with_base_environment()
+
+        exact = dict(self._environment())
+        exact["SOURCE_RUN_ID"] = RUN_ID
+        exact["SOURCE_RUN_ATTEMPT"] = "1"
+        with mock.patch.dict(os.environ, exact, clear=True):
+            self.assertEqual(0, supply_chain.main(["supply_chain.py", "verify"]))
+
+        wrong = dict(exact)
+        wrong["SOURCE_RUN_ATTEMPT"] = "2"
+        with mock.patch.dict(os.environ, wrong, clear=True):
+            self.assertEqual(1, supply_chain.main(["supply_chain.py", "verify"]))
+
+    def test_verify_sin_run_de_evidencia_definido_falla(self):
+        self._seed()
+        environment = {
+            "GITHUB_SHA": COMMIT,
+            "GITHUB_REPOSITORY": REPOSITORY,
+        }
+        with mock.patch.dict(os.environ, environment, clear=True):
+            self.assertEqual(1, supply_chain.main(["supply_chain.py", "verify"]))
 
     def test_verify_falla_si_falta_el_reporte(self):
         self._seed()
