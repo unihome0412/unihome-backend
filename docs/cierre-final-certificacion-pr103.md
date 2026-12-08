@@ -240,6 +240,46 @@ consulta Admin API por cada lectura. Las URLs firmadas nunca se entregan al
 cliente; el endpoint solo entrega el binario tras comprobar referencia,
 autorización y `ReadAsync`.
 
+### 3.6 Integridad binaria frente a representación visual
+
+Run `47985444872`, línea 76: `Assert.Equal(Png, memory.ToArray())` comparó los
+bytes del PNG original con los bytes entregados. En la posición 24 el original
+tenía `8,2` y Cloudinary devolvió `2,3`: profundidad 8 bits/tipo RGB frente a
+profundidad 2 bits/tipo indexado. Cloudinary reencodeó el PNG.
+
+No es un defecto del producto:
+
+- `docs/dec-04-cloudinary.md` define `fl_strip_profile` como transformación
+  **incoming** de subida, antes de guardar, para eliminar EXIF/GPS.
+- El contrato no promete igualdad de bytes; promete contenido visual, dimensiones,
+  colores, transparencia y metadatos saneados.
+- `stored.Sha256` es el hash de los bytes de entrada usados para validar y
+  registrar la foto; no es una promesa de que Cloudinary conserve el archivo
+  byte a byte.
+- `fl_original` es una opción de entrega del original; no revierte una
+  transformación incoming y no debe usarse para recuperar bytes que el contrato
+  decidió sanear.
+- No se cambiaron ajustes globales de Cloudinary, `f_auto`, `q_auto` ni la
+  política de entrega `authenticated`.
+
+La prueba era demasiado estricta: comparaba bytes de un archivo que el propio
+contrato reencodea para eliminar metadatos. Se sustituyó por:
+
+- hash de entrada en metadatos (`SHA-256(Png) == stored.Sha256`);
+- identidad Admin API: `public_id`, `type=authenticated`, `resource_type=image`
+  y dimensiones 2x2;
+- comparación visual con `SkiaSharp` (dependencia ya existente, MIT, nativa
+  Linux) de dimensiones, todos los píxeles RGBA y transparencia;
+- controles negativos: píxeles distintos, dimensiones distintas, PNG corrupto,
+  transparencia distinta y reencode válido equivalente.
+
+```text
+CONTRATO_BINARIO = NO_EXIGIDO; equivalencia visual + metadatos saneados
+OPTIMIZACION_CLOUDINARY = REENCODIFICACION_OBSERVADA (RGB8 -> indexed2)
+INTEGRIDAD_ORIGINAL = HASH_DE_ENTRADA_EN_METADATOS + IDENTIDAD_ADMIN
+INTEGRIDAD_VISUAL = PASS_LOCAL; prueba real pendiente
+```
+
 ## 4. OCR documental dedicado
 
 ### 4.1 Job, paso y causa
@@ -516,27 +556,23 @@ El 94% sigue condicionado a #20 + observabilidad desplegada + firma OCI real.
 No se suman puntos por los jobs verdes de Cloudinary/OCR ni por la corrección
 local del gate.
 
-## 9. Inventario de cambios locales (delta desde afed1b8)
+## 9. Inventario de cambios locales (delta desde 3335147)
 
-La remediación anterior (OCR, `manual_controls`, diagnóstico seguro) ya está
-en el SHA publicado `afed1b8f369222a6fe5e505ae9fcc691e9f9cee8`. El delta local
-de esta intervención es:
+La corrección de eliminación y polling ya está en el SHA publicado
+`3335147e9f1162a2a05b96beb61e430925ae9f21`. El delta local de esta
+intervención es:
 
 Archivos modificados:
 
 - `Memoria.md`.
 - `docs/cierre-final-certificacion-pr103.md`.
 - `docs/cierre-final-prepublicacion.md`.
-- `src/UniHome.Infrastructure/Storage/CloudinaryPhotoClient.cs`.
 - `tests/UniHome.IntegrationTests/CloudinaryPersistenceTests.cs`.
-- `tests/UniHome.IntegrationTests/UnitPhotoEndpointTests.cs`.
-- `tests/UniHome.UnitTests/Infrastructure/CloudinaryUnitPhotoStorageTests.cs`.
 
 Archivos nuevos:
 
-- `tests/UniHome.UnitTests/Infrastructure/CloudinaryDeletionPolicyTests.cs`.
-- `tests/UniHome.IntegrationTests/TestSupport/CloudinaryPolling.cs`.
-- `tests/UniHome.IntegrationTests/CloudinaryPollingTests.cs`.
+- `tests/UniHome.IntegrationTests/TestSupport/CloudinaryImageIntegrity.cs`.
+- `tests/UniHome.IntegrationTests/CloudinaryImageIntegrityTests.cs`.
 
 ## 10. Validación local ejecutada
 
@@ -549,7 +585,9 @@ Archivos nuevos:
 | `dotnet format --verify-no-changes` | PASS |
 | `CloudinaryUnitPhotoStorageTests` | **11/11** |
 | Pruebas Cloudinary focalizadas | **52/52** (incluye saneamiento, eliminación y handler 503) |
-| Integración focalizada (fotos, Cloudinary configurado, 503, polling) | **11/11** |
+| `CloudinaryImageIntegrityTests` | **5/5** |
+| `CloudinaryPollingTests` | **3/3** |
+| Integración focalizada total (fotos, Cloudinary configurado, 503, polling, imagen) | **16/16** |
 | `CloudinaryPersistenceTests` local sin credenciales | **1 omitida** (no se falsea como PASS) |
 | `RegisterWithoutStorageTests` (HTTP 503 real) | **1/1** |
 | YAML de los 7 workflows | PASS |
@@ -566,13 +604,9 @@ git status --short --branch
 git diff --check
 git diff --stat
 
-git add src/UniHome.Infrastructure/Storage/CloudinaryPhotoClient.cs `
-  tests/UniHome.IntegrationTests/CloudinaryPersistenceTests.cs `
-  tests/UniHome.IntegrationTests/UnitPhotoEndpointTests.cs `
-  tests/UniHome.IntegrationTests/TestSupport/CloudinaryPolling.cs `
-  tests/UniHome.IntegrationTests/CloudinaryPollingTests.cs `
-  tests/UniHome.UnitTests/Infrastructure/CloudinaryUnitPhotoStorageTests.cs `
-  tests/UniHome.UnitTests/Infrastructure/CloudinaryDeletionPolicyTests.cs `
+git add tests/UniHome.IntegrationTests/CloudinaryPersistenceTests.cs `
+  tests/UniHome.IntegrationTests/TestSupport/CloudinaryImageIntegrity.cs `
+  tests/UniHome.IntegrationTests/CloudinaryImageIntegrityTests.cs `
   docs/cierre-final-certificacion-pr103.md `
   docs/cierre-final-prepublicacion.md `
   Memoria.md
@@ -583,62 +617,119 @@ git commit -m "fix(cloudinary): endurecer eliminacion y diagnostico seguro"
 
 No se ejecutó el commit ni el push.
 
-## 12. Comandos de reejecución focalizada
+## 12. Comando seguro para la prueba real local (Terminal 3)
 
-Tras el commit/push:
+Ejecutar fuera de OpenCode, en el entorno aislado de pruebas. No se ejecutó
+desde esta sesión. Las credenciales solo viven en variables de entorno del
+proceso y se restauran en `finally`; no se escriben en archivos, no se pasan
+como argumentos y no se persisten con `setx`.
 
 ```powershell
-# 1. Solo Cloudinary, para obtener el status exacto del proveedor.
-gh workflow run ci.yml --repo unihome0412/unihome-backend `
-  --ref ci/final-devsecops-hardening `
-  -f deploy_to_azure=false `
-  -f run_mongo_only=false `
-  -f manual_controls="cloudinary"
+$ErrorActionPreference = 'Stop'
+$repo = 'C:\Users\Admin\Proyectos\UniHome\unihome-backend-devsecops-final'
+$secretNames = @(
+  'Cloudinary__CloudName'
+  'Cloudinary__ApiKey'
+  'Cloudinary__ApiSecret'
+)
+$allNames = $secretNames + 'UNIHOME_RUN_CLOUDINARY_INTEGRATION_TESTS'
+$previous = @{}
+foreach ($name in $allNames) {
+  $previous[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+}
+$secure = @{}
+$exitCode = 1
 
-# 2. Solo OCR dedicado, con el SHA exacto del candidato.
-gh workflow run ocr-documental.yml --repo unihome0412/unihome-backend `
-  --ref ci/final-devsecops-hardening `
-  -f ref=<SHA_DE_40_HEX_DEL_CANDIDATO>
+Push-Location $repo
+try {
+  $secure['Cloudinary__CloudName'] = Read-Host -AsSecureString 'Cloudinary integration cloud name'
+  $secure['Cloudinary__ApiKey'] = Read-Host -AsSecureString 'Cloudinary integration API key'
+  $secure['Cloudinary__ApiSecret'] = Read-Host -AsSecureString 'Cloudinary integration API secret'
 
-# 3. Certificación combinada final, después de que Cloudinary pase.
-gh workflow run ci.yml --repo unihome0412/unihome-backend `
-  --ref ci/final-devsecops-hardening `
-  -f deploy_to_azure=false `
-  -f run_mongo_only=false `
-  -f manual_controls="mongo,mutation,zap,restler,cloudinary"
+  foreach ($name in $secretNames) {
+    if ($secure[$name].Length -eq 0) {
+      throw "Falta $name; no se ejecutó la prueba."
+    }
+  }
+
+  foreach ($name in $secretNames) {
+    $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure[$name])
+    try {
+      $plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
+      [Environment]::SetEnvironmentVariable($name, $plain, 'Process')
+    }
+    finally {
+      [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+      $plain = $null
+    }
+  }
+  [Environment]::SetEnvironmentVariable(
+    'UNIHOME_RUN_CLOUDINARY_INTEGRATION_TESTS',
+    '1',
+    'Process')
+
+  dotnet test tests/UniHome.IntegrationTests/UniHome.IntegrationTests.csproj `
+    --configuration Release `
+    --filter "FullyQualifiedName~CloudinaryPersistenceTests" `
+    --logger "trx;LogFileName=cloudinary-integration.trx" `
+    --results-directory TestResults/cloudinary
+  $exitCode = $LASTEXITCODE
+}
+finally {
+  foreach ($name in $allNames) {
+    [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process')
+  }
+  foreach ($s in $secure.Values) { $s.Dispose() }
+  $secure.Clear()
+  Pop-Location
+}
+exit $exitCode
 ```
 
-No usar `gh run rerun` ni `--admin`. No se ejecutaron estos comandos.
+La prueba debe aprobar **1/1** y dejar
+`TestResults/cloudinary/cloudinary-integration.trx`. No se declara
+`CANDIDATO_PARA_PUSH` hasta que el usuario aporte esa evidencia.
 
 ## 13. Estado final solicitado
 
 ```text
-CI_OBLIGATORIO = PASS (run 47960467786, PR; 4/4 checks requeridos PASS)
-CODEQL = PASS (run 47960467744)
+CI_OBLIGATORIO = PASS (16 SUCCESS, 7 SKIPPED, 0 FAILURE; 4/4 checks requeridos)
+CODEQL = PASS
 MONGODB = PASS_ACREDITADO (24/24, MongoDB 8.0.34, 12.66 s)
 M16 = PASS_ACREDITADO (M16-001 apply/verify; data_protection_keys)
 STRYKER = PASS (60.38%, umbral 60%)
 ZAP = PASS/WARN (80/80, 0 Critical/High, 1 Medium aceptado)
 RESTLER = PASS/WARN (80/80, 5,789 solicitudes, 0 5xx/bugs inesperados)
-CLOUDINARY_CAUSA_RAIZ = UPLOAD_RECHAZADO_POR_CLOUDINARY; status/mensaje no preservados en el run histórico
-CLOUDINARY_CORRECCION = DIAGNOSTICO_ESTRUCTURADO_SEGURO; RERUN_CLOUDINARY_PENDIENTE
+CLOUDINARY_AUTORIZACION = PASS
+CLOUDINARY_SUBIDA = PASS
+CLOUDINARY_LECTURA = PASS
+CLOUDINARY_CAUSA_RAIZ = PRUEBA_ASUMIA_IGUALDAD_BINARIA_DEL_ORIGINAL; fl_strip_profile reencodea PNG RGB8->indexed2; no defecto productivo
+CONTRATO_BINARIO = NO_EXIGIDO; equivalencia visual + metadatos saneados
+OPTIMIZACION_CLOUDINARY = REENCODIFICACION_OBSERVADA (RGB8 -> indexed2); no f_auto/q_auto explícito
+INTEGRIDAD_ORIGINAL = PASS_LOCAL_PENDIENTE_REAL (hash de entrada en metadatos + identidad Admin API; bytes no idénticos por contrato)
+INTEGRIDAD_VISUAL = PASS_LOCAL_PENDIENTE_REAL (dimensiones, todos los píxeles RGBA y transparencia)
 CLOUDINARY_ELIMINACION_CAUSA_RAIZ = ADMIN_API_BULK_SIN_VALIDAR_RESULTADO + PRUEBA_DE_BORRADO_VIA_CDN_FIRMADA; estado exacto del binario en el run anterior: HIPOTESIS_PENDIENTE
 CLOUDINARY_INVALIDATE = SOLICITADO_EN_DESTROYASYNC (Invalidate=true)
 CLOUDINARY_CDN = signed_urls_no_invalidadas_por_defecto; propagacion_de_segundos_a_minutos; no_usar_como_prueba_de_almacenamiento
 CLOUDINARY_ELIMINACION_CORRECCION = DESTROYASYNC + VALIDACION_OK_NOT_FOUND_404 + ADMIN_API_ABSENCE + IDEMPOTENCIA
+ELIMINACION = IMPLEMENTADA; REAL_PENDIENTE
+IDEMPOTENCIA = PASS_UNITARIO; REAL_PENDIENTE
+LIMPIEZA_FINAL = FINALLY_IMPLEMENTADO; REAL_PENDIENTE
+SANEAMIENTO = PASS
 ACCESO_POSTERIOR_A_ELIMINACION = ENDPOINT_RECHECKEA_REFERENCIA_Y_STORAGE; residual_cache_firmada_si_la_referencia_persiste
 CONTRATOS_PUBLICOS = PRESERVADOS
-ARCHIVOS_MODIFICADOS = Memoria.md; docs/cierre-final-certificacion-pr103.md; docs/cierre-final-prepublicacion.md; src/UniHome.Infrastructure/Storage/CloudinaryPhotoClient.cs; tests/UniHome.IntegrationTests/CloudinaryPersistenceTests.cs; tests/UniHome.IntegrationTests/UnitPhotoEndpointTests.cs; tests/UniHome.UnitTests/Infrastructure/CloudinaryUnitPhotoStorageTests.cs
-ARCHIVOS_NUEVOS = tests/UniHome.UnitTests/Infrastructure/CloudinaryDeletionPolicyTests.cs; tests/UniHome.IntegrationTests/TestSupport/CloudinaryPolling.cs; tests/UniHome.IntegrationTests/CloudinaryPollingTests.cs
+ARCHIVOS_MODIFICADOS = Memoria.md; docs/cierre-final-certificacion-pr103.md; docs/cierre-final-prepublicacion.md; tests/UniHome.IntegrationTests/CloudinaryPersistenceTests.cs
+ARCHIVOS_NUEVOS = tests/UniHome.IntegrationTests/TestSupport/CloudinaryImageIntegrity.cs; tests/UniHome.IntegrationTests/CloudinaryImageIntegrityTests.cs
+COMANDO_PRUEBA_REAL = VER_SECCION_12
 CANDIDATO_PARA_COMMIT = READY
 OCR_CAUSA_RAIZ = PIN_INVALIDO_DE_UPLOAD_ARTIFACT (SHA de download-artifact)
 OCR_CORRECCION = PIN_CORREGIDO + SHA_EXACTO_VALIDADO; RERUN_OCR_PENDIENTE
 MANUAL_CONTROLS_GATE = CORREGIDO_LOCAL; RERUN_PENDIENTE
-PR_BLOCKED_CAUSA = DEPLOYMENT_FALLIDO_A_CLOUDINARY_INTEGRATION (deployment 8365565765) EN cc75af93; checks requeridos 4/4 PASS
+PR_ESTADO = CLEAN / MERGEABLE; 16 SUCCESS, 7 SKIPPED, 0 FAILURE
 DEVSECOPS_ACREDITADO = 86%
 DEVSECOPS_PROYECTADO = 94% condicionado
-CANDIDATO_PARA_PUSH = READY (cambios locales listos; push no ejecutado)
-CANDIDATO_PARA_MERGE = BLOCKED
+CANDIDATO_PARA_PUSH = PENDIENTE_DE_PRUEBA_REAL_LOCAL
+CANDIDATO_PARA_MERGE = BLOCKED_HASTA_PRUEBA_REAL
 DESPLIEGUE = NO_AUTORIZADO
 CAMBIOS_REMOTOS = NINGUNO
 ```
@@ -653,7 +744,7 @@ DIAGNOSTICO_HTTP_CLOUDINARY = PASS
 SANEAMIENTO_EXCEPCIONES = PASS
 EXPOSICION_DE_SECRETOS_EN_PRUEBAS = 0
 CONTRATO_HTTP_503 = PRESERVADO
-PRUEBAS_FOCALIZADAS = 52/52 unitarias Cloudinary + 11/11 integración focalizada; 1 integración real Cloudinary omitida sin credenciales locales
+PRUEBAS_FOCALIZADAS = 52/52 unitarias Cloudinary + 16/16 integración focalizada; 1 integración real Cloudinary omitida sin credenciales locales
 COMPILACION = PASS
 SANEAMIENTO = PASS
 CONTRATOS_PUBLICOS = PRESERVADOS

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography;
 using CloudinaryDotNet;
 using CloudinaryDotNet.Actions;
 using Microsoft.Extensions.Options;
@@ -65,7 +66,19 @@ public sealed class CloudinaryPersistenceTests
 
             Assert.StartsWith("unihome/integration-tests/", stored.StorageKey);
             Assert.Equal(Png.Length, stored.SizeBytes);
-            Assert.False(string.IsNullOrWhiteSpace(stored.Sha256));
+            Assert.Equal(
+                Convert.ToHexString(SHA256.HashData(Png)),
+                stored.Sha256);
+
+            var storedResource = await GetResourceAsync(
+                admin,
+                stored.StorageKey,
+                deletionTimeout.Token);
+            Assert.Equal(stored.StorageKey, storedResource.PublicId);
+            Assert.Equal("authenticated", storedResource.Type);
+            Assert.Equal(ResourceType.Image, storedResource.ResourceType);
+            Assert.Equal(2, storedResource.Width);
+            Assert.Equal(2, storedResource.Height);
 
             var content = await storage.ReadAsync(stored.StorageKey);
             Assert.NotNull(content);
@@ -73,7 +86,9 @@ public sealed class CloudinaryPersistenceTests
             await using var downloaded = content.Content;
             using var memory = new MemoryStream();
             await downloaded.CopyToAsync(memory);
-            Assert.Equal(Png, memory.ToArray());
+            Assert.True(
+                CloudinaryImageIntegrity.AreVisuallyEquivalent(Png, memory.ToArray()),
+                "La imagen entregada no conserva dimensiones, píxeles y transparencia del original.");
 
             authenticatedUrl = storage.GetReadUrl(stored.StorageKey);
             Assert.Contains("/api/v1/fotos/", authenticatedUrl);
@@ -125,13 +140,7 @@ public sealed class CloudinaryPersistenceTests
         CloudinaryPolling.PollUntilAsync(
             async token =>
             {
-                var resource = await admin.GetResourceAsync(
-                    new GetResourceParams(publicId)
-                    {
-                        ResourceType = ResourceType.Image,
-                        Type = "authenticated"
-                    },
-                    token);
+                var resource = await GetResourceAsync(admin, publicId, token);
 
                 if (resource.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
                 {
@@ -144,5 +153,17 @@ public sealed class CloudinaryPersistenceTests
                        resource.PublicId is null;
             },
             TimeSpan.FromSeconds(30),
+            cancellationToken);
+
+    private static Task<GetResourceResult> GetResourceAsync(
+        Cloudinary admin,
+        string publicId,
+        CancellationToken cancellationToken) =>
+        admin.GetResourceAsync(
+            new GetResourceParams(publicId)
+            {
+                ResourceType = ResourceType.Image,
+                Type = "authenticated"
+            },
             cancellationToken);
 }

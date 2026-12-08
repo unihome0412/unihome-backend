@@ -691,6 +691,12 @@ RESTler con evidencia real. Encontró dos fallos y un defecto de gate:
   comprueba el almacenamiento con Admin API, no con la CDN. Las URLs firmadas
   pueden seguir en caché por contrato de Cloudinary; el endpoint revalida
   referencia, autorización y almacenamiento. Rerun real pendiente.
+- En `3335147e9f1162a2a05b96beb61e430925ae9f21` la prueba avanzó hasta la
+  lectura, pero comparaba bytes exactos. `fl_strip_profile` reencodea el PNG
+  RGB8 a indexed2; el contrato es equivalencia visual, no binaria. Se añadió
+  comparación SkiaSharp de dimensiones, píxeles RGBA y transparencia, hash de
+  entrada en metadatos y controles negativos. La prueba real completa sigue
+  pendiente de ejecución local del usuario.
 
 Evidencia: `docs/cierre-final-certificacion-pr103.md`. Puntuación acreditada:
 **86%** (ZAP y RESTler pasan de PARTIAL a PASS; 20 PASS + 3 PARTIAL × 0.5 +
