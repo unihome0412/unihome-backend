@@ -195,23 +195,14 @@ internal sealed class CloudinaryPhotoClient : ICloudinaryPhotoClient, IDisposabl
 
         try
         {
+            // Destroy es la operación de un solo asset del Upload API. Es la
+            // que aplica invalidate=true; el borrado masivo Admin no garantiza
+            // invalidación CDN salvo que la cuenta la tenga habilitada.
             var result = await _cloudinary
-                .DeleteResourcesAsync(
-                    new DelResParams
-                    {
-                        PublicIds = [publicId],
-                        Type = "authenticated",
-                        Invalidate = true
-                    },
-                    cancellationToken)
+                .DestroyAsync(BuildDeletionParams(publicId))
+                .WaitAsync(cancellationToken)
                 .ConfigureAwait(false);
-
-            if (result.Error is not null &&
-                !result.Error.Message.Contains("not found", StringComparison.OrdinalIgnoreCase))
-            {
-                throw CloudinaryProviderException.FromStatusCode(
-                    (int)result.StatusCode);
-            }
+            ValidateDeletionResult(result);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -225,6 +216,49 @@ internal sealed class CloudinaryPhotoClient : ICloudinaryPhotoClient, IDisposabl
         {
             throw CloudinaryProviderException.FromTransport(exception);
         }
+    }
+
+    internal static DeletionParams BuildDeletionParams(string publicId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(publicId);
+
+        return new DeletionParams(publicId)
+        {
+            Type = "authenticated",
+            ResourceType = ResourceType.Image,
+            Invalidate = true
+        };
+    }
+
+    internal static void ValidateDeletionResult(DeletionResult? result)
+    {
+        if (result is null)
+        {
+            throw CloudinaryProviderException.FromUnidentifiedResponse();
+        }
+
+        // Destruir un recurso ya inexistente es idempotente, incluso si el SDK
+        // no adjuntó un objeto Error al 404.
+        if ((int)result.StatusCode == (int)HttpStatusCode.NotFound)
+        {
+            return;
+        }
+
+        if (result.Error is not null)
+        {
+            throw CloudinaryProviderException.FromStatusCode(
+                (int)result.StatusCode);
+        }
+
+        var outcome = (result.Result ?? string.Empty).Trim();
+        if (outcome.Equals("ok", StringComparison.OrdinalIgnoreCase) ||
+            outcome.Equals("not found", StringComparison.OrdinalIgnoreCase) ||
+            outcome.Equals("not_found", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        throw CloudinaryProviderException.FromUnidentifiedResponse();
     }
 
     internal static Uri CreateTrustedDeliveryUri(string signedUrl)

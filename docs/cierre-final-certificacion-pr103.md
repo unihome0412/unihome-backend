@@ -166,6 +166,80 @@ del proveedor. Con ese status se distingue credencial/pareja (401),
 rol/folder/restricción (403), petición (400) o conectividad. No se debe ampliar
 ningún permiso antes de ver ese status.
 
+### 3.5 Eliminación, invalidación y evidencia CDN
+
+Run `47978064322`, job `147184666913`: la subida y la primera lectura
+funcionaron; el fallo fue en `Assert.Null(await storage.ReadAsync(storageKey))`
+después de eliminar. La lectura devolvió un `UnitPhotoContent` de 304 bytes.
+
+Hechos comprobados:
+
+| Elemento | Resultado |
+|---|---|
+| PublicId de subida, lectura y borrado | El mismo `stored.StorageKey`; prefijo `unihome/integration-tests/`. |
+| Subida | `ImageUploadParams` con `Type=authenticated`, imagen y `strip_profile`. |
+| Lectura | URL firmada de `res.cloudinary.com`, tipo `authenticated`; no hay caché local en `HttpClient`. |
+| Borrado anterior | `DeleteResourcesAsync` (Admin API bulk) con `Type=authenticated` e `Invalidate=true`. |
+| Resultado anterior | No se inspeccionaban `Deleted`, `Partial` ni `Result`; cualquier `Error == null` se trataba como éxito. |
+| `DestroyAsync` | No se usaba. |
+| Invalidación CDN | Se solicitaba en Admin API, pero la invalidación bulk no está habilitada por defecto. |
+| Prueba de ausencia | Se usaba la URL firmada de CDN como prueba de borrado. |
+
+La documentación oficial confirma:
+
+- La eliminación del almacenamiento es inmediata.
+- Las copias CDN pueden permanecer hasta 30 días si no se invalidan.
+- La invalidación tarda segundos o minutos.
+- La invalidación bulk de Admin API no está habilitada por defecto.
+- **Las URLs firmadas no se invalidan por defecto.**
+
+Por tanto hay dos defectos demostrados:
+
+1. **Producto:** se usaba el endpoint Admin API equivocado para un único asset
+   y no se validaba el resultado de eliminación; un `not_found`/`partial`/error
+   podía pasar como éxito.
+2. **Prueba:** usaba la respuesta de una URL firmada CDN como prueba de
+   eliminación del almacenamiento. Ese contrato no garantiza desaparición
+   inmediata y no permite distinguir un borrado correcto de una copia en caché.
+
+La causa exacta de si el binario estaba o no eliminado en el run anterior queda
+como **hipótesis pendiente**: la evidencia no lo distingue. No se atribuye
+únicamente a la CDN.
+
+Corrección aplicada:
+
+- `CloudinaryPhotoClient.DeleteAsync` usa **`DestroyAsync`** del Upload API,
+  con `DeletionParams`:
+  - `PublicId` exacto;
+  - `Type="authenticated"`;
+  - `ResourceType=Image`;
+  - `Invalidate=true`.
+- `ValidateDeletionResult` acepta únicamente:
+  - `Result="ok"`;
+  - `Result="not found"` / `"not_found"`;
+  - HTTP 404, como eliminación idempotente.
+- Cualquier otro resultado, error HTTP o respuesta nula falla cerrado con
+  `CloudinaryProviderException` segura, sin mensaje crudo.
+- La prueba de integración ya no usa la URL firmada CDN como prueba de
+  borrado. Consulta el recurso con **Admin API `GetResourceAsync`**
+  (`image/authenticated`) y exige `404`, con un máximo cancelable de 30 s.
+- Se ejecuta un segundo `DeleteAsync` y se vuelve a comprobar 404 para
+  demostrar idempotencia.
+- La consulta Admin API exige que la credencial de integración tenga permiso
+  de lectura Admin; si recibe 401/403, la prueba falla de inmediato con un
+  mensaje explícito, sin ocultarlo ni convertirlo en PASS.
+- No se añadió Admin API al camino productivo de lectura.
+- El endpoint `/api/v1/fotos/{photoRef}` sigue comprobando primero la
+  referencia en Mongo; se añadió prueba de que un binario eliminado con
+  referencia persistida responde 404.
+
+Limitación residual: si una referencia persistiera después de borrar el
+binario, el proxy podría seguir sirviendo una copia firmada cacheada hasta que
+expire; Cloudinary no invalida signed URLs por defecto. No se introduce una
+consulta Admin API por cada lectura. Las URLs firmadas nunca se entregan al
+cliente; el endpoint solo entrega el binario tras comprobar referencia,
+autorización y `ReadAsync`.
+
 ## 4. OCR documental dedicado
 
 ### 4.1 Job, paso y causa
@@ -442,31 +516,27 @@ El 94% sigue condicionado a #20 + observabilidad desplegada + firma OCI real.
 No se suman puntos por los jobs verdes de Cloudinary/OCR ni por la corrección
 local del gate.
 
-## 9. Inventario de cambios locales
+## 9. Inventario de cambios locales (delta desde afed1b8)
 
-- `.github/workflows/ci.yml`: `MANUAL_CONTROLS` en ambos gates.
-- `.github/workflows/ocr-documental.yml`: pin válido de `upload-artifact`,
-  input SHA exacto, validación previa y posterior al checkout, concurrencia
-  por SHA.
-- `src/UniHome.Application/Identity/Exceptions/StorageUnavailableException.cs`:
-  constructor con causa interna.
-- `src/UniHome.Infrastructure/Storage/CloudinaryPhotoClient.cs`: conserva el
-  status real y descarta el mensaje y la excepción original.
-- `src/UniHome.Infrastructure/Storage/CloudinaryProviderException.cs`: estado
-  HTTP, categoría fija y mensajes internos seguros; sin `InnerException`.
-- `src/UniHome.Infrastructure/Storage/CloudinaryUnitPhotoStorage.cs`: conserva
-  únicamente la causa segura.
-- `tests/UniHome.UnitTests/Infrastructure/CloudinaryUnitPhotoStorageTests.cs`:
-  exige categoría/status seguro y mensaje público.
-- `tests/UniHome.UnitTests/Infrastructure/CloudinaryDiagnosticSafetyTests.cs`:
-  pruebas negativas de secretos, `Exception.ToString()`, excepciones anidadas
-  y contrato HTTP 503.
-- `tools/ci/hardening.py`: evaluación de `manual_controls`.
-- `tools/ci/test_hardening.py`: pruebas positivas/negativas del gate.
-- `tools/ci/test_ci_security.py`: contratos del gate y pin/ SHA exacto de OCR.
-- `docs/cierre-final-certificacion-pr103.md`: este informe.
-- `docs/cierre-final-prepublicacion.md`: actualización de estado.
-- `Memoria.md`: registro de la certificación remota.
+La remediación anterior (OCR, `manual_controls`, diagnóstico seguro) ya está
+en el SHA publicado `afed1b8f369222a6fe5e505ae9fcc691e9f9cee8`. El delta local
+de esta intervención es:
+
+Archivos modificados:
+
+- `Memoria.md`.
+- `docs/cierre-final-certificacion-pr103.md`.
+- `docs/cierre-final-prepublicacion.md`.
+- `src/UniHome.Infrastructure/Storage/CloudinaryPhotoClient.cs`.
+- `tests/UniHome.IntegrationTests/CloudinaryPersistenceTests.cs`.
+- `tests/UniHome.IntegrationTests/UnitPhotoEndpointTests.cs`.
+- `tests/UniHome.UnitTests/Infrastructure/CloudinaryUnitPhotoStorageTests.cs`.
+
+Archivos nuevos:
+
+- `tests/UniHome.UnitTests/Infrastructure/CloudinaryDeletionPolicyTests.cs`.
+- `tests/UniHome.IntegrationTests/TestSupport/CloudinaryPolling.cs`.
+- `tests/UniHome.IntegrationTests/CloudinaryPollingTests.cs`.
 
 ## 10. Validación local ejecutada
 
@@ -477,8 +547,10 @@ local del gate.
 | Suite completa `tools/ci` | **479 consideradas, 477 aprobadas, 2 omitidas, 0 fallidas** |
 | Build Release `-warnaserror` | PASS, 0 advertencias, 0 errores |
 | `dotnet format --verify-no-changes` | PASS |
-| `CloudinaryUnitPhotoStorageTests` | **10/10** |
-| Pruebas Cloudinary focalizadas | **40/40** (incluye saneamiento y handler 503) |
+| `CloudinaryUnitPhotoStorageTests` | **11/11** |
+| Pruebas Cloudinary focalizadas | **52/52** (incluye saneamiento, eliminación y handler 503) |
+| Integración focalizada (fotos, Cloudinary configurado, 503, polling) | **11/11** |
+| `CloudinaryPersistenceTests` local sin credenciales | **1 omitida** (no se falsea como PASS) |
 | `RegisterWithoutStorageTests` (HTTP 503 real) | **1/1** |
 | YAML de los 7 workflows | PASS |
 | Simulación del gate con el run fallido | **FAIL esperado**, solo Cloudinary |
@@ -494,25 +566,19 @@ git status --short --branch
 git diff --check
 git diff --stat
 
-git add .github/workflows/ci.yml `
-  .github/workflows/ocr-documental.yml `
-  src/UniHome.Application/Identity/Exceptions/StorageUnavailableException.cs `
-  src/UniHome.Infrastructure/Storage/CloudinaryPhotoClient.cs `
-  src/UniHome.Infrastructure/Storage/CloudinaryProviderException.cs `
-  src/UniHome.Infrastructure/Storage/CloudinaryUnitPhotoStorage.cs `
+git add src/UniHome.Infrastructure/Storage/CloudinaryPhotoClient.cs `
   tests/UniHome.IntegrationTests/CloudinaryPersistenceTests.cs `
-  tests/UniHome.UnitTests/TestSupport/CloudinaryTestDoubles.cs `
+  tests/UniHome.IntegrationTests/UnitPhotoEndpointTests.cs `
+  tests/UniHome.IntegrationTests/TestSupport/CloudinaryPolling.cs `
+  tests/UniHome.IntegrationTests/CloudinaryPollingTests.cs `
   tests/UniHome.UnitTests/Infrastructure/CloudinaryUnitPhotoStorageTests.cs `
-  tests/UniHome.UnitTests/Infrastructure/CloudinaryDiagnosticSafetyTests.cs `
-  tools/ci/hardening.py `
-  tools/ci/test_hardening.py `
-  tools/ci/test_ci_security.py `
+  tests/UniHome.UnitTests/Infrastructure/CloudinaryDeletionPolicyTests.cs `
   docs/cierre-final-certificacion-pr103.md `
   docs/cierre-final-prepublicacion.md `
   Memoria.md
 
 git diff --cached --stat
-git commit -m "fix(ci): corregir OCR, gate manual y diagnostico Cloudinary"
+git commit -m "fix(cloudinary): endurecer eliminacion y diagnostico seguro"
 ```
 
 No se ejecutó el commit ni el push.
@@ -556,6 +622,15 @@ ZAP = PASS/WARN (80/80, 0 Critical/High, 1 Medium aceptado)
 RESTLER = PASS/WARN (80/80, 5,789 solicitudes, 0 5xx/bugs inesperados)
 CLOUDINARY_CAUSA_RAIZ = UPLOAD_RECHAZADO_POR_CLOUDINARY; status/mensaje no preservados en el run histórico
 CLOUDINARY_CORRECCION = DIAGNOSTICO_ESTRUCTURADO_SEGURO; RERUN_CLOUDINARY_PENDIENTE
+CLOUDINARY_ELIMINACION_CAUSA_RAIZ = ADMIN_API_BULK_SIN_VALIDAR_RESULTADO + PRUEBA_DE_BORRADO_VIA_CDN_FIRMADA; estado exacto del binario en el run anterior: HIPOTESIS_PENDIENTE
+CLOUDINARY_INVALIDATE = SOLICITADO_EN_DESTROYASYNC (Invalidate=true)
+CLOUDINARY_CDN = signed_urls_no_invalidadas_por_defecto; propagacion_de_segundos_a_minutos; no_usar_como_prueba_de_almacenamiento
+CLOUDINARY_ELIMINACION_CORRECCION = DESTROYASYNC + VALIDACION_OK_NOT_FOUND_404 + ADMIN_API_ABSENCE + IDEMPOTENCIA
+ACCESO_POSTERIOR_A_ELIMINACION = ENDPOINT_RECHECKEA_REFERENCIA_Y_STORAGE; residual_cache_firmada_si_la_referencia_persiste
+CONTRATOS_PUBLICOS = PRESERVADOS
+ARCHIVOS_MODIFICADOS = Memoria.md; docs/cierre-final-certificacion-pr103.md; docs/cierre-final-prepublicacion.md; src/UniHome.Infrastructure/Storage/CloudinaryPhotoClient.cs; tests/UniHome.IntegrationTests/CloudinaryPersistenceTests.cs; tests/UniHome.IntegrationTests/UnitPhotoEndpointTests.cs; tests/UniHome.UnitTests/Infrastructure/CloudinaryUnitPhotoStorageTests.cs
+ARCHIVOS_NUEVOS = tests/UniHome.UnitTests/Infrastructure/CloudinaryDeletionPolicyTests.cs; tests/UniHome.IntegrationTests/TestSupport/CloudinaryPolling.cs; tests/UniHome.IntegrationTests/CloudinaryPollingTests.cs
+CANDIDATO_PARA_COMMIT = READY
 OCR_CAUSA_RAIZ = PIN_INVALIDO_DE_UPLOAD_ARTIFACT (SHA de download-artifact)
 OCR_CORRECCION = PIN_CORREGIDO + SHA_EXACTO_VALIDADO; RERUN_OCR_PENDIENTE
 MANUAL_CONTROLS_GATE = CORREGIDO_LOCAL; RERUN_PENDIENTE
@@ -571,12 +646,17 @@ CAMBIOS_REMOTOS = NINGUNO
 ### 13.1 Resultado del ajuste de seguridad
 
 ```text
+CLOUDINARY_AUTORIZACION = PASS (403 dejó de reproducirse; el run avanzó a subida, lectura y borrado)
+CLOUDINARY_SUBIDA = PASS
+CLOUDINARY_LECTURA = PASS
 DIAGNOSTICO_HTTP_CLOUDINARY = PASS
 SANEAMIENTO_EXCEPCIONES = PASS
 EXPOSICION_DE_SECRETOS_EN_PRUEBAS = 0
 CONTRATO_HTTP_503 = PRESERVADO
-PRUEBAS_FOCALIZADAS = 40/40 Cloudinary (incluye handler 503 y Exception.ToString con anidamiento) + 1/1 HTTP 503 real (RegisterWithoutStorageTests)
+PRUEBAS_FOCALIZADAS = 52/52 unitarias Cloudinary + 11/11 integración focalizada; 1 integración real Cloudinary omitida sin credenciales locales
 COMPILACION = PASS
+SANEAMIENTO = PASS
+CONTRATOS_PUBLICOS = PRESERVADOS
 CANDIDATO_PARA_COMMIT = READY
 CAMBIOS_REMOTOS = NINGUNO
 ```
@@ -598,6 +678,14 @@ no exponen ningún valor: `EXPOSICION_DE_SECRETOS_EN_PRUEBAS = 0`.
 - No se pudo distinguir el HTTP exacto de Cloudinary en el run histórico. La
   corrección local conserva el status y la categoría segura, pero descarta
   deliberadamente el mensaje crudo y la excepción original.
+- No se pudo demostrar el estado del binario del run anterior porque la prueba
+  usaba una URL firmada CDN. La corrección verifica el almacenamiento por Admin
+  API, pero no se ejecutó contra Cloudinary real desde esta sesión.
+- Las URLs firmadas previamente entregadas pueden permanecer en caché CDN; por
+  defecto Cloudinary no las invalida. El endpoint de UniHome no las expone y
+  revalida referencia/autorización/almacenamiento, pero si una referencia
+  persistiera tras el borrado podría servir una copia cacheada hasta su
+  expiración.
 - No se reejecutó ningún workflow remoto ni la prueba Cloudinary real;
   Cloudinary y OCR quedan pendientes de confirmación.
 - La protección de `main` no fue legible completamente con el token actual

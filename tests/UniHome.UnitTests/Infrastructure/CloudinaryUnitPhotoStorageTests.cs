@@ -111,6 +111,18 @@ public sealed class CloudinaryUnitPhotoStorageTests
     }
 
     [Fact]
+    public async Task Delete_Exito_DebeUsarLaMismaClave()
+    {
+        var client = new FakeCloudinaryPhotoClient();
+        var storage = CreateStorage(client);
+        const string key = "unihome/unidades/foto";
+
+        await storage.DeleteAsync(key);
+
+        Assert.Equal(new[] { key }, client.Deleted);
+    }
+
+    [Fact]
     public async Task Delete_ErrorDelProveedor_DebeTraducirseA503()
     {
         var client = new FakeCloudinaryPhotoClient { DeleteFails = true };

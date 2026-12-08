@@ -684,6 +684,13 @@ RESTler con evidencia real. Encontró dos fallos y un defecto de gate:
 - El PR está `BLOCKED` por el deployment fallido al environment
   `cloudinary-integration` (deployment `8365565765`) en `cc75af93`, no por los
   cuatro checks requeridos, que pasan.
+- Continuación sobre `afed1b8f369222a6fe5e505ae9fcc691e9f9cee8`: tras corregir
+  el 403, la prueba real avanzó a la eliminación y falló al comprobar la
+  ausencia mediante una URL firmada CDN. Se sustituyó el borrado Admin bulk
+  por `DestroyAsync` con `Invalidate=true`, se valida `ok`/`not found`/404 y se
+  comprueba el almacenamiento con Admin API, no con la CDN. Las URLs firmadas
+  pueden seguir en caché por contrato de Cloudinary; el endpoint revalida
+  referencia, autorización y almacenamiento. Rerun real pendiente.
 
 Evidencia: `docs/cierre-final-certificacion-pr103.md`. Puntuación acreditada:
 **86%** (ZAP y RESTler pasan de PARTIAL a PASS; 20 PASS + 3 PARTIAL × 0.5 +

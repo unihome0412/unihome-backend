@@ -387,7 +387,7 @@ CANDIDATO_PARA_COMMIT_LOCAL = READY
 CANDIDATO_PARA_PUBLICACION = BLOCKED (Cloudinary + OCR + rerun del gate)
 DESPLIEGUE = NO_AUTORIZADO
 SEGUNDA_REPLICA_PRODUCTIVA = NO_AUTORIZADA
-BLOQUEOS = Cloudinary falló en subida (status/categoría seguro pendiente de rerun); OCR dedicado falló por pin inválido (corregido, rerun pendiente); Quality Gate no evaluaba manual_controls (corregido, rerun pendiente); PR BLOCKED por deployment fallido a cloudinary-integration; firma OCI real no ejecutada; RBAC certificación/promoción sin separar; M16 requiere permisos/fallo parcial en Azure; Data Protection end-to-end pendiente; observabilidad no desplegada; reconciliación SHA_PRODUCTIVO=NV; presupuesto de dos réplicas insuficiente; límite Atlas no verificado; push best-effort
+BLOQUEOS = Cloudinary 403 resuelto; verificación de borrado con DestroyAsync/Invalidate y Admin API pendiente de rerun; OCR dedicado falló por pin inválido (corregido, rerun pendiente); Quality Gate no evaluaba manual_controls (corregido, rerun pendiente); PR BLOCKED por deployment fallido a cloudinary-integration; firma OCI real no ejecutada; RBAC certificación/promoción sin separar; M16 requiere permisos/fallo parcial en Azure; Data Protection end-to-end pendiente; observabilidad no desplegada; reconciliación SHA_PRODUCTIVO=NV; presupuesto de dos réplicas insuficiente; límite Atlas no verificado; push best-effort
 CAMBIOS_REMOTOS = NINGUNO
 ```
 

@@ -1,4 +1,6 @@
 using System.Net;
+using CloudinaryDotNet;
+using CloudinaryDotNet.Actions;
 using Microsoft.Extensions.Options;
 using UniHome.Application.Identity.Exceptions;
 using UniHome.Application.Units.Abstractions;
@@ -32,8 +34,14 @@ public sealed class CloudinaryPersistenceTests
         });
         using var client = new CloudinaryPhotoClient(options);
         var storage = new CloudinaryUnitPhotoStorage(client, options);
+        var admin = new Cloudinary(new Account(
+            credentials.CloudName,
+            credentials.ApiKey,
+            credentials.ApiSecret));
+        using var deletionTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         string? storageKey = null;
         string? authenticatedUrl = null;
+        var deleted = false;
 
         try
         {
@@ -82,14 +90,59 @@ public sealed class CloudinaryPersistenceTests
             Assert.Contains(
                 unsignedResponse.StatusCode,
                 new[] { HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden, HttpStatusCode.NotFound });
+
+            // La eliminación se comprueba contra el Admin API, no contra la CDN.
+            // La URL firmada puede seguir servida desde caché aunque el binario
+            // ya no exista; Cloudinary no invalida signed URLs por defecto.
+            await storage.DeleteAsync(storageKey, deletionTimeout.Token);
+            await AssertStorageAbsentAsync(admin, storageKey, deletionTimeout.Token);
+            deleted = true;
+
+            // Destroy de un recurso ya ausente debe ser idempotente.
+            await storage.DeleteAsync(storageKey, deletionTimeout.Token);
+            await AssertStorageAbsentAsync(admin, storageKey, deletionTimeout.Token);
         }
         finally
         {
-            if (!string.IsNullOrWhiteSpace(storageKey))
+            if (!deleted && !string.IsNullOrWhiteSpace(storageKey))
             {
-                await storage.DeleteAsync(storageKey);
-                Assert.Null(await storage.ReadAsync(storageKey));
+                try
+                {
+                    await storage.DeleteAsync(storageKey, CancellationToken.None);
+                }
+                catch (Exception)
+                {
+                    // La limpieza no oculta el error original.
+                }
             }
         }
     }
+
+    private static Task AssertStorageAbsentAsync(
+        Cloudinary admin,
+        string publicId,
+        CancellationToken cancellationToken) =>
+        CloudinaryPolling.PollUntilAsync(
+            async token =>
+            {
+                var resource = await admin.GetResourceAsync(
+                    new GetResourceParams(publicId)
+                    {
+                        ResourceType = ResourceType.Image,
+                        Type = "authenticated"
+                    },
+                    token);
+
+                if (resource.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+                {
+                    throw new InvalidOperationException(
+                        "La credencial de integración no puede consultar el recurso; " +
+                        "se requiere lectura de Admin API para verificar el borrado.");
+                }
+
+                return resource.StatusCode == HttpStatusCode.NotFound &&
+                       resource.PublicId is null;
+            },
+            TimeSpan.FromSeconds(30),
+            cancellationToken);
 }
