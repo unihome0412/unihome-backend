@@ -211,8 +211,9 @@ fintech/bancario real (PCI-DSS, ASVS Nivel 3, o equivalente):
   excede eso).
 - Secretos en Container Apps, no en un Key Vault/HSM con rotación
   automática y auditoría de acceso.
-- Una sola réplica en producción (`minReplicas=1`, `maxReplicas=1`), sin
-  alta disponibilidad real ni zona redundante (`zoneRedundant: false`).
+- Dos réplicas en producción desde el 2026-12-08 (`minReplicas=2`,
+  `maxReplicas=2`), pero sin autoescalado ni zona redundante
+  (`zoneRedundant: false`).
 - Sin pentest externo recurrente, sin *bug bounty*, sin certificación
   (PCI-DSS, SOC2, ISO 27001).
 - Sin alertas/`action groups` configurados en Azure Monitor
@@ -633,21 +634,36 @@ helper puede no detectarse, así que la lista puede tener falsos negativos.
 
 ## 19. ¿Cuántas instancias para el despliegue del backend se usan en la nube?
 
-**Respuesta:** **1** (`minReplicas: 1`, `maxReplicas: 1`,
-`activeRevisionsMode: Single`). **Esto no cumple** el requerimiento general
-del proyecto de "al menos 2 instancias" (`docs/requerimientos-proyecto.pdf`,
-punto 15). El diseño ya es compatible con escalar horizontalmente (Redis
-compartido para denylist de sesión y output cache, nunca estado en memoria
-del proceso — `docs/azure-infraestructura.md` §"Réplicas"), pero
-`maxReplicas > 1` nunca se probó en este entorno.
+**Respuesta:** **2** (`minReplicas: 2`, `maxReplicas: 2`,
+`activeRevisionsMode: Single`). Cumple el requerimiento general del proyecto
+de "al menos 2 instancias" (`docs/requerimientos-proyecto.pdf`, punto 15).
 
-**Evidencia:** `infra/main.bicep:58` (`param minReplicas int = 1`), `:61`
-(`param maxReplicas int = 1`), `:230` (`activeRevisionsMode: 'Single'`) y
-`:301-303` (`template.scale`); `docs/azure-infraestructura.md`
-§"Réplicas".
+**Cambio:** el 2026-12-08 se escaló de 1 a 2 réplicas desde el portal de
+Azure (`unihome-api` → Escala). Azure creó la revisión
+`unihome-api--0000006`, con 2 réplicas en ejecución, 1/1 listas y 0
+reinicios, con el 100 % del tráfico. Después del escalado, `/health/ready`
+se verificó desde el navegador y respondió
+`{"status":"Healthy","version":"1.11.0"}`, con el almacenamiento en
+`Healthy`. El
+código ya era compatible con varias réplicas desde el PR #103 (Data
+Protection compartido, rate limiting en Redis y antiforgery válido en
+cualquier instancia).
 
-**Estado:** Pendiente (gap real frente al requerimiento general del
-proyecto; no es un defecto de diseño, es una instancia nunca desplegada).
+**Costo:** aprox. 30 USD/mes **estimado** (no medido) con las 2 réplicas
+permanentes, calculado con los precios del plan de consumo de Container
+Apps; el presupuesto de Azure se ajusta en consecuencia.
+
+**Evidencia:** portal de Azure → `unihome-api` → Revisiones y réplicas →
+Réplicas. Lectura con `az` (solo lectura, 2026-12-08): `az containerapp
+show` → `minReplicas=2`, `maxReplicas=2`, `provisioningState=Succeeded`,
+`runningStatus=Running`, revisión `unihome-api--0000006`; `az containerapp
+replica list` → `unihome-api--0000006-5dd7f57c94-cv6cx` y `…-jxfzj`, ambas
+`Running`, `ready=true`, 0 reinicios, creadas 2026-12-09T00:30:53Z UTC.
+`infra/main.bicep:61-64` (`param minReplicas int = 2`,
+`param maxReplicas int = 2`); `infra/main.parameters.example.json`;
+`docs/azure-infraestructura.md` §"Réplicas".
+
+**Estado:** Cumple.
 
 ## 20. Dentro del proyecto, ¿en qué lugares se aplica el sistema de caché?
 
@@ -773,10 +789,10 @@ true`, 1 `Hashed`, 7 validadores `$jsonSchema`, 4 proyecciones y 9
 ## 26. ¿Se usa Load Balancer en el proyecto?
 
 **Respuesta:** Sí, el *ingress* administrado de Azure Container Apps actúa
-como balanceador L7 (termina TLS, enruta, reenvía). **Honestamente:** con
-`maxReplicas=1` hoy no hay nada que balancear entre instancias — el ingress
-hace terminación TLS y enrutamiento, no reparto de carga real, hasta que
-exista más de una réplica.
+como balanceador L7 (termina TLS, enruta, reenvía). Desde el 2026-12-08 hay
+2 réplicas (pregunta 19), así que el ingress ya reparte las peticiones entre
+las dos instancias. El reparto real no se ha medido todavía (consulta
+preparada en `infra/runbooks/dos-replicas.kql`).
 
 **Evidencia:** `infra/main.bicep:233-237` (`ingress.external: true`,
 `targetPort: 8080`, `allowInsecure: false`); `docs/azure-infraestructura.md`
@@ -1141,7 +1157,7 @@ verificable del Paquete B.
 | **`publicNetworkAccess: 'Enabled'` en el ACR** | SKU `Basic` no soporta *private endpoints*; subir a `Premium` es una decisión de costo, no de este Bicep. Mitigación parcial: *pull* productivo solo por identidad administrada | `docs/azure-infraestructura.md` §"Hallazgos de seguridad"; excepción documentada en SonarCloud (`S6329`, `infra/main.bicep`) | Pendiente (mitigado parcialmente) |
 | **Vencimiento de créditos el 2026-12-03** | Comunicado directamente por la responsable del proyecto; no hay evidencia de facturación en el repositorio (los créditos estudiantiles pueden cubrir el costo o no, solo la facturación real lo confirma — `docs/azure-cd-preparacion.md`) | Comunicación directa, 2026-12-01 | Pendiente (fuera del control del código) |
 | **Admin puede autoeditarse** (no autosuspenderse) | `EditAccountService.EditAsync` no bloquea `callerAccountId == targetAccountId`; a diferencia de `PUT .../estado` (sí bloqueada, `403`), se evaluó y se dejó fuera de alcance del Bloque 4 por no tener un efecto destructivo equivalente | `specs/M13-administracion/put-admin-cuentas-accountId.md` ("Gap menor sin cerrar") | Pendiente |
-| **1 sola instancia desplegada** | No cumple el "al menos 2 instancias" del requerimiento general del proyecto; el diseño ya es compatible (Redis compartido), pero nunca se probó `maxReplicas > 1` | Pregunta 19 | Pendiente |
+| ~~**1 sola instancia desplegada**~~ (resuelto el 2026-12-08) | Se escaló a 2/2 réplicas desde el portal de Azure (revisión `unihome-api--0000006`, ambas `Running` y listas) y `infra/main.bicep` se subió a 2/2 | Pregunta 19 | Resuelto |
 | **`ci.yml` no aplica `M13-001` en sus fixtures efímeras** | `mongo-db-test`, `dast-zap` y `restler-fuzzing` aplican `M01`–`M12`, `M14` y `M15`, pero no `M13-001` (sigue igual en v1.11); durante esos jobs, cualquier escritura a `bitacora_admin` falla silenciosamente (capturada, sin bloquear la acción administrativa, por diseño) | `.github/workflows/ci.yml` (0 coincidencias de `M13-001`, reverificado en `f3940d7`); `MongoAdminAuditRepository.cs` (catch genérico) | Pendiente (no afecta los códigos HTTP observados en DAST/RESTler del run `47233144396`) |
 | **20 `new_violations` en la revisión `f3c9435` (histórico)** | Contradice la convención de "0 avisos nuevos" de sprints anteriores: 5 `BLOCKER` son falso positivo de `S2699` (pruebas con helpers de aserción), 15 son `INFO` de estilo (`CA18xx`, `ASP0015`, `SYSLIB1045`) | SonarCloud API, 2026-12-01T05:13Z; en el PR #95 las condiciones fallidas fueron `S6506` y luego tres `S8707`, corregidos antes del merge | Histórico; el job `SonarCloud SAST (.NET)` pasa en `main` (run `47404272389`). El conteo de `new_violations` no se reverificó en la v1.12 |
 | **Mutación con margen estrecho** | 60.34 % sobre un umbral mínimo de 60 % — margen de 0.34 puntos (60.90 % → 60.09 % → 60.34 %); un cambio pequeño sin pruebas puede romper el umbral | Job `Mutation Test (Stryker.NET, manual)`, run `47404272389` | Pendiente |

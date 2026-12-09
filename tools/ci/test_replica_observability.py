@@ -15,9 +15,9 @@ WORKFLOW = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8
 
 
 class ReplicaBicepTests(unittest.TestCase):
-    def test_estado_inicial_una_replica_en_bicep(self):
-        self.assertIn("param minReplicas int = 1", BICEP)
-        self.assertIn("param maxReplicas int = 1", BICEP)
+    def test_bicep_declara_dos_replicas(self):
+        self.assertIn("param minReplicas int = 2", BICEP)
+        self.assertIn("param maxReplicas int = 2", BICEP)
 
     def test_conserva_cpu_memoria_ingress_probes_e_identidad(self):
         self.assertIn("param containerCpuCores string = '0.25'", BICEP)
@@ -47,9 +47,9 @@ class ReplicaBicepTests(unittest.TestCase):
             PARAMS["parameters"]["containerAppSecretValues"]["value"]["dataProtectionKeyEncryptionKey"],
         )
 
-    def test_parametros_de_ejemplo_fijan_estado_inicial_de_una_replica(self):
-        self.assertEqual(1, PARAMS["parameters"]["minReplicas"]["value"])
-        self.assertEqual(1, PARAMS["parameters"]["maxReplicas"]["value"])
+    def test_parametros_de_ejemplo_fijan_dos_replicas(self):
+        self.assertEqual(2, PARAMS["parameters"]["minReplicas"]["value"])
+        self.assertEqual(2, PARAMS["parameters"]["maxReplicas"]["value"])
 
     def test_bicep_no_contiene_valores_de_secretos_reales(self):
         self.assertNotIn("Password=", BICEP)

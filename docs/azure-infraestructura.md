@@ -46,16 +46,16 @@ actúa como balanceador L7 ante las réplicas de la Container App:
 
 ## Réplicas
 
-`template.scale.minReplicas: 1` y `maxReplicas: 1` — **una sola réplica**,
-sin autoescalado configurado (`rules: null`). Esto significa que, hoy, el
-"balanceo" del ingress no reparte carga entre instancias: solo termina TLS,
-aplica el enrutamiento y reenvía a la única réplica activa. Subir
-`maxReplicas` por encima de 1 sin antes revisar que el estado de sesión/caché
-(JWT denylist y output cache del Bloque 2) ya vive en Redis compartido — y no
-en memoria del proceso — es la única condición real para que escalar
-horizontalmente sea seguro; con el diseño actual (Redis para denylist y
-output cache, Mongo para todo lo demás) ya lo es, pero no se ha probado con
-`maxReplicas > 1` en este entorno todavía.
+`template.scale.minReplicas: 2` y `maxReplicas: 2` — **dos réplicas fijas**
+desde el 2026-12-08, sin autoescalado configurado (`rules: null`). El cambio
+se hizo desde el portal de Azure (`unihome-api` → Escala) y creó la revisión
+`unihome-api--0000006`, con las 2 réplicas en ejecución, listas y sin
+reinicios; `infra/main.bicep` declara los mismos valores. El ingress reparte
+las peticiones entre las dos instancias. Es seguro porque el estado
+compartido no vive en memoria del proceso: Redis para denylist de JWT, output
+cache y rate limiting; Mongo para todo lo demás, incluido el key ring de Data
+Protection (PR #103). El reparto real de tráfico todavía no se ha medido
+(consulta preparada en `infra/runbooks/dos-replicas.kql`).
 
 `activeRevisionsMode: Single` + `maxInactiveRevisions: 100`: solo una
 revisión recibe tráfico a la vez, pero Azure conserva hasta 100 revisiones
