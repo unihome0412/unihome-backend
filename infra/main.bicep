@@ -1,9 +1,9 @@
 // Bloque 3 de la auditoría de evaluación v2 (sección Backend): infraestructura
 // como código de los recursos REALES de rg-unihome-dev (East US), leídos con
 // `az resource list` / `az <servicio> show` el 2026-11-27. Desde la sesión B
-// (2026-12-06) minReplicas/maxReplicas permanecen en 1 como estado inicial
-// seguro; el cambio a 2/2 es una operación humana independiente mediante el
-// runbook H. No crea nada nuevo
+// (2026-12-06) el cambio de réplicas es una operación humana autorizada; desde
+// el 2026-12-08 producción corre con 2/2 réplicas (revisión
+// unihome-api--0000006) y este archivo lo refleja. No crea nada nuevo
 // por sí solo: describe lo que ya existe para poder validarlo (`az bicep
 // build`, `az deployment group what-if`, ambos de solo lectura) antes de que
 // cualquier cambio futuro pase por este archivo. Ningún valor de secreto vive
@@ -57,11 +57,11 @@ param containerCpuCores string = '0.25'
 @description('Memoria por réplica. Real: 0.5Gi.')
 param containerMemory string = '0.5Gi'
 
-@description('Réplicas mínimas. Estado inicial seguro: 1. El cambio a 2 requiere el runbook H y autorización independiente.')
-param minReplicas int = 1
+@description('Réplicas mínimas. Real desde 2026-12-08: 2 (requerimiento de al menos 2 instancias). Cambiarlo requiere autorización y presupuesto.')
+param minReplicas int = 2
 
-@description('Réplicas máximas. Estado inicial seguro: 1. Se mantiene igual a minReplicas para no ocultar escalado no autorizado.')
-param maxReplicas int = 1
+@description('Réplicas máximas. Real desde 2026-12-08: 2. Se mantiene igual a minReplicas para no ocultar escalado no autorizado.')
+param maxReplicas int = 2
 
 @description('Sufijo de revisión para esta implementación (p. ej. sprintNN-YYYYMMDD). No tiene valor por defecto real: cada despliegue debe indicar uno propio.')
 param revisionSuffix string = 'auditoria-bloque3-placeholder'
