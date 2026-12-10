@@ -467,9 +467,12 @@ del backend.
 run de CI queda pendiente de que el usuario haga push (no se hicieron
 operaciones remotas de escritura). Los 6 archivos con parsing parcial no
 están totalmente cubiertos por el parser de Semgrep, aunque sí por el
-compilador, CodeQL y Sonar. Producción sigue con la imagen `10.0.14` hasta
-que se despliegue una construida desde `main` con este cambio. Las 96
-vulnerabilidades residuales de la imagen son MEDIUM/LOW sin fix publicado.
+compilador, CodeQL y Sonar. En el momento de este incidente, producción seguía con la imagen `10.0.14`
+hasta desplegar una construida desde `main`. **Superado:** el PR #95 se
+desplegó en `47303943180` y el PR #99 en `47404272389` con
+`aspnet:10.0.15`; el estado vigente es 0 CRITICAL/0 HIGH. Las 96
+vulnerabilidades residuales de la imagen histórica eran MEDIUM/LOW sin fix
+publicado.
 
 **Aprendizaje:** un SAST en verde no equivale a cobertura; el gate debe
 verificar qué archivos y reglas se ejecutaron, no solo que el proceso terminó
@@ -525,8 +528,9 @@ modificó código .NET, por lo que no se repitieron las suites .NET completas.
 **Riesgos y pendientes:** la validación remota de SonarCloud queda pendiente
 del siguiente push. Persiste el riesgo residual de TOCTOU entre la validación
 y la lectura si un atacante ya controla el runner; el workspace de CI es
-confiable y el riesgo se documenta. Producción sigue pendiente de actualizar
-la imagen con las correcciones HIGH ya construidas.
+confiable y el riesgo se documenta. **Superado:** producción ya actualizó la
+imagen con las correcciones HIGH en `47303943180` y `47404272389`; el estado
+vigente es 0 CRITICAL/0 HIGH.
 
 **Aprendizaje:** un gate de seguridad también es superficie de ataque. La
 configurabilidad por CLI que parecía útil para pruebas se convirtió en un
@@ -564,18 +568,18 @@ son identificadores distintos (config de Docker vs. manifiesto OCI) y no deben
 compararse como si fueran el mismo. Trivy reportó 0 CRITICAL, 0 HIGH, 84 MEDIUM
 y 12 LOW, todas sin corrección publicada en ese momento.
 
-**Paquete B (rama `security/paquete-b-hardening`, sin push):** se implementó
+**Paquete B (PR #99, integrado en `main` como `f3940d7`):** se implementó
 SBOM CycloneDX del tar real escaneado, identidad SHA-256/ImageID/commit/run del
 artefacto, verificación de esa identidad en Dockle/Trivy/Smoke/deploy,
 comparación del digest remoto del ACR y promoción de Container Apps por
 `repo@sha256:...`. También se endureció la validación de imágenes JPEG/PNG
 (archivos truncados o sin marcador de fin) sin cambiar límites ni formatos
 legítimos, y se agregaron pruebas de referencia de foto, aislamiento de
-notificaciones y validación de contenido. **Ningún resultado remoto de este
-paquete está adjudicado:** CI, CodeQL, SonarCloud, Trivy, DAST, RESTler y
-Container Smoke sobre la nueva revisión siguen pendientes de push y ejecución
-humana. No se declara firma/attestation cosign, ASVS L2 integral, seguridad
-bancaria ni alta disponibilidad: la instancia desplegada sigue siendo una.
+notificaciones y validación de contenido. **Los resultados remotos ya están
+adjudicados:** CI final del PR `47398267642`, CI de `main` `47401729239`,
+CodeQL `47401729189` y CD `47404272389`, todos en `success`. No se declara
+firma/attestation cosign, ASVS L2 integral, seguridad bancaria ni alta
+disponibilidad: la instancia desplegada sigue siendo una.
 
 **Redis y sesiones (lo que se verificó, sin cambiar umbrales):** las políticas
 de autenticación, recuperación y carga documental son fail-closed: si Upstash
@@ -594,7 +598,7 @@ ventana de gracia ni se redujo la expiración.
 errores; `dotnet format --verify-no-changes` correcto; unitarias 1474/1474;
 integración 522 aprobadas, 24 omitidas (546 descubiertas; las omitidas son
 Mongo/Cloudinary/OCR reales fuera del entorno local y no se cuentan como
-aprobadas); Python 342 descubiertas, 340 aprobadas y 2 omitidas por symlinks
+aprobadas); Python 346 descubiertas, 344 aprobadas y 2 omitidas por symlinks
 en Windows; OpenAPI/Swagger 59/59 en el filtro local; `actionlint` y YAML
 válidos; `git diff --check` limpio; `dotnet list package --vulnerable
 --include-transitive` sin paquetes vulnerables. La corrección B.1 agregó
@@ -611,15 +615,35 @@ engine ID, el índice OCI o el config digest certificados; un ID desconocido se
 bloquea aunque las capas coincidan, y los `rootfs_diff_ids` quedan como control
 complementario. El ajuste final añadió cuatro pruebas negativas de identidad
 cargada y ejecutó solo las 35 pruebas de `test_azure_cd_workflow.py` y las 40
-de `test_supply_chain.py` (75/75). SonarCloud, CodeQL, Semgrep,
-Trivy, Dockle, DAST, RESTler, Stryker y Container Smoke sobre esta rama siguen
-**pendientes de push y ejecución remota**; no se declaran ejecutados.
+de `test_supply_chain.py` (75/75). En el run `47404272389` ya corrieron
+SonarCloud, CodeQL, Semgrep, Trivy, Dockle, Stryker y Container Smoke;
+DAST/RESTler quedaron `skipped` porque sus variables estaban en `false`, y
+Pact/Cloudinary también. No se presentan como ejecutados sobre `f3940d7`.
+
+**Cierre productivo del 2026-12-04:** revisión
+`unihome-api--sha-47404272389-1`, `Healthy`, una réplica, `/health/live` y
+`/health/ready` en 200, versión reportada 1.11.0. Imagen promovida por
+digest `sha256:5fcdc8ce1083da1f184a5bafc4b9b725483966c8185002f849a70511ae636089`
+(índice OCI); config digest
+`sha256:80d275f0ed1d9b092ff141cc46ff392c545eb6194e9f89aa4d77e64eca413c13`;
+manifest digest
+`sha256:5594f6690956af6540af8351f6263f2b28de35f578e6abed1d3de962b64a0a64`;
+SHA-256 del TAR
+`752f4ff9663d4b284fa7c8e84434260a7256116ce0a92a57ee522199706a2c02`.
+SBOM CycloneDX 1.7 con 223 componentes y SHA-256
+`23c3e80ded3201d91a15b89e1c074e3f32156fe183726ccb7e61565380fc156a`.
+Trivy productivo: 0 CRITICAL, 0 HIGH, 84 MEDIUM y 12 LOW. Los 84/12 se
+conservan como riesgo residual; no se ocultan. El antecedente de las 5 HIGH
+de `aspnet:10.0.14` (4 CVE únicas) queda como histórico y no como estado
+vigente.
 
 **Android:** el inventario estático de 73/73 combinaciones de ruta y método se
-conserva; la validación física en dispositivo y la versión exacta instalada
-desde Google Play siguen **pendientes de validación final**, por decisión
-expresa del usuario. No se modificó el repositorio móvil. La matriz de los
-contratos afectados está en `docs/paquete-b-compatibilidad-android.md`.
+conserva. El usuario reportó el 2026-12-04 una validación manual en
+dispositivo de **18/18 escenarios PASS**, sin incidencias. Es evidencia
+manual reportada por el usuario, no automatización, pentest ni certificación
+móvil. No se modificó el repositorio móvil. La matriz de los contratos
+afectados y el registro de los 18 escenarios están en
+`docs/paquete-b-compatibilidad-android.md`.
 
 ## Cierre prepublicación local (2026-12-06)
 
@@ -715,6 +739,8 @@ workflow, rerun, despliegue ni cambio remoto.
   `docs/matriz-pruebas-endpoints.md` y
   `docs/swagger-operaciones-auxiliares.md`.
 - Cadena CI/CD, SBOM y promoción por digest: `docs/ci-cd-devsecops.md`.
+- Auditoría OWASP API Top 10 2023 y matriz ASVS 4.0.3 corregida:
+  `docs/auditoria-owasp.md`.
 - Evidencia local del Paquete B y compatibilidad Android:
   `docs/paquete-b-validacion-local.md` y
   `docs/paquete-b-compatibilidad-android.md`.

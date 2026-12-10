@@ -1,11 +1,24 @@
-# Paquete B — evidencia de validación local (2026-12-04)
+# Paquete B - evidencia de validación local (2026-12-04)
+
+> **Actualización posterior:** este documento conserva la evidencia local
+> previa al push. El PR #99 se integró y sus runs remotos existen:
+> CI final del PR `47398267642`, CI de `main` `47401729239`, CodeQL
+> `47401729189` y CD `47404272389` (revisión
+> `unihome-api--sha-47404272389-1`). La validación manual de Android
+> reportada por el usuario el 2026-12-04 fue 18/18 PASS; ver
+> `docs/paquete-b-compatibilidad-android.md`. Las frases "pendientes de
+> push", "no es evidencia de GitHub Actions" y "validación física diferida"
+> describen el momento en que se escribió esta evidencia, no el estado
+> vigente.
 
 Esta evidencia corresponde al worktree
 `unihome-backend-paquete-b`, rama `security/paquete-b-hardening`, sobre la
-línea base `c6382ffa64c9d1cfe9c56a966361bbed52b11141`. **No es evidencia de
-GitHub Actions ni de Azure**: los controles remotos siguen pendientes de push
-y ejecución humana. Las pruebas que requieren Mongo/Cloudinary/OCR reales se
-omitieron y **no se cuentan como aprobadas**.
+línea base `c6382ffa64c9d1cfe9c56a966361bbed52b11141`. En el momento de
+esta validación **no era evidencia de GitHub Actions ni de Azure**: los
+controles remotos estaban pendientes de push y ejecución humana (ya existen
+los runs `47398267642`, `47401729239`, `47401729189` y `47404272389`). Las
+pruebas que requieren Mongo/Cloudinary/OCR reales se omitieron y **no se
+cuentan como aprobadas**.
 
 ## Comandos ejecutados y resultado
 
@@ -17,7 +30,7 @@ omitieron y **no se cuentan como aprobadas**.
 | `dotnet test tests/UniHome.UnitTests/UniHome.UnitTests.csproj -c Release --no-build` | 1474/1474 aprobadas, 0 omitidas |
 | `dotnet test tests/UniHome.IntegrationTests/UniHome.IntegrationTests.csproj -c Release --no-build` | 522 aprobadas, 24 omitidas, 546 descubiertas |
 | `dotnet test ... --filter "FullyQualifiedName~OpenApi|...~SpecsCoverage|...~Swagger"` | 59/59 aprobadas |
-| `python -m unittest discover -s tools/ci -p 'test_*.py'` | 342 descubiertas, 340 aprobadas, 2 omitidas (symlinks Windows) |
+| `python -m unittest discover -s tools/ci -p 'test_*.py'` | 346 descubiertas, 344 aprobadas, 2 omitidas (symlinks Windows) |
 | `actionlint` sobre los 5 workflows | Correcto |
 | `python -c "yaml.safe_load(...)"` sobre `ci.yml` y `publish-acr.yml` | Correcto |
 | `git diff --check` | Correcto |
@@ -77,4 +90,7 @@ omitieron y **no se cuentan como aprobadas**.
   implementada y probada estáticamente, pero no verificada contra Azure.
 - No se ejecutó SonarCloud, CodeQL, Semgrep, Gitleaks ni Trivy de imagen sobre
   esta rama.
-- La validación física de Android queda diferida por decisión del usuario.
+- La validación física de Android se reportó manualmente el 2026-12-04:
+  18/18 escenarios PASS, sin incidencias. No se adjuntó artefacto
+  instrumental; es evidencia reportada por el usuario, no automatización ni
+  certificación. Ver `docs/paquete-b-compatibilidad-android.md`.
